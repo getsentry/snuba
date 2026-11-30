@@ -22,6 +22,7 @@ from sentry_protos.snuba.v1.trace_item_attribute_pb2 import (
 from sentry_protos.snuba.v1.trace_item_filter_pb2 import (
     AndFilter,
     ComparisonFilter,
+    NotFilter,
     OrFilter,
     TraceItemFilter,
 )
@@ -54,6 +55,38 @@ AT_LEAST_250 = TraceItemFilter(
         key=VALUE,
         op=ComparisonFilter.OP_GREATER_THAN_OR_EQUALS,
         value=AttributeValue(val_double=250),
+    )
+)
+
+
+def _metric_type(
+    op: ComparisonFilter.Op.ValueType, value: str | list[str], ignore_case: bool = False
+) -> TraceItemFilter:
+    return TraceItemFilter(
+        comparison_filter=ComparisonFilter(
+            key=IS_HISTOGRAM.comparison_filter.key,
+            op=op,
+            value=(
+                AttributeValue(val_str=value)
+                if isinstance(value, str)
+                else AttributeValue(val_str_array=StrArray(values=value))
+            ),
+            ignore_case=ignore_case,
+        )
+    )
+
+
+def _or(*filters: TraceItemFilter) -> TraceItemFilter:
+    return TraceItemFilter(or_filter=OrFilter(filters=filters))
+
+
+def _not(trace_filter: TraceItemFilter) -> TraceItemFilter:
+    return TraceItemFilter(not_filter=NotFilter(filters=[trace_filter]))
+
+
+METRIC_IS_LATENCY = TraceItemFilter(
+    comparison_filter=ComparisonFilter(
+        key=METRIC_NAME, op=ComparisonFilter.OP_EQUALS, value=AttributeValue(val_str="latency")
     )
 )
 
@@ -209,26 +242,46 @@ class TestIsHistogramAggregation:
     def test_filter_pinning_histogram_type(self) -> None:
         assert is_histogram_aggregation(_column(Function.FUNCTION_SUM).conditional_aggregation)
 
-    def test_filter_selecting_histogram_type(self) -> None:
-        metric_type = IS_HISTOGRAM.comparison_filter.key
-        any_type = TraceItemFilter(
-            comparison_filter=ComparisonFilter(
-                key=metric_type,
-                op=ComparisonFilter.OP_IN,
-                value=AttributeValue(val_str_array=StrArray(values=["counter", "histogram"])),
-            )
-        )
-        is_counter = TraceItemFilter(
-            comparison_filter=ComparisonFilter(
-                key=metric_type,
-                op=ComparisonFilter.OP_EQUALS,
-                value=AttributeValue(val_str="counter"),
-            )
-        )
-        either = TraceItemFilter(or_filter=OrFilter(filters=[is_counter, IS_HISTOGRAM]))
-        for trace_filter in (any_type, either):
-            column = _column(Function.FUNCTION_SUM, trace_filter, histogram=False)
-            assert is_histogram_aggregation(column.conditional_aggregation)
+    @pytest.mark.parametrize(
+        "trace_filter",
+        [
+            _metric_type(ComparisonFilter.OP_IN, ["counter", "histogram"]),
+            _or(_metric_type(ComparisonFilter.OP_EQUALS, "counter"), IS_HISTOGRAM),
+            _metric_type(ComparisonFilter.OP_NOT_EQUALS, "counter"),
+            _metric_type(ComparisonFilter.OP_NOT_IN, ["counter", "gauge"]),
+            _metric_type(ComparisonFilter.OP_LIKE, "hist%"),
+            _metric_type(ComparisonFilter.OP_NOT_LIKE, "count%"),
+            _metric_type(ComparisonFilter.OP_EQUALS, "HISTOGRAM", ignore_case=True),
+            _not(_metric_type(ComparisonFilter.OP_EQUALS, "counter")),
+            # an op it can't evaluate on the metric type, or an OR with another attribute
+            _metric_type(ComparisonFilter.OP_REGEXP, "^h"),
+            _or(_metric_type(ComparisonFilter.OP_EQUALS, "counter"), METRIC_IS_LATENCY),
+        ],
+    )
+    def test_filter_selecting_histogram_type(self, trace_filter: TraceItemFilter) -> None:
+        column = _column(Function.FUNCTION_SUM, trace_filter, histogram=False)
+        assert is_histogram_aggregation(column.conditional_aggregation)
+
+    @pytest.mark.parametrize(
+        "trace_filter",
+        [
+            _metric_type(ComparisonFilter.OP_NOT_EQUALS, "histogram"),
+            _metric_type(ComparisonFilter.OP_NOT_IN, ["counter", "histogram"]),
+            _metric_type(ComparisonFilter.OP_LIKE, "count%"),
+            _metric_type(ComparisonFilter.OP_EQUALS, "HISTOGRAM"),
+            _not(IS_HISTOGRAM),
+            _not(_or(IS_HISTOGRAM, METRIC_IS_LATENCY)),
+            TraceItemFilter(
+                and_filter=AndFilter(
+                    filters=[IS_HISTOGRAM, _metric_type(ComparisonFilter.OP_EQUALS, "counter")]
+                )
+            ),
+            METRIC_IS_LATENCY,
+        ],
+    )
+    def test_filter_excluding_histogram_type(self, trace_filter: TraceItemFilter) -> None:
+        column = _column(Function.FUNCTION_SUM, trace_filter, histogram=False)
+        assert not is_histogram_aggregation(column.conditional_aggregation)
 
     def test_other_aggregations(self) -> None:
         assert not is_histogram_aggregation(

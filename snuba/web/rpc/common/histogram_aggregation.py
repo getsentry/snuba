@@ -4,8 +4,8 @@ Aggregations over pre-aggregated OTLP histogram rows.
 Experimental: only used while early adopters validate OTLP histograms end to end, behind
 the Sentry and Relay flags (EXP-1484). Revisit or remove this module when that's done.
 
-An aggregation reads them when its filter selects `sentry.metric_type` = `histogram`, a type
-only OTLP histograms have, so every other request produces the same SQL as before.
+An aggregation reads them when its filter reads `sentry.metric_type` and lets `histogram`, a
+type only OTLP histograms have, through. Every other request produces the same SQL as before.
 
 Relay stores an OTLP histogram data point as one trace metric row that holds the bucket
 bounds, the bucket counts and each bucket's share of the point's sum as parallel arrays,
@@ -15,6 +15,7 @@ points with -ArrayIf combinators, so the generated SQL stays small. Count and su
 bucket arrays directly. A row without buckets is one point at `sentry.value`.
 """
 
+import re
 from collections.abc import Callable, Iterator
 
 from google.protobuf.message import Message as ProtobufMessage
@@ -29,7 +30,11 @@ from sentry_protos.snuba.v1.trace_item_attribute_pb2 import (
     ExtrapolationMode,
     Function,
 )
-from sentry_protos.snuba.v1.trace_item_filter_pb2 import ComparisonFilter, TraceItemFilter
+from sentry_protos.snuba.v1.trace_item_filter_pb2 import (
+    AndFilter,
+    ComparisonFilter,
+    TraceItemFilter,
+)
 
 from snuba.query.dsl import CurriedFunctions as cf
 from snuba.query.dsl import Functions as f
@@ -72,23 +77,72 @@ _SUPPORTED_FUNCTIONS = {
 
 
 def _is_histogram_type(trace_filter: TraceItemFilter) -> bool:
-    # =, IN, and either side of AND or OR can select histogram rows. Rows without buckets
-    # that such a filter also selects are aggregated as one point at `sentry.value`.
+    # Other rows such a filter also selects are aggregated as one point at `sentry.value`, so
+    # this path is the safe choice when unsure. The row path gets histogram rows wrong.
+    can_pass, _ = _histogram_row_outcomes(trace_filter)
+    return can_pass and _references(trace_filter, _METRIC_TYPE.name)
+
+
+def _histogram_row_outcomes(trace_filter: TraceItemFilter) -> tuple[bool, bool]:
+    """
+    Whether a histogram row can pass the filter, and whether it can fail it. A condition on
+    another attribute can do either.
+    """
     match trace_filter.WhichOneof("value"):
         case "and_filter":
-            return any(_is_histogram_type(child) for child in trace_filter.and_filter.filters)
+            outcomes = [_histogram_row_outcomes(c) for c in trace_filter.and_filter.filters]
+            return all(can_pass for can_pass, _ in outcomes), any(
+                can_fail for _, can_fail in outcomes
+            )
         case "or_filter":
-            return any(_is_histogram_type(child) for child in trace_filter.or_filter.filters)
-        case "comparison_filter":
-            comparison = trace_filter.comparison_filter
-            if comparison.key.name != _METRIC_TYPE.name:
-                return False
-            match comparison.op:
-                case ComparisonFilter.OP_EQUALS:
-                    return comparison.value.val_str == HISTOGRAM_METRIC_TYPE
-                case ComparisonFilter.OP_IN:
-                    return HISTOGRAM_METRIC_TYPE in comparison.value.val_str_array.values
-    return False
+            outcomes = [_histogram_row_outcomes(c) for c in trace_filter.or_filter.filters]
+            return any(can_pass for can_pass, _ in outcomes), all(
+                can_fail for _, can_fail in outcomes
+            )
+        case "not_filter":
+            # NOT applies to the AND of its filters
+            can_pass, can_fail = _histogram_row_outcomes(
+                TraceItemFilter(and_filter=AndFilter(filters=trace_filter.not_filter.filters))
+            )
+            return can_fail, can_pass
+        case "exists_filter" if trace_filter.exists_filter.key.name == _METRIC_TYPE.name:
+            return True, False
+        case "comparison_filter" if trace_filter.comparison_filter.key.name == _METRIC_TYPE.name:
+            passes = _histogram_passes(trace_filter.comparison_filter)
+            if passes is not None:
+                return passes, not passes
+    return True, True
+
+
+def _histogram_passes(comparison: ComparisonFilter) -> bool | None:
+    """Whether `histogram` passes a comparison on the metric type, None for other ops."""
+    flags = re.IGNORECASE if comparison.ignore_case else 0
+
+    def equals(value: str) -> bool:
+        return re.fullmatch(re.escape(value), HISTOGRAM_METRIC_TYPE, flags) is not None
+
+    def like(pattern: str) -> bool:
+        regex = "".join(
+            {"%": ".*", "_": "."}.get(token, re.escape(token.removeprefix("\\")))
+            for token in re.findall(r"\\.|.", pattern, re.DOTALL)
+        )
+        return re.fullmatch(regex, HISTOGRAM_METRIC_TYPE, flags | re.DOTALL) is not None
+
+    value = comparison.value
+    match comparison.op:
+        case ComparisonFilter.OP_EQUALS:
+            return equals(value.val_str)
+        case ComparisonFilter.OP_NOT_EQUALS:
+            return not equals(value.val_str)
+        case ComparisonFilter.OP_IN:
+            return any(equals(v) for v in value.val_str_array.values)
+        case ComparisonFilter.OP_NOT_IN:
+            return not any(equals(v) for v in value.val_str_array.values)
+        case ComparisonFilter.OP_LIKE:
+            return like(value.val_str)
+        case ComparisonFilter.OP_NOT_LIKE:
+            return not like(value.val_str)
+    return None
 
 
 def is_histogram_aggregation(
@@ -218,7 +272,7 @@ def bucket_aggregation_to_expression(
     attribute_key_to_expression: Callable[[AttributeKey], Expression],
     sampling_weight: Expression | None,
 ) -> Expression:
-    if _references_value(aggregation.filter):
+    if _references(aggregation.filter, _VALUE.name):
         raise BadSnubaRPCRequestException(
             "A filter on sentry.value is not supported for histogram metrics, it would apply "
             "to the mean of each histogram point"
@@ -287,9 +341,9 @@ def _messages(message: ProtobufMessage) -> Iterator[ProtobufMessage]:
             yield from _messages(child)
 
 
-def _references_value(trace_filter: TraceItemFilter) -> bool:
+def _references(trace_filter: TraceItemFilter, attribute_name: str) -> bool:
     return any(
-        isinstance(m, AttributeKey) and m.name == _VALUE.name for m in _messages(trace_filter)
+        isinstance(m, AttributeKey) and m.name == attribute_name for m in _messages(trace_filter)
     )
 
 
@@ -298,7 +352,7 @@ def reject_value_filter_with_buckets(request: TraceItemTableRequest | TimeSeries
     A histogram row's `sentry.value` is only the mean of its point, so a filter on it can't
     be combined with histogram aggregations.
     """
-    if not request.HasField("filter") or not _references_value(request.filter):
+    if not request.HasField("filter") or not _references(request.filter, _VALUE.name):
         return
     if any(
         isinstance(m, (AttributeAggregation, AttributeConditionalAggregation))
