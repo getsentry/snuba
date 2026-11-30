@@ -452,9 +452,9 @@ jobs:
             src
             tests
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          enable-cache: false
+          python-version-file: .python-version
 
       # Each `sentry` shard then collects only its share of these files, not
       # sentry's whole suite. An empty list means collect everything.
@@ -464,7 +464,7 @@ jobs:
         env:
           # API changes also run the rest of the `snuba`-marked tests.
           MARKERS: ${{ needs.files-changed.outputs.api_changes == 'true' && 'snuba_ci snuba' || 'snuba_ci' }}
-        run: uv run --no-project --python 3.13 ../.github/workflows/scripts/list-marked-sentry-tests.py ../sentry-test-files.txt
+        run: python ../.github/workflows/scripts/list-marked-sentry-tests.py ../sentry-test-files.txt
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
