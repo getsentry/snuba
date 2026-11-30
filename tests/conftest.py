@@ -12,6 +12,7 @@ import pytest
 from snuba_sdk.legacy import json_to_snql
 
 from snuba import settings
+from snuba.clickhouse.pool import ClickhousePool
 from snuba.clusters.cluster import (
     ClickhouseClientSettings,
     ClickhouseCluster,
@@ -31,6 +32,7 @@ NodeTableCache = dict[tuple[ClickhouseCluster, ClickhouseNode], dict[str, str]]
 CacheKey = frozenset[MigrationGroup] | None
 
 DB_MIGRATIONS_CACHE: dict[CacheKey, NodeTableCache] = {}
+CLUSTER_NODES_CACHE: dict[ClickhouseCluster, list[ClickhouseNode]] = {}
 
 
 def pytest_configure() -> None:
@@ -255,6 +257,34 @@ def _clear_component_config_option_overrides() -> Generator[None]:
         clear_component_config_overrides()
 
 
+def _get_cluster_nodes(cluster: ClickhouseCluster) -> list[ClickhouseNode]:
+    """Local and distributed nodes of a cluster, without duplicate hosts.
+
+    The topology does not change during a session, so discover it once per
+    cluster. Each discovery runs a system.clusters query, and test_distributed
+    lists the same node as both local and distributed.
+    """
+    nodes = CLUSTER_NODES_CACHE.get(cluster)
+    if nodes is None:
+        nodes = []
+        seen: set[tuple[str, int]] = set()
+        for node in [*cluster.get_local_nodes(), *cluster.get_distributed_nodes()]:
+            if (node.host_name, node.port) not in seen:
+                seen.add((node.host_name, node.port))
+                nodes.append(node)
+        CLUSTER_NODES_CACHE[cluster] = nodes
+    return nodes
+
+
+def _get_tables(connection: ClickhousePool, database: str) -> dict[str, int | None]:
+    """Map each table in the database to its total_rows (None when the engine can't say)."""
+    rows = connection.execute(
+        "SELECT name, total_rows FROM system.tables WHERE database = %(database)s",
+        {"database": database},
+    )
+    return dict(rows.results)
+
+
 def _build_db_cache(cache_key: CacheKey) -> None:
     """Snapshot current ClickHouse table definitions into DB_MIGRATIONS_CACHE[cache_key].
     Call immediately after Runner().run_all(...) to capture exactly the applied migrations."""
@@ -263,8 +293,7 @@ def _build_db_cache(cache_key: CacheKey) -> None:
         storage = get_storage(storage_key)
         cluster = storage.get_cluster()
         database = cluster.get_database()
-        nodes = [*cluster.get_local_nodes(), *cluster.get_distributed_nodes()]
-        for node in nodes:
+        for node in _get_cluster_nodes(cluster):
             if (cluster, node) in node_table_cache:
                 continue
             connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
@@ -285,10 +314,18 @@ def _build_db_cache(cache_key: CacheKey) -> None:
 
 
 def _apply_db_cache(cache_key: CacheKey) -> None:
-    """Re-apply cached table-creation DDL. Uses IF NOT EXISTS for idempotency."""
+    """Re-create cached tables that are missing, such as after a test dropped them.
+
+    Like CREATE ... IF NOT EXISTS, this leaves existing tables alone, but it
+    checks for them with one system.tables query per node instead of one DDL
+    statement per table.
+    """
     for (cluster, node), tables in DB_MIGRATIONS_CACHE[cache_key].items():
         connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
-        for _table_name, create_table_query in tables.items():
+        existing = _get_tables(connection, cluster.get_database())
+        for table_name, create_table_query in tables.items():
+            if table_name in existing:
+                continue
             idempotent_query = create_table_query.replace(
                 "CREATE TABLE", "CREATE TABLE IF NOT EXISTS"
             ).replace(
@@ -338,10 +375,10 @@ def _run_db_fixture(
 
 
 def _clear_db() -> None:
+    tables_by_node: dict[tuple[ClickhouseCluster, ClickhouseNode], set[str]] = {}
     for storage_key in get_all_storage_keys():
         storage = get_storage(storage_key)
         cluster = storage.get_cluster()
-        database = cluster.get_database()
 
         schema = storage.get_schema()
         if (
@@ -354,10 +391,16 @@ def _clear_db() -> None:
         ):
             assert isinstance(schema, TableSchema)
             table_name = schema.get_local_table_name()
+            for node in _get_cluster_nodes(cluster):
+                tables_by_node.setdefault((cluster, node), set()).add(table_name)
 
-            nodes = [*cluster.get_local_nodes(), *cluster.get_distributed_nodes()]
-            for node in nodes:
-                connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
+    for (cluster, node), table_names in tables_by_node.items():
+        connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
+        database = cluster.get_database()
+        for table_name, total_rows in _get_tables(connection, database).items():
+            # Skip tables that exist and are known to be empty. total_rows is
+            # None for engines that don't track it, so truncate those anyway.
+            if table_name in table_names and total_rows != 0:
                 connection.execute(f"TRUNCATE TABLE IF EXISTS {database}.{table_name}")
 
 
