@@ -276,13 +276,35 @@ def _get_cluster_nodes(cluster: ClickhouseCluster) -> list[ClickhouseNode]:
     return nodes
 
 
-def _get_tables(connection: ClickhousePool, database: str) -> dict[str, int | None]:
-    """Map each table in the database to its total_rows (None when the engine can't say)."""
+def _get_tables(connection: ClickhousePool, database: str) -> set[str]:
     rows = connection.execute(
-        "SELECT name, total_rows FROM system.tables WHERE database = %(database)s",
+        "SELECT name FROM system.tables WHERE database = %(database)s",
         {"database": database},
     )
-    return dict(rows.results)
+    return {name for (name,) in rows.results}
+
+
+def _get_tables_that_may_have_data(connection: ClickhousePool, database: str) -> set[str]:
+    """Tables with at least one active part, plus every table that isn't a MergeTree.
+
+    Count parts, not rows: an insert whose rows all hit their TTL can leave an
+    active part with no rows, and total_rows doesn't show it. Other engines
+    don't list parts in system.parts, so they always count as having data.
+    """
+    rows = connection.execute(
+        """
+        SELECT name FROM system.tables
+        WHERE database = %(database)s
+        AND (
+            NOT endsWith(engine, 'MergeTree')
+            OR name IN (
+                SELECT table FROM system.parts WHERE database = %(database)s AND active
+            )
+        )
+        """,
+        {"database": database},
+    )
+    return {name for (name,) in rows.results}
 
 
 def _build_db_cache(cache_key: CacheKey) -> None:
@@ -397,11 +419,8 @@ def _clear_db() -> None:
     for (cluster, node), table_names in tables_by_node.items():
         connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
         database = cluster.get_database()
-        for table_name, total_rows in _get_tables(connection, database).items():
-            # Skip tables that exist and are known to be empty. total_rows is
-            # None for engines that don't track it, so truncate those anyway.
-            if table_name in table_names and total_rows != 0:
-                connection.execute(f"TRUNCATE TABLE IF EXISTS {database}.{table_name}")
+        for table_name in table_names & _get_tables_that_may_have_data(connection, database):
+            connection.execute(f"TRUNCATE TABLE IF EXISTS {database}.{table_name}")
 
 
 def _drop_tables() -> None:
