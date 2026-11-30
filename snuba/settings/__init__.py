@@ -134,7 +134,6 @@ CLUSTERS: Sequence[Mapping[str, Any]] = [
 DOGSTATSD_SAMPLING_RATES = {
     "metrics.processor.set.size": 0.1,
     "metrics.processor.distribution.size": 0.1,
-    "off_peak_rejected": 0.01,
 }
 DDM_METRICS_SAMPLE_RATE = float(os.environ.get("SNUBA_DDM_METRICS_SAMPLE_RATE", 0.01))
 
@@ -188,7 +187,6 @@ class RedisClusters(TypedDict):
     subscription_store: RedisClusterConfig | None
     replacements_store: RedisClusterConfig | None
     config: RedisClusterConfig | None
-    dlq: RedisClusterConfig | None
     optimize: RedisClusterConfig | None
     admin_auth: RedisClusterConfig | None
     manual_jobs: RedisClusterConfig | None
@@ -200,7 +198,6 @@ REDIS_CLUSTERS: RedisClusters = {
     "subscription_store": None,
     "replacements_store": None,
     "config": None,
-    "dlq": None,
     "optimize": None,
     "admin_auth": None,
     "manual_jobs": None,

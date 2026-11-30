@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Client from "SnubaAdmin/api_client";
 import QueryEditor from "SnubaAdmin/query_editor";
 import ExecuteButton from "SnubaAdmin/utils/execute_button";
@@ -24,8 +24,22 @@ import {
 import { COLORS, SECTION_HEADING_STYLE } from "SnubaAdmin/theme";
 import { PrefillWarning } from "SnubaAdmin/editor_panel";
 import { CustomSelect, getParamFromStorage } from "SnubaAdmin/select";
-import { getHostsForStorage, getErrorDomElement } from "SnubaAdmin/utils/clickhouse_node_utils";
-import { QueryHistoryEntry } from "SnubaAdmin/clickhouse_queries/query_history_entry";
+import {
+  NodeOption,
+  getAllNodes,
+  getErrorDomElement,
+  getHostsForStorage,
+  getStorageOptions,
+  nodeMatchesSearch,
+  nodeSearchMatch,
+  nodeSelectItem,
+  rankNodes,
+  storageForNode,
+} from "SnubaAdmin/utils/clickhouse_node_utils";
+import {
+  QueryHistoryEntry,
+  parseInputQuery,
+} from "SnubaAdmin/clickhouse_queries/query_history_entry";
 import {
   clearHashParams,
   parseHostPort,
@@ -42,11 +56,39 @@ import {
 type QueryState = Partial<QueryRequest>;
 
 const HISTORY_KEY = "clickhouse_queries";
+// Whether hosts are picked by storage, as before the node search.
+const BY_STORAGE_KEY = "system-queries-by-storage";
+
+function getSavedByStorage(): boolean {
+  try {
+    return localStorage.getItem(BY_STORAGE_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function saveByStorage(value: boolean) {
+  try {
+    localStorage.setItem(BY_STORAGE_KEY, String(value));
+  } catch {
+    // Not remembering the mode is fine.
+  }
+}
+
 // The storage's first node, to have a host ready as soon as a storage is
 // picked.
 function firstHost(nodeData: ClickhouseNodeData[], storage?: string) {
   const [first] = getHostsForStorage(nodeData, storage);
   return first ? parseHostPort(first.value) : {};
+}
+
+// What picking a node sets on the query: the node, and a storage that lists
+// it so the backend can find its cluster.
+function queryForNode(node: NodeOption, preferredStorage?: string) {
+  return {
+    ...parseHostPort(node.value),
+    storage: storageForNode(node, preferredStorage),
+  };
 }
 
 function QueryDisplay(props: {
@@ -62,10 +104,12 @@ function QueryDisplay(props: {
     prefill !== null
   );
   const [nodeData, setNodeData] = useState<ClickhouseNodeData[]>([]);
+  const nodeOptions = useMemo(() => getAllNodes(nodeData), [nodeData]);
   // The host is filled in once the nodes arrive, so until then it isn't
   // flagged as missing.
   const [nodesLoaded, setNodesLoaded] = useState(false);
   const [manualHostInput, setManualHostInput] = useState<string>("");
+  const [byStorage, setByStorage] = useState(getSavedByStorage);
   const [query, setQuery] = useState<QueryState>({
     storage: prefill?.storage ?? getParamFromStorage("storage"),
     host: prefill?.host,
@@ -84,6 +128,10 @@ function QueryDisplay(props: {
   // The query editor puts its predefined query picker here, beside Close.
   const [predefinedQuerySlot, setPredefinedQuerySlot] =
     useState<HTMLDivElement | null>(null);
+  // A past query to load back into the editor; a new object each time, so
+  // loading the same one twice still replaces edits made since.
+  const [replaceQuery, setReplaceQuery] = useState<{ sql: string }>();
+  const editorPanelRef = useRef<HTMLDivElement>(null);
 
   const [queryError, setQueryError] = useState<Error | null>(null);
 
@@ -97,41 +145,59 @@ function QueryDisplay(props: {
     props.api.getClickhouseNodes().then((res) => {
       setNodeData(res);
       setNodesLoaded(true);
-      // A linked host the storage's node list doesn't know about can only be
-      // shown (and checked) via manual host entry.
+      const nodes = getAllNodes(res);
+      // A linked host no storage knows about can only be shown (and checked)
+      // via manual host entry.
       if (prefill?.host) {
         const hostPort = `${prefill.host}:${prefill.port}`;
-        const isListed = getHostsForStorage(res, prefill.storage).some(
-          (option) => option.value === hostPort
-        );
-        if (!isListed) {
+        const node = nodes.find((option) => option.value === hostPort);
+        if (node) {
+          setQuery((prevQuery) => ({
+            ...prevQuery,
+            ...queryForNode(node, prefill.storage),
+          }));
+        } else {
           setManualHostInput(hostPort);
           setClusterlessHost(true);
         }
       } else if (!prefill) {
-        // The saved storage comes back without a host.
-        setQuery((prevQuery) =>
-          prevQuery.host
-            ? prevQuery
-            : { ...prevQuery, ...firstHost(res, prevQuery.storage) }
-        );
+        // The node picked last time (the host select saves it).
+        const saved = getParamFromStorage("host");
+        const node = nodes.find((option) => option.value === saved);
+        if (node) {
+          setQuery((prevQuery) => ({
+            ...prevQuery,
+            ...queryForNode(node, prevQuery.storage),
+          }));
+        }
       }
     });
   }, []);
 
+  // For picking hosts by storage, and for manual host entry, where the
+  // storage picks the cluster whose credentials are used.
   function selectStorage(storage: string) {
     setQuery((prevQuery) => {
-      // clear old host port
-      delete prevQuery.host;
-      delete prevQuery.port;
-
-      return {
-        ...prevQuery,
-        storage: storage,
+      if (prevQuery.clusterless) {
         // A typed host isn't replaced; it's up to the user.
-        ...(prevQuery.clusterless ? {} : firstHost(nodeData, storage)),
-      };
+        return { ...prevQuery, storage };
+      }
+      const { host, port, ...rest } = prevQuery;
+      return { ...rest, storage, ...firstHost(nodeData, storage) };
     });
+  }
+
+  function setHostEntry(value: string) {
+    setClusterlessHost(value === "manual");
+    if (value !== "manual") {
+      setByStorage(value === "storage");
+      saveByStorage(value === "storage");
+    }
+  }
+
+  // A host picked from the storage's own list keeps that storage.
+  function selectStorageHost(hostPort: string) {
+    setQuery((prevQuery) => ({ ...prevQuery, ...parseHostPort(hostPort) }));
   }
 
   function setSudo(value: boolean) {
@@ -168,16 +234,15 @@ function QueryDisplay(props: {
     });
   }
 
-  function selectHost(hostString: string) {
-    const [host, portAsString] = hostString.split(":");
-
-    setQuery((prevQuery) => {
-      return {
-        ...prevQuery,
-        host: host,
-        port: parseInt(portAsString, 10),
-      };
-    });
+  function selectNode(hostPort: string) {
+    const node = nodeOptions.find((option) => option.value === hostPort);
+    if (!node) {
+      return;
+    }
+    setQuery((prevQuery) => ({
+      ...prevQuery,
+      ...queryForNode(node, prevQuery.storage),
+    }));
   }
 
   function updateQuerySql(sql: string) {
@@ -193,6 +258,7 @@ function QueryDisplay(props: {
     return props.api
       .executeSystemQuery(query as QueryRequest)
       .then((result) => {
+        result.request = { ...query } as QueryRequest;
         setQueryError(null);  // clear any previous error
         result.input_query = `${query.sql} (${query.storage},${query.host}:${query.port})`;
         // The server doesn't timestamp results; record when this one ran.
@@ -203,6 +269,44 @@ function QueryDisplay(props: {
         setEditorOpen(false);
       });
   }
+
+  // Puts a past query, its target and its mode back into the editor to
+  // review and run again.
+  function loadQuery(queryResult: QueryResult) {
+    const parsed = parseInputQuery(queryResult.input_query);
+    const request = queryResult.request;
+    const sql = request?.sql ?? parsed.sql;
+    const storage = request?.storage ?? parsed.storage ?? undefined;
+    const target = request ?? (parsed.host ? parseHostPort(parsed.host) : null);
+    const hostPort = target ? `${target.host}:${target.port}` : "";
+    // Older results don't say how the host was entered; one no storage knows
+    // about can only have been typed.
+    const clusterless =
+      request?.clusterless ??
+      (target !== null &&
+        !nodeOptions.some((option) => option.value === hostPort));
+    if (clusterless) {
+      setManualHostInput(hostPort);
+    }
+    setQuery({
+      storage,
+      host: target?.host,
+      port: target?.port,
+      sql,
+      // Older results didn't record the mode, so they load in user mode.
+      sudo: request?.sudo ?? false,
+      clusterless,
+    });
+    setReplaceQuery({ sql });
+    setQueryError(null);
+    setEditorOpen(true);
+  }
+
+  useEffect(() => {
+    if (replaceQuery) {
+      editorPanelRef.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [replaceQuery]);
 
   function clearResults() {
     clearRecentHistory(HISTORY_KEY);
@@ -230,16 +334,23 @@ function QueryDisplay(props: {
 
   // The first thing still needed before the query can run, if any. It's
   // flagged on its field and explains why Execute is disabled.
-  const missing = !query.storage
-    ? "storage"
-    : !query.host || !query.port
-    ? "host"
+  // Searching nodes also sets the node's storage, so only the other ways of
+  // picking a host ask for one.
+  const missing =
+    (query.clusterless || byStorage) && !query.storage
+      ? "storage"
+      : !query.host || !query.port
+      ? "host"
+      : !query.storage
+      ? "storage"
     : !query.sql
     ? "query"
     : null;
   const missingHint = {
     storage: "Select a storage to run the query.",
-    host: "Select a host to run the query.",
+    host: query.clusterless
+      ? "Enter a host to run the query."
+      : "Select a host to run the query.",
     query: "Write or pick a query to run.",
   };
   // What to flag on the page; Execute stays disabled either way.
@@ -276,6 +387,7 @@ function QueryDisplay(props: {
   return (
     <div>
       <div
+        ref={editorPanelRef}
         style={editorOpen ? editorPanelStyle : stickyEditorPanelStyle}
         data-testid="editor-panel"
       >
@@ -292,22 +404,24 @@ function QueryDisplay(props: {
             </PrefillWarning>
           )}
           <div style={targetRowStyle}>
-            <div style={targetFieldStyle}>
-              <Text size="sm" fw={600}>
-                Storage
-              </Text>
-              <div style={flagged === "storage" ? needsInputStyle : undefined}>
-                <CustomSelect
-                  value={query.storage || ""}
-                  onChange={selectStorage}
-                  name="storage"
-                  options={nodeData.map((storage) => storage.storage_name)}
-                />
+            {(query.clusterless || byStorage) && (
+              <div style={targetFieldStyle}>
+                <Text size="sm" fw={600}>
+                  Storage
+                </Text>
+                <div style={flagged === "storage" ? needsInputStyle : undefined}>
+                  <CustomSelect
+                    value={query.storage || ""}
+                    onChange={selectStorage}
+                    name="storage"
+                    options={getStorageOptions(nodeData, query.storage)}
+                  />
+                </div>
+                {flagged === "storage" && (
+                  <p style={needsInputHintStyle}>{missingHint.storage}</p>
+                )}
               </div>
-              {flagged === "storage" && (
-                <p style={needsInputHintStyle}>{missingHint.storage}</p>
-              )}
-            </div>
+            )}
             <div style={targetFieldStyle}>
               {/* The manual-entry rules live in a tooltip so they don't
                   make the row taller. */}
@@ -348,17 +462,39 @@ function QueryDisplay(props: {
               ) : (
                 <>
                   <div style={flagged === "host" ? needsInputStyle : undefined}>
-                    <CustomSelect
-                      disabled={!query.storage}
-                      value={
-                        query.host && query.port
-                          ? `${query.host}:${query.port}`
-                          : ""
-                      }
-                      onChange={selectHost}
-                      name="Host"
-                      options={getHostsForStorage(nodeData, query.storage)}
-                    />
+                    {byStorage ? (
+                      <CustomSelect
+                        disabled={!query.storage}
+                        value={
+                          query.host && query.port
+                            ? `${query.host}:${query.port}`
+                            : ""
+                        }
+                        onChange={selectStorageHost}
+                        name="host"
+                        options={getHostsForStorage(nodeData, query.storage)}
+                      />
+                    ) : (
+                      <CustomSelect
+                        value={
+                          query.host && query.port
+                            ? `${query.host}:${query.port}`
+                            : ""
+                        }
+                        onChange={selectNode}
+                        name="host"
+                        options={nodeOptions.map(nodeSelectItem)}
+                        filter={(search, item) =>
+                          nodeMatchesSearch(search, item.value)
+                        }
+                        highlight={(search, value) =>
+                          nodeSearchMatch(search, value)?.indexes ?? null
+                        }
+                        sortOptions={(search) =>
+                          rankNodes(search, nodeOptions).map(nodeSelectItem)
+                        }
+                      />
+                    )}
                   </div>
                   {flagged === "host" && (
                     <p style={needsInputHintStyle}>{missingHint.host}</p>
@@ -372,10 +508,13 @@ function QueryDisplay(props: {
               </Text>
               <SegmentedControl
                 aria-label="Host entry"
-                value={query.clusterless ? "manual" : "pick"}
-                onChange={(value) => setClusterlessHost(value === "manual")}
+                value={
+                  query.clusterless ? "manual" : byStorage ? "storage" : "search"
+                }
+                onChange={setHostEntry}
                 data={[
-                  { label: "Pick a node", value: "pick" },
+                  { label: "Search nodes", value: "search" },
+                  { label: "By storage", value: "storage" },
                   { label: "Manual", value: "manual" },
                 ]}
               />
@@ -475,6 +614,7 @@ function QueryDisplay(props: {
               predefinedQueryOptions={props.predefinedQueryOptions}
               initialQuery={prefill?.sql}
               predefinedQuerySlot={predefinedQuerySlot}
+              replaceQuery={replaceQuery}
             />
           </div>
           {/* Sudo can change data, so it gets a red frame. */}
@@ -513,6 +653,7 @@ function QueryDisplay(props: {
             defaultExpanded={queryResult === justRan}
             csv={convertResultsToCSV(queryResult)}
             resultDataPopulator={props.resultDataPopulator}
+            onRerun={() => loadQuery(queryResult)}
           />
         ))}
       </div>

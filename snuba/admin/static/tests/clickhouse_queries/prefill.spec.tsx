@@ -223,11 +223,97 @@ describe("QueryDisplay opened from a link", () => {
     expect(screen.queryByLabelText("Open editor")).toBeNull();
   });
 
-  it("fills in the first host for the saved storage", async () => {
-    localStorage.setItem("select-storage", "errors");
+  it("loads a past query back into the editor in its mode", async () => {
+    const api = renderWithHash(
+      "#system-queries?query=SYSTEM%20FLUSH%20LOGS&storage=errors&host=clickhouse-01%3A9000"
+    );
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    await screen.findAllByDisplayValue("clickhouse-01:9000");
+
+    fireEvent.click(screen.getByText("Sudo mode"));
+    fireEvent.click(screen.getByText("Execute Sudo Query"));
+    await screen.findByText("1 row", { exact: false });
+
+    // Change everything the past run set.
+    fireEvent.click(screen.getByLabelText("Open editor"));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "SELECT 2" },
+    });
+    fireEvent.click(screen.getByText("User mode"));
+    expect(screen.getByText("Execute Query")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Close editor"));
+
+    expect(screen.getByLabelText("Copy JSON")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Re-run"));
+
+    expect(screen.getByRole("textbox").textContent).toBe("SYSTEM FLUSH LOGS");
+    expect(screen.getAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
+    // Nothing runs until the user executes it.
+    expect(api.executeSystemQuery).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Execute Sudo Query"));
+    await waitFor(() => expect(api.executeSystemQuery).toHaveBeenCalledTimes(2));
+    expect(api.executeSystemQuery.mock.calls[1][0]).toMatchObject({
+      sql: "SYSTEM FLUSH LOGS",
+      storage: "errors",
+      host: "clickhouse-01",
+      port: 9000,
+      sudo: true,
+    });
+  });
+
+  it("loads an older past query in user mode with its typed host", async () => {
+    localStorage.setItem(
+      "clickhouse_queries.history",
+      JSON.stringify([
+        {
+          input_query: "SELECT 1 (errors,other-host:8123)",
+          timestamp: 1,
+          column_names: ["x"],
+          rows: [["1"]],
+        },
+      ])
+    );
+    const api = renderWithHash("#system-queries");
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+
+    fireEvent.click(screen.getByText("Sudo mode"));
+    fireEvent.click(await screen.findByLabelText("Re-run"));
+
+    expect(screen.getByTestId("SQLEditor").textContent).toBe("SELECT 1");
+    expect(screen.getByDisplayValue("other-host:8123")).toBeTruthy();
+    expect(screen.getByText("Execute Query")).toBeTruthy();
+  });
+
+  it("fills in the saved node", async () => {
+    localStorage.setItem("select-host", "clickhouse-01:9000");
     const api = renderWithHash("#system-queries");
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
     expect(await screen.findAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
+  });
+
+  it("sends a storage that lists the linked node", async () => {
+    const api = renderWithHash(
+      "#system-queries?query=SELECT%201&storage=transactions&host=clickhouse-01%3A9000"
+    );
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    await screen.findAllByDisplayValue("clickhouse-01:9000");
+
+    fireEvent.click(screen.getByText("Execute Query"));
+    await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
+    expect(api.executeSystemQuery.mock.calls[0][0]).toMatchObject({
+      storage: "errors",
+      host: "clickhouse-01",
+      port: 9000,
+    });
+  });
+
+  it("only asks for a storage with manual host entry", async () => {
+    const api = renderWithHash("#system-queries");
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    expect(screen.queryByText("Storage")).toBeNull();
+
+    fireEvent.click(screen.getByText("Manual"));
+    expect(screen.getByText("Storage")).toBeTruthy();
   });
 
   it("leaves the host empty for a link that doesn't name one", async () => {
@@ -279,6 +365,32 @@ describe("QueryDisplay opened from a link", () => {
     await screen.findByText("1 row", { exact: false });
     expect(api.executeSystemQuery).toBeCalled();
     expect(screen.getByLabelText("Open editor")).toBeTruthy();
+  });
+
+  it("picks hosts by storage, and remembers the mode", async () => {
+    let api = renderWithHash("#system-queries");
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    fireEvent.click(screen.getByText("By storage"));
+    expect(screen.getByText("Storage")).toBeTruthy();
+    expect(screen.getAllByText("Select a storage to run the query.")).not.toHaveLength(0);
+    expect(localStorage.getItem("system-queries-by-storage")).toBe("true");
+
+    cleanup();
+    api = renderWithHash("#system-queries");
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    expect(screen.getByText("Storage")).toBeTruthy();
+  });
+
+  it("keeps the node when switching to picking by storage", async () => {
+    const api = renderWithHash(
+      "#system-queries?query=SELECT%201&host=clickhouse-01%3A9000"
+    );
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    await screen.findAllByDisplayValue("clickhouse-01:9000");
+
+    fireEvent.click(screen.getByText("By storage"));
+    expect(screen.getAllByDisplayValue("errors")).not.toHaveLength(0);
+    expect(screen.getAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
   });
 
   it("shows no warning without params", async () => {

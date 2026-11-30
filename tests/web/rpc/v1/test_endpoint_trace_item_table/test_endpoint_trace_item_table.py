@@ -62,7 +62,7 @@ from snuba.clickhouse.errors import ClickhouseError
 from snuba.datasets.storages.factory import get_storage, get_writable_storage
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.downsampled_storage_tiers import Tier
-from snuba.protos.common import _resolve_canonical
+from snuba.protos.common import ATTRIBUTES_TO_COALESCE, _resolve_canonical
 from snuba.query import LimitBy, OrderBy, OrderByDirection
 from snuba.query.dsl import Functions as f
 from snuba.query.dsl import column as snuba_column
@@ -4249,6 +4249,42 @@ class TestTraceItemTable(BaseApiTest):
         )
         EndpointTraceItemTable().execute(best_effort_message)
 
+    def test_low_priority_mode_end_to_end(self) -> None:
+        from sentry_options.testing import override_options
+
+        items_storage = get_writable_storage(StorageKey("eap_items"))
+        msg_timestamp = BASE_TIME - timedelta(minutes=1)
+        messages = [
+            gen_item_message(
+                msg_timestamp,
+                attributes={"endtoend": AnyValue(string_value="endtoend")},
+            )
+            for _ in range(3600)
+        ]
+        write_raw_unprocessed_events(items_storage, messages)
+        with override_options("snuba", {"low_priority_tier": 64}):
+            message = TraceItemTableRequest(
+                meta=RequestMeta(
+                    project_ids=[1, 2, 3],
+                    organization_id=1,
+                    cogs_category="something",
+                    referrer="something",
+                    start_timestamp=START_TIMESTAMP,
+                    end_timestamp=END_TIMESTAMP,
+                    request_id="be3123b3-2e5d-4eb9-bb48-f38eaa9e8480",
+                    trace_item_type=TraceItemType.TRACE_ITEM_TYPE_SPAN,
+                    debug=True,
+                    downsampled_storage_config=DownsampledStorageConfig(
+                        mode=DownsampledStorageConfig.MODE_LOW_PRIORITY
+                    ),
+                ),
+                columns=[Column(key=AttributeKey(type=AttributeKey.TYPE_STRING, name="endtoend"))],
+            )
+            response = EndpointTraceItemTable().execute(message)
+            sql = response.meta.query_info[0].metadata.sql
+            # suffix differs between local and distributed test modes
+            assert "FROM eap_items_1_downsample_64" in sql
+
     def test_downsampling_uses_hexintcolumnprocessor(self) -> None:
         items_storage = get_writable_storage(StorageKey("eap_items"))
         msg_timestamp = BASE_TIME - timedelta(minutes=1)
@@ -5885,6 +5921,65 @@ def test_build_query_limit_by_virtual_column_has_no_alias() -> None:
     for column in limitby.columns:
         column.transform(_collect_alias)
     assert all(alias is None for alias in aliases)
+
+
+@pytest.mark.parametrize(
+    "op, value",
+    [
+        (ComparisonFilter.OP_EQUALS, "Unknown"),
+        (ComparisonFilter.OP_NOT_EQUALS, "Unknown"),
+        (ComparisonFilter.OP_LIKE, "%low%"),
+    ],
+)
+def test_build_query_virtual_column_ignores_to_column_aliases(
+    op: ComparisonFilter.Op.ValueType, value: str
+) -> None:
+    """A virtual column replaces every read of its name, even when sentry-conventions
+    gives that name aliases (e.g. `device.class` <-> `sentry.device.class`). The query
+    must match the one built when `to_column_name` has no aliases; otherwise the alias
+    operands of the coalesced read leak raw values and NULLs past the value map."""
+    request = _apply_labels_to_columns(
+        TraceItemTableRequest(
+            meta=RequestMeta(
+                project_ids=[1],
+                organization_id=1,
+                trace_item_type=TraceItemType.TRACE_ITEM_TYPE_SPAN,
+            ),
+            columns=[
+                Column(key=AttributeKey(type=AttributeKey.TYPE_STRING, name="device.class")),
+            ],
+            group_by=[AttributeKey(type=AttributeKey.TYPE_STRING, name="device.class")],
+            filter=TraceItemFilter(
+                comparison_filter=ComparisonFilter(
+                    key=AttributeKey(type=AttributeKey.TYPE_STRING, name="device.class"),
+                    op=op,
+                    value=AttributeValue(val_str=value),
+                )
+            ),
+            virtual_column_contexts=[
+                VirtualColumnContext(
+                    from_column_name="sentry.device.class",
+                    to_column_name="device.class",
+                    value_map={"": "Unknown", "1": "low"},
+                    default_value="Unknown",
+                ),
+            ],
+        )
+    )
+
+    from_column_aliases = {"sentry.device.class": ["device.class"]}
+    with patch.dict(ATTRIBUTES_TO_COALESCE, from_column_aliases, clear=True):
+        expected = build_query(request)
+    with patch.dict(
+        ATTRIBUTES_TO_COALESCE,
+        {**from_column_aliases, "device.class": ["sentry.device.class"]},
+        clear=True,
+    ):
+        query = build_query(request)
+
+    assert query.get_selected_columns() == expected.get_selected_columns()
+    assert query.get_condition() == expected.get_condition()
+    assert query.get_groupby() == expected.get_groupby()
 
 
 def test_build_query_without_limit_by() -> None:

@@ -164,6 +164,11 @@
       "default": 1,
       "description": "Default storage routing tier for EAP queries when no other tier is selected. Maps to a Tier enum value (e.g. 1, 8, 64, 512)."
     },
+    "low_priority_tier": {
+      "type": "integer",
+      "default": 8,
+      "description": "Minimum storage routing tier for EAP queries in LOW_PRIORITY mode. Maps to a Tier enum value (e.g. 1, 8, 64, 512)."
+    },
     "export_trace_items_default_page_size": {
       "type": "integer",
       "default": 10000,
@@ -279,6 +284,11 @@
       "default": false,
       "description": "When true, the storage routing strategy fetches ClickHouse cluster load info to inform routing decisions."
     },
+    "storage_routing.enable_allocation_policy_downsample": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, NORMAL and LOW_PRIORITY queries step one EAP downsample tier coarser if cluster load exceeds allocation-policy downsample thresholds."
+    },
     "retention_days": {
       "type": "object",
       "properties": {
@@ -378,23 +388,16 @@
                     "type": "integer",
                     "optional": true
                   },
+                  "enforce": {
+                    "type": "string",
+                    "optional": true
+                  },
                   "max_threads": {
                     "type": "integer",
                     "optional": true
                   },
-                  "cross_org_referrer_limits": {
-                    "type": "object",
-                    "additionalProperties": {
-                      "type": "object",
-                      "properties": {
-                        "max_threads": {
-                          "type": "integer"
-                        },
-                        "concurrent_limit": {
-                          "type": "integer"
-                        }
-                      }
-                    },
+                  "time_window_minutes": {
+                    "type": "integer",
                     "optional": true
                   }
                 },
@@ -412,11 +415,15 @@
                   "optional": true,
                   "properties": {
                     "cluster_load": { "type": "number", "optional": true },
-                    "concurrent_queries": { "type": "number", "optional": true },
-                    "cgroup_user_time_normalized": { "type": "number", "optional": true },
-                    "disk_inflight_ops": { "type": "number", "optional": true },
-                    "memory_allocated": { "type": "number", "optional": true },
-                    "part_mutation": { "type": "number", "optional": true }
+                    "concurrent_queries": { "type": "number", "optional": true }
+                  }
+                },
+                "downsample": {
+                  "type": "object",
+                  "optional": true,
+                  "properties": {
+                    "cluster_load": { "type": "number", "optional": true },
+                    "concurrent_queries": { "type": "number", "optional": true }
                   }
                 }
               }
@@ -425,7 +432,7 @@
         }
       },
       "default": {},
-      "description": "Which AllocationPolicy classes to construct for a ResourceIdentifier. Keyed by resource (storage key for SNQL, 'EAP' for routing strategies). Each resource is a list of match blocks ({match, policies, remove?, thresholds?}). match keys (organization_id, project_id, referrer) are lists; AND across keys, OR within a key; match: {} always matches. Matching blocks apply in file order: remove names, then add/replace policies by name. Each policy item requires name. A configured policy is active. Optional per-policy settings (is_enforced, concurrent_limit, max_threads) are applied as constructor default_config_overrides. Block-level thresholds (a reject map of load ceilings keyed by LoadInfo field) are copied onto every policy in the block and gate dynamic pardoning. An absent or empty result falls back to PassthroughPolicy. Managed in sentry-options-automator."
+      "description": "Which AllocationPolicy classes to construct for a ResourceIdentifier. Keyed by resource (storage key for SNQL, 'EAP' for routing strategies). Each resource is a list of match blocks ({match, policies, remove?, thresholds?}). match keys (organization_id, project_id, referrer) are lists; AND across keys, OR within a key; match: {} always matches. Matching blocks apply in file order: remove names, then add/replace policies by name. Each policy item requires name. A configured policy is active. Optional per-policy settings (is_enforced, concurrent_limit, max_threads) are applied as constructor default_config_overrides. Block-level thresholds (reject and downsample maps of load ceilings keyed by LoadInfo field) are copied onto every policy in the block; reject gates dynamic pardoning, downsample gates stepping EAP queries to a coarser tier. An absent or empty result falls back to PassthroughPolicy. Managed in sentry-options-automator."
     },
     "storage_routing_sampled_too_low_threshold": {
       "type": "object",
@@ -635,21 +642,6 @@
       "default": false,
       "description": "When true, bypass the read-through query cache entirely and call the underlying function directly (escape hatch for Redis issues)."
     },
-    "lw_deletions_offpeak_enabled": {
-      "type": "boolean",
-      "default": false,
-      "description": "When true, lightweight deletes are only processed during the configured off-peak window."
-    },
-    "lw_deletions_offpeak_start": {
-      "type": "integer",
-      "default": 0,
-      "description": "UTC hour (0-24) at which the lightweight-deletes off-peak window starts."
-    },
-    "lw_deletions_offpeak_end": {
-      "type": "integer",
-      "default": 24,
-      "description": "UTC hour (0-24) at which the lightweight-deletes off-peak window ends."
-    },
     "org_ids_delete_allowlist": {
       "type": "string",
       "default": "",
@@ -684,6 +676,14 @@
       "type": "string",
       "default": "",
       "description": "Comma/space-delimited ClickHouse setting names to strip from a query's settings override; empty keeps all."
+    },
+    "clickhouse_settings_override_by_storage": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "default": {},
+      "description": "Dict mapping storage name to a JSON-object string of ClickHouse query settings ({\"setting\": value}) applied by that storage's ClickhouseSettingsOverride processor. These overwrite both the processor's configured settings and settings already on the query. Storages with no entry are unchanged."
     },
     "consistent_override": {
       "type": "string",

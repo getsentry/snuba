@@ -5,6 +5,8 @@ type ClickhouseNode = {
 
 type ClickhouseNodeData = {
   storage_name: string;
+  // Storages in one storage set always share a cluster.
+  storage_set?: string;
   local_table_name: string;
   local_nodes: ClickhouseNode[];
   dist_nodes: ClickhouseNode[];
@@ -30,6 +32,9 @@ type QueryResult = {
   rows: QueryResultRow[];
   trace_output?: string;
   error?: string;
+  // What was run, to load it back into the editor. Results saved before this
+  // was recorded don't have it.
+  request?: QueryRequest;
 };
 
 type PredefinedQuery = {
