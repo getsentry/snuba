@@ -480,9 +480,6 @@ jobs:
           # tests marked @requires_objectstore (e.g. minidump) can run.
           # minimal is only postgres+snuba and fails those tests.
           mode: backend-ci
-          # Overlap `devservices up` with the venv setup; setup-sentry still
-          # waits for it before returning.
-          early-devservices: 'true'
 
       - name: Start snuba
         run: |
