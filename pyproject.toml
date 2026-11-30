@@ -54,6 +54,7 @@ dependencies = [
 
 [tool.uv.sources]
 rust_snuba = { workspace = true }
+sentry-protos = { index = "sfw" }
 
 [tool.uv.workspace]
 members = ["rust_snuba"]
