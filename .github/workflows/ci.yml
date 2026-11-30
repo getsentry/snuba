@@ -427,8 +427,53 @@ jobs:
       - name: Set up and run tests through yarn
         run: cd snuba/admin && yarn install && yarn run test --coverage
 
+  sentry-test-files:
+    needs: files-changed
+    name: list sentry's snuba test files
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      markers: ${{ steps.list.outputs.markers }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout sentry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getsentry/sentry
+          ref: ${{ needs.files-changed.outputs.sentry_sha }}
+          path: sentry
+          persist-credentials: false
+          sparse-checkout: |
+            src
+            tests
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
+      # Each `sentry` shard then collects only its share of these files, not
+      # sentry's whole suite. An empty list means collect everything.
+      - name: List sentry test files with the markers
+        id: list
+        working-directory: sentry
+        env:
+          # API changes also run the rest of the `snuba`-marked tests.
+          MARKERS: ${{ needs.files-changed.outputs.api_changes == 'true' && 'snuba_ci snuba' || 'snuba_ci' }}
+        run: uv run --no-project --python 3.13 ../.github/workflows/scripts/list-marked-sentry-tests.py ../sentry-test-files.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sentry-test-files
+          path: sentry-test-files.txt
+          if-no-files-found: error
+
   sentry:
-    needs: [snuba-image, files-changed]
+    needs: [snuba-image, files-changed, sentry-test-files]
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 60
     strategy:
@@ -505,15 +550,18 @@ jobs:
       - name: Bootstrap per-worker Snuba instances
         run: python3 sentry/.github/workflows/scripts/bootstrap-snuba.py
 
+      - name: Download sentry test file list
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: sentry-test-files
+          path: ${{ runner.temp }}
+
       - name: Run snuba tests
         working-directory: sentry
         env:
-          # API changes also run the rest of the `snuba`-marked tests. One
-          # pytest run instead of two saves a full collection + DB setup.
-          MARKERS: ${{ needs.files-changed.outputs.api_changes == 'true' && 'snuba_ci or snuba' || 'snuba_ci' }}
-        run: |
-          export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -k 'not __In' -m '$MARKERS' -n $XDIST_WORKERS --dist=loadfile -vv"
-          make test-python-ci
+          SELECTED_TESTS_FILE: ${{ runner.temp }}/sentry-test-files.txt
+          PYTEST_ADDOPTS: ${{ env.PYTEST_ADDOPTS }} -k 'not __In' -m '${{ needs.sentry-test-files.outputs.markers }}' -n ${{ env.XDIST_WORKERS }} --dist=loadfile -vv
+        run: make test-python-ci
 
   clickhouse-versions:
     needs: [linting, snuba-image, docker-deps]
