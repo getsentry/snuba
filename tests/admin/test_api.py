@@ -110,9 +110,12 @@ def test_system_query(admin_api: FlaskClient) -> None:
                 "port": port,
                 "storage": "errors_ro",
                 # Other pytest-xdist workers' databases share the server.
-                "sql": "SELECT count(), is_currently_executing from system.replication_queue "
-                f"WHERE database = '{settings.CLUSTERS[0]['database']}' "
-                "GROUP BY is_currently_executing",
+                "sql": f"""
+                    SELECT count(), is_currently_executing
+                    FROM system.replication_queue
+                    WHERE database = '{settings.CLUSTERS[0]["database"]}'
+                    GROUP BY is_currently_executing
+                """,
             }
         ),
     )

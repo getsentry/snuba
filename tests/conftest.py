@@ -553,8 +553,12 @@ def _restore_tables() -> Generator[None]:
             if key not in tables:
                 connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
                 rows = connection.execute(
-                    "SELECT name, create_table_query FROM system.tables "
-                    "WHERE database = %(database)s ORDER BY engine = 'MaterializedView'",
+                    """
+                    SELECT name, create_table_query
+                    FROM system.tables
+                    WHERE database = %(database)s
+                    ORDER BY engine = 'MaterializedView'
+                    """,
                     {"database": database},
                 )
                 tables[key] = (connection, database, dict(rows.results))
