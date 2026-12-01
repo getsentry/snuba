@@ -12,6 +12,7 @@ import pytest
 from snuba_sdk.legacy import json_to_snql
 
 from snuba import settings
+from snuba.clickhouse.pool import ClickhousePool
 from snuba.clusters.cluster import (
     ClickhouseClientSettings,
     ClickhouseCluster,
@@ -31,6 +32,8 @@ NodeTableCache = dict[tuple[ClickhouseCluster, ClickhouseNode], dict[str, str]]
 CacheKey = frozenset[MigrationGroup] | None
 
 DB_MIGRATIONS_CACHE: dict[CacheKey, NodeTableCache] = {}
+CLUSTER_NODES_CACHE: dict[ClickhouseCluster, list[ClickhouseNode]] = {}
+NODE_HAS_KEEPER_CACHE: dict[tuple[str, int], bool] = {}
 
 
 def pytest_configure() -> None:
@@ -255,6 +258,107 @@ def _clear_component_config_option_overrides() -> Generator[None]:
         clear_component_config_overrides()
 
 
+def _get_cluster_nodes(cluster: ClickhouseCluster) -> list[ClickhouseNode]:
+    """Local and distributed nodes of a cluster, without duplicate hosts.
+
+    The topology does not change during a session, so discover it once per
+    cluster. Each discovery runs a system.clusters query, and test_distributed
+    lists the same node as both local and distributed.
+    """
+    nodes = CLUSTER_NODES_CACHE.get(cluster)
+    if nodes is None:
+        nodes = []
+        seen: set[tuple[str, int]] = set()
+        for node in [*cluster.get_local_nodes(), *cluster.get_distributed_nodes()]:
+            if (node.host_name, node.port) not in seen:
+                seen.add((node.host_name, node.port))
+                nodes.append(node)
+        CLUSTER_NODES_CACHE[cluster] = nodes
+    return nodes
+
+
+def _get_tables(connection: ClickhousePool, database: str) -> set[str]:
+    rows = connection.execute(
+        "SELECT name FROM system.tables WHERE database = %(database)s",
+        {"database": database},
+    )
+    return {name for (name,) in rows.results}
+
+
+def _node_has_keeper(connection: ClickhousePool, node: ClickhouseNode) -> bool:
+    """Whether the node can read system.zookeeper. It can't without a keeper."""
+    key = (node.host_name, node.port)
+    if key not in NODE_HAS_KEEPER_CACHE:
+        rows = connection.execute(
+            "SELECT count() FROM system.tables WHERE database = 'system' AND name = 'zookeeper'"
+        )
+        NODE_HAS_KEEPER_CACHE[key] = rows.results[0][0] > 0
+    return NODE_HAS_KEEPER_CACHE[key]
+
+
+# Replicated tables that keeper still holds insert-deduplication hashes for.
+# 25.8 keeps them under blocks/, 26.x under deduplication_hashes/.
+_TABLES_WITH_DEDUP_HASHES = """
+    OR name IN (
+        SELECT table FROM system.replicas
+        WHERE database = %(database)s
+        AND zookeeper_path IN (
+            SELECT path FROM system.zookeeper
+            WHERE path IN (
+                SELECT zookeeper_path FROM system.replicas WHERE database = %(database)s
+            )
+            AND name IN ('blocks', 'deduplication_hashes', 'async_blocks')
+            AND numChildren > 0
+        )
+    )
+"""
+
+
+def _get_dirty_tables(connection: ClickhousePool, database: str, has_keeper: bool) -> set[str]:
+    """Tables where TRUNCATE might still change something.
+
+    A table counts as dirty when any of these is true:
+    - It isn't a MergeTree. Other engines don't list parts in system.parts.
+    - It has an active part. Count parts, not rows: a TTL merge that removes
+      every row leaves an active part with no rows.
+    - It has a mutation that isn't done.
+    - It isn't Replicated and has any system.mutations entry. TRUNCATE drops
+      the finished mutations of a plain MergeTree, but not of a Replicated table.
+    - It has an entry in system.replication_queue.
+    - With a keeper, it is Replicated and keeper still holds insert-dedup
+      hashes for it. Those would turn an identical insert in the next test
+      into a no-op.
+
+    Inactive parts don't count. TRUNCATE leaves them behind too, and queries
+    don't read them.
+    """
+    rows = connection.execute(
+        f"""
+        SELECT name FROM system.tables
+        WHERE database = %(database)s
+        AND (
+            NOT endsWith(engine, 'MergeTree')
+            OR name IN (
+                SELECT table FROM system.parts WHERE database = %(database)s AND active
+            )
+            OR name IN (
+                SELECT table FROM system.mutations WHERE database = %(database)s AND NOT is_done
+            )
+            OR (
+                NOT startsWith(engine, 'Replicated')
+                AND name IN (SELECT table FROM system.mutations WHERE database = %(database)s)
+            )
+            OR name IN (
+                SELECT table FROM system.replication_queue WHERE database = %(database)s
+            )
+            {_TABLES_WITH_DEDUP_HASHES if has_keeper else ""}
+        )
+        """,
+        {"database": database},
+    )
+    return {name for (name,) in rows.results}
+
+
 def _build_db_cache(cache_key: CacheKey) -> None:
     """Snapshot current ClickHouse table definitions into DB_MIGRATIONS_CACHE[cache_key].
     Call immediately after Runner().run_all(...) to capture exactly the applied migrations."""
@@ -263,8 +367,7 @@ def _build_db_cache(cache_key: CacheKey) -> None:
         storage = get_storage(storage_key)
         cluster = storage.get_cluster()
         database = cluster.get_database()
-        nodes = [*cluster.get_local_nodes(), *cluster.get_distributed_nodes()]
-        for node in nodes:
+        for node in _get_cluster_nodes(cluster):
             if (cluster, node) in node_table_cache:
                 continue
             connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
@@ -285,10 +388,18 @@ def _build_db_cache(cache_key: CacheKey) -> None:
 
 
 def _apply_db_cache(cache_key: CacheKey) -> None:
-    """Re-apply cached table-creation DDL. Uses IF NOT EXISTS for idempotency."""
+    """Re-create cached tables that are missing, such as after a test dropped them.
+
+    Like CREATE ... IF NOT EXISTS, this leaves existing tables alone, but it
+    checks for them with one system.tables query per node instead of one DDL
+    statement per table.
+    """
     for (cluster, node), tables in DB_MIGRATIONS_CACHE[cache_key].items():
         connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
-        for _table_name, create_table_query in tables.items():
+        existing = _get_tables(connection, cluster.get_database())
+        for table_name, create_table_query in tables.items():
+            if table_name in existing:
+                continue
             idempotent_query = create_table_query.replace(
                 "CREATE TABLE", "CREATE TABLE IF NOT EXISTS"
             ).replace(
@@ -338,10 +449,10 @@ def _run_db_fixture(
 
 
 def _clear_db() -> None:
+    tables_by_node: dict[tuple[ClickhouseCluster, ClickhouseNode], set[str]] = {}
     for storage_key in get_all_storage_keys():
         storage = get_storage(storage_key)
         cluster = storage.get_cluster()
-        database = cluster.get_database()
 
         schema = storage.get_schema()
         if (
@@ -354,11 +465,15 @@ def _clear_db() -> None:
         ):
             assert isinstance(schema, TableSchema)
             table_name = schema.get_local_table_name()
+            for node in _get_cluster_nodes(cluster):
+                tables_by_node.setdefault((cluster, node), set()).add(table_name)
 
-            nodes = [*cluster.get_local_nodes(), *cluster.get_distributed_nodes()]
-            for node in nodes:
-                connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
-                connection.execute(f"TRUNCATE TABLE IF EXISTS {database}.{table_name}")
+    for (cluster, node), table_names in tables_by_node.items():
+        connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
+        database = cluster.get_database()
+        dirty_tables = _get_dirty_tables(connection, database, _node_has_keeper(connection, node))
+        for table_name in sorted(table_names & dirty_tables):
+            connection.execute(f"TRUNCATE TABLE IF EXISTS {database}.{table_name}")
 
 
 def _drop_tables() -> None:
