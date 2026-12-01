@@ -36,6 +36,8 @@ class RustCompatProcessor(DatasetMessageProcessor):
             int(metadata.timestamp.replace(tzinfo=UTC).timestamp() * 1000),
             self.__processor_name == "EAPItemsProcessor"
             and get_option("eap_items_emit_received_at", False),
+            self.__processor_name == "EAPItemsProcessor"
+            and get_option("eap_items_emit_indexed_environment", False),
         )
 
         if insert_payload is not None:

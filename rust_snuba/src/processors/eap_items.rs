@@ -6,13 +6,14 @@ use prost::Message;
 use seq_macro::seq;
 use serde::{Serialize, Serializer};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::LazyLock;
 use uuid::Uuid;
 
 use crate::{counter, timer};
 use sentry_arroyo::backends::kafka::types::KafkaPayload;
 use sentry_options::options;
 use sentry_protos::snuba::v1::any_value::Value;
-use sentry_protos::snuba::v1::{ArrayValue, TraceItem, TraceItemType};
+use sentry_protos::snuba::v1::{AnyValue, ArrayValue, TraceItem, TraceItemType};
 
 use crate::config::ProcessorConfig;
 use crate::processors::utils::{
@@ -38,6 +39,7 @@ use crate::types::{item_type_name, InsertBatch, ItemTypeMetrics, KafkaMessageMet
 /// over-eagerly dropping current-week stragglers.
 const DLQ_GRACE_PERIOD_MIN_KEY: &str = "eap_items_dlq_grace_period_min";
 const EMIT_RECEIVED_AT_KEY: &str = "eap_items_emit_received_at";
+const EMIT_INDEXED_ENVIRONMENT_KEY: &str = "eap_items_emit_indexed_environment";
 
 /// Runtime config key `eap_items_bytes_processed_sample_rate`: emit one
 /// message-size distribution sample per this many messages. `1` samples every
@@ -124,6 +126,9 @@ fn process_eap_item(
 
     eap_item.retention_days = Some(retention_days);
     eap_item.downsampled_retention_days = Some(downsampled_retention_days);
+    if !config.eap_items_emit_indexed_environment {
+        eap_item.indexed_environment = None;
+    }
     if config.eap_items_emit_received_at {
         eap_item.received_at = Some(
             metadata
@@ -197,6 +202,17 @@ pub(crate) fn emit_received_at() -> bool {
     options("snuba")
         .ok()
         .and_then(|o| o.get(EMIT_RECEIVED_AT_KEY).ok())
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false)
+}
+
+/// Off by default: only regions whose tables already have the
+/// `indexed_environment` column (migration 0073) may turn it on, otherwise
+/// every insert fails on the unknown column.
+pub(crate) fn emit_indexed_environment() -> bool {
+    options("snuba")
+        .ok()
+        .and_then(|o| o.get(EMIT_INDEXED_ENVIRONMENT_KEY).ok())
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
 }
@@ -368,6 +384,11 @@ struct EAPItem {
     /// Sourced from `sentry.op` for spans and `sentry.metric_name` for metrics.
     indexed_name: String,
 
+    /// First present of the `sentry.environment` aliases. `None` (column left
+    /// out of the insert) unless `eap_items_emit_indexed_environment` is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    indexed_environment: Option<String>,
+
     #[serde(flatten)]
     attributes: AttributeMap,
 
@@ -408,6 +429,8 @@ impl TryFrom<TraceItem> for EAPItem {
         })
         .unwrap_or_default();
 
+        let indexed_environment = Some(coalesced_environment(&from.attributes));
+
         let mut eap_item = EAPItem {
             organization_id: from.organization_id,
             project_id: from.project_id,
@@ -418,6 +441,7 @@ impl TryFrom<TraceItem> for EAPItem {
             item_id: read_item_id(from.item_id)?,
             timestamp: timestamp.seconds as u32,
             indexed_name,
+            indexed_environment,
             attributes: Default::default(),
             retention_days: Default::default(),
             downsampled_retention_days: Default::default(),
@@ -468,6 +492,25 @@ impl TryFrom<TraceItem> for EAPItem {
 
         Ok(eap_item)
     }
+}
+
+const ENVIRONMENT_ATTRIBUTE_NAMES: [&str; 4] = [
+    "sentry.environment",
+    "environment",
+    "resource.deployment.environment",
+    "resource.deployment.environment.name",
+];
+
+fn coalesced_environment(attributes: &HashMap<String, AnyValue>) -> String {
+    ENVIRONMENT_ATTRIBUTE_NAMES
+        .iter()
+        .find_map(
+            |key| match attributes.get(*key).and_then(|v| v.value.as_ref()) {
+                Some(Value::StringValue(string)) => Some(string.clone()),
+                _ => None,
+            },
+        )
+        .unwrap_or_default()
 }
 
 fn is_valid_sample_rate(rate: f64) -> bool {
@@ -638,6 +681,11 @@ pub struct EAPItemRow {
     item_id: u128,
 
     indexed_name: String,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_str"
+    )]
+    indexed_environment: Option<String>,
 
     sampling_weight: u64,
     sampling_factor: f64,
@@ -675,6 +723,13 @@ where
     serializer.serialize_u64(value.unwrap_or_default())
 }
 
+fn serialize_optional_str<S>(value: &Option<String>, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: Serializer,
+{
+    serializer.serialize_str(value.as_deref().unwrap_or_default())
+}
+
 seq_attrs! {
 impl EAPItemRow {
     /// Column names in struct (= wire) order. We MUST pass this list to
@@ -702,6 +757,7 @@ impl EAPItemRow {
         "ai_conversation_id",
         "item_id",
         "indexed_name",
+        "indexed_environment",
         "sampling_weight",
         "sampling_factor",
         "client_sample_rate",
@@ -730,6 +786,7 @@ impl EAPItemRow {
         "ai_conversation_id",
         "item_id",
         "indexed_name",
+        "indexed_environment",
         "sampling_weight",
         "sampling_factor",
         "client_sample_rate",
@@ -749,14 +806,35 @@ impl EAPItemRow {
         "received_at",
     ];
 
-    pub(crate) fn column_names(emit_received_at: bool) -> &'static [&'static str] {
-        if emit_received_at {
-            Self::COLUMN_NAMES_WITH_RECEIVED_AT
-        } else {
-            Self::COLUMN_NAMES
+}
+}
+
+impl EAPItemRow {
+    /// The insert column list for the given switches. Must match which
+    /// optional fields `serialize` skips (see `skip_serializing_if` above).
+    pub(crate) fn column_names(
+        emit_received_at: bool,
+        emit_indexed_environment: bool,
+    ) -> &'static [&'static str] {
+        fn without_environment(names: &[&'static str]) -> Vec<&'static str> {
+            names
+                .iter()
+                .copied()
+                .filter(|name| *name != "indexed_environment")
+                .collect()
+        }
+        static WITHOUT_ENVIRONMENT: LazyLock<Vec<&'static str>> =
+            LazyLock::new(|| without_environment(EAPItemRow::COLUMN_NAMES));
+        static WITHOUT_ENVIRONMENT_WITH_RECEIVED_AT: LazyLock<Vec<&'static str>> =
+            LazyLock::new(|| without_environment(EAPItemRow::COLUMN_NAMES_WITH_RECEIVED_AT));
+
+        match (emit_received_at, emit_indexed_environment) {
+            (false, true) => Self::COLUMN_NAMES,
+            (true, true) => Self::COLUMN_NAMES_WITH_RECEIVED_AT,
+            (false, false) => &WITHOUT_ENVIRONMENT,
+            (true, false) => &WITHOUT_ENVIRONMENT_WITH_RECEIVED_AT,
         }
     }
-}
 }
 
 impl TryFrom<EAPItem> for EAPItemRow {
@@ -777,6 +855,7 @@ impl TryFrom<EAPItem> for EAPItemRow {
                 ai_conversation_id: item.ai_conversation_id,
                 item_id: item.item_id,
                 indexed_name: item.indexed_name,
+                indexed_environment: item.indexed_environment,
                 sampling_weight: item.sampling_weight,
                 sampling_factor: item.sampling_factor,
                 client_sample_rate: item.client_sample_rate,
@@ -1233,37 +1312,165 @@ mod tests {
     fn test_column_names_match_struct_layout() {
         let names = EAPItemRow::COLUMN_NAMES;
         // 14 scalars (incl. session_id + ai_conversation_id) + indexed_name +
-        // attributes_bool + attributes_int + 80 buckets + 4 typed array maps
-        assert_eq!(names.len(), 101);
+        // indexed_environment + attributes_bool + attributes_int + 80 buckets
+        // + 4 typed array maps
+        assert_eq!(names.len(), 102);
         assert_eq!(names[0], "organization_id");
         assert_eq!(names[4], "trace_id");
         assert_eq!(names[5], "session_id");
         assert_eq!(names[6], "ai_conversation_id");
         assert_eq!(names[7], "item_id");
         assert_eq!(names[8], "indexed_name");
-        assert_eq!(names[9], "sampling_weight");
-        assert_eq!(names[10], "sampling_factor");
-        assert_eq!(names[11], "client_sample_rate");
-        assert_eq!(names[12], "server_sample_rate");
+        assert_eq!(names[9], "indexed_environment");
+        assert_eq!(names[10], "sampling_weight");
+        assert_eq!(names[11], "sampling_factor");
+        assert_eq!(names[12], "client_sample_rate");
+        assert_eq!(names[13], "server_sample_rate");
         // Bucket pairs are interleaved (string_N then float_N) per the
         // `seq_attrs!` expansion on EAPItemRow.
-        assert_eq!(names[17], "attributes_string_0");
-        assert_eq!(names[18], "attributes_float_0");
-        assert_eq!(names[19], "attributes_string_1");
-        assert_eq!(names[95], "attributes_string_39");
-        assert_eq!(names[96], "attributes_float_39");
+        assert_eq!(names[18], "attributes_string_0");
+        assert_eq!(names[19], "attributes_float_0");
+        assert_eq!(names[20], "attributes_string_1");
+        assert_eq!(names[96], "attributes_string_39");
+        assert_eq!(names[97], "attributes_float_39");
         // Typed array map columns follow the attribute buckets.
-        assert_eq!(names[97], "attributes_array_string");
-        assert_eq!(names[98], "attributes_array_int");
-        assert_eq!(names[99], "attributes_array_float");
-        assert_eq!(names[100], "attributes_array_bool");
+        assert_eq!(names[98], "attributes_array_string");
+        assert_eq!(names[99], "attributes_array_int");
+        assert_eq!(names[100], "attributes_array_float");
+        assert_eq!(names[101], "attributes_array_bool");
 
         let names_with_received_at = EAPItemRow::COLUMN_NAMES_WITH_RECEIVED_AT;
-        assert_eq!(names_with_received_at.len(), 102);
-        assert_eq!(&names_with_received_at[..101], names);
-        assert_eq!(names_with_received_at[101], "received_at");
-        assert_eq!(EAPItemRow::column_names(false), names);
-        assert_eq!(EAPItemRow::column_names(true), names_with_received_at);
+        assert_eq!(names_with_received_at.len(), 103);
+        assert_eq!(&names_with_received_at[..102], names);
+        assert_eq!(names_with_received_at[102], "received_at");
+        assert_eq!(EAPItemRow::column_names(false, true), names);
+        assert_eq!(EAPItemRow::column_names(true, true), names_with_received_at);
+
+        let without_environment = EAPItemRow::column_names(false, false);
+        assert_eq!(without_environment.len(), 101);
+        assert!(!without_environment.contains(&"indexed_environment"));
+        assert_eq!(without_environment[9], "sampling_weight");
+        let with_received_at = EAPItemRow::column_names(true, false);
+        assert_eq!(with_received_at.len(), 102);
+        assert_eq!(with_received_at[101], "received_at");
+    }
+
+    fn environment_for(item_type: TraceItemType, attributes: &[(&str, Value)]) -> String {
+        let mut trace_item = generate_trace_item(Uuid::new_v4());
+        trace_item.item_type = item_type.into();
+        for (key, value) in attributes {
+            trace_item.attributes.insert(
+                key.to_string(),
+                AnyValue {
+                    value: Some(value.clone()),
+                },
+            );
+        }
+        let row = EAPItemRow::try_from(EAPItem::try_from(trace_item).unwrap()).unwrap();
+        row.indexed_environment.unwrap()
+    }
+
+    fn string(s: &str) -> Value {
+        Value::StringValue(s.to_string())
+    }
+
+    #[test]
+    fn test_indexed_environment_from_primary_key() {
+        assert_eq!(
+            environment_for(
+                TraceItemType::Span,
+                &[("sentry.environment", string("production"))]
+            ),
+            "production"
+        );
+    }
+
+    #[test]
+    fn test_indexed_environment_written_for_every_item_type() {
+        for item_type in [
+            TraceItemType::Log,
+            TraceItemType::Metric,
+            TraceItemType::Occurrence,
+        ] {
+            assert_eq!(
+                environment_for(item_type, &[("sentry.environment", string("staging"))]),
+                "staging"
+            );
+        }
+    }
+
+    #[test]
+    fn test_indexed_environment_from_deprecated_alias() {
+        assert_eq!(
+            environment_for(TraceItemType::Span, &[("environment", string("prod"))]),
+            "prod"
+        );
+        assert_eq!(
+            environment_for(
+                TraceItemType::Log,
+                &[("resource.deployment.environment.name", string("dev"))]
+            ),
+            "dev"
+        );
+    }
+
+    #[test]
+    fn test_indexed_environment_follows_query_side_precedence() {
+        assert_eq!(
+            environment_for(
+                TraceItemType::Span,
+                &[
+                    ("resource.deployment.environment.name", string("d")),
+                    ("resource.deployment.environment", string("c")),
+                    ("environment", string("b")),
+                    ("sentry.environment", string("a")),
+                ]
+            ),
+            "a"
+        );
+        assert_eq!(
+            environment_for(
+                TraceItemType::Span,
+                &[
+                    ("resource.deployment.environment.name", string("d")),
+                    ("resource.deployment.environment", string("c")),
+                ]
+            ),
+            "c"
+        );
+        assert_eq!(
+            environment_for(
+                TraceItemType::Span,
+                &[
+                    ("sentry.environment", string("")),
+                    ("environment", string("b"))
+                ]
+            ),
+            ""
+        );
+    }
+
+    #[test]
+    fn test_indexed_environment_skips_non_string_values() {
+        assert_eq!(
+            environment_for(
+                TraceItemType::Span,
+                &[
+                    ("sentry.environment", Value::IntValue(1)),
+                    ("environment", string("prod")),
+                ]
+            ),
+            "prod"
+        );
+    }
+
+    #[test]
+    fn test_indexed_environment_absent_is_empty() {
+        assert_eq!(environment_for(TraceItemType::Span, &[]), "");
+        assert_eq!(
+            environment_for(TraceItemType::Span, &[("sentry.op", string("http"))]),
+            ""
+        );
     }
 
     #[test]
@@ -1303,6 +1510,67 @@ mod tests {
         )
         .unwrap();
         assert_eq!(row_binary_batch.rows[0].received_at, None);
+    }
+
+    #[test]
+    fn test_emit_indexed_environment_option_defaults_off() {
+        init_options();
+        assert!(!emit_indexed_environment());
+
+        let _guard =
+            override_options(&[("snuba", EMIT_INDEXED_ENVIRONMENT_KEY, json!(true))]).unwrap();
+        assert!(emit_indexed_environment());
+    }
+
+    #[test]
+    fn test_indexed_environment_only_written_when_enabled() {
+        let mut trace_item = generate_trace_item(Uuid::new_v4());
+        trace_item.attributes.insert(
+            "sentry.environment".into(),
+            AnyValue {
+                value: Some(Value::StringValue("production".into())),
+            },
+        );
+        let mut payload_bytes = Vec::new();
+        trace_item.encode(&mut payload_bytes).unwrap();
+        let metadata = KafkaMessageMetadata {
+            partition: 0,
+            offset: 1,
+            timestamp: Utc.timestamp_millis_opt(1_745_562_493_123).unwrap(),
+        };
+        let enabled_config = ProcessorConfig {
+            eap_items_emit_indexed_environment: true,
+            ..Default::default()
+        };
+
+        for (config, expected) in [
+            (ProcessorConfig::default(), None),
+            (enabled_config, Some("production")),
+        ] {
+            let json_batch = process_message(
+                KafkaPayload::new(None, None, Some(payload_bytes.clone())),
+                metadata.clone(),
+                &config,
+            )
+            .unwrap();
+            let json_row: serde_json::Value =
+                serde_json::from_slice(&json_batch.rows.encoded_rows).unwrap();
+            assert_eq!(
+                json_row.get("indexed_environment").and_then(|v| v.as_str()),
+                expected
+            );
+
+            let row_binary_batch = process_message_row_binary_typed(
+                KafkaPayload::new(None, None, Some(payload_bytes.clone())),
+                metadata.clone(),
+                &config,
+            )
+            .unwrap();
+            assert_eq!(
+                row_binary_batch.rows[0].indexed_environment.as_deref(),
+                expected
+            );
+        }
     }
 
     #[test]
@@ -2425,7 +2693,7 @@ mod tests {
         // table's on-disk column order (see EAPItemRow::COLUMN_NAMES).
         let insert_query = format!(
             "INSERT INTO eap_items_1_local ({}) FORMAT RowBinary",
-            EAPItemRow::COLUMN_NAMES.join(", "),
+            EAPItemRow::column_names(false, false).join(", "),
         );
         let insert_resp = http
             .post(&base_url)
