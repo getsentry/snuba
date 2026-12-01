@@ -133,19 +133,11 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
             # backpressure is applied while we wait for the
             # currently ongoing mutations to finish
             self.__metrics.increment("too_many_ongoing_mutations")
-            sentry_logger.info(
-                "snuba.delete.eap_delayed",
-                attributes={"storage": self.__storage_name, "reason": "too_many_ongoing_mutations"},
-            )
             raise MessageRejected from None
         except QueryException as err:
             cause = err.__cause__
             if isinstance(cause, AllocationPolicyViolations):
                 self.__metrics.increment("allocation_policy_violation")
-                sentry_logger.info(
-                    "snuba.delete.eap_delayed",
-                    attributes={"storage": self.__storage_name, "reason": "allocation_policy"},
-                )
                 raise MessageRejected from None
             if (
                 isinstance(cause, ClickhouseError)
