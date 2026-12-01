@@ -662,3 +662,20 @@ jobs:
       name: Validate devservices config
       with:
         devservices-version: ${{ steps.get-devservices-version.outputs.version }}
+
+  # The only check branch protection needs to require. It passes when every job
+  # in `needs` passed or was skipped, so required checks don't have to name
+  # individual matrix shards like `sentry (3)`. `needs` lists the upstream jobs
+  # too: when one of them fails, the jobs after it are skipped, not failed.
+  required-checks:
+    name: Required checks
+    needs: [files-changed, snuba-image, docker-deps, linting, rust-linting, tests, sentry]
+    # Run even when a dependency fails, which would otherwise skip this job.
+    if: always()
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - name: Check for failures
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
