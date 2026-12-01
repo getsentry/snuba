@@ -516,6 +516,9 @@ def _drop_tables() -> None:
 @pytest.fixture
 def custom_clickhouse_db(
     request: pytest.FixtureRequest,
+    # _restore_tables() connects to the worker's database before _drop_tables()
+    # could create it, so a worker whose first test uses this fixture needs it.
+    create_databases: None,
 ) -> Generator[None]:
     if not request.node.get_closest_marker("custom_clickhouse_db"):
         # Make people use the marker explicitly so `-m` works on CLI
