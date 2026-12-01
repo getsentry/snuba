@@ -68,9 +68,9 @@ from snuba.state.sentry_options import SNUBA_OPTIONS_NAMESPACE
 def test_is_valid_system_query(sql_query: str) -> None:
     # ClickHouse creates system.query_log on its first flush, a few seconds after
     # it starts, so a test that runs early would find no table to validate against.
-    get_cluster(StorageSetKey.EVENTS).get_query_connection(
-        ClickhouseClientSettings.QUERY
-    ).execute("SYSTEM FLUSH LOGS")
+    get_cluster(StorageSetKey.EVENTS).get_query_connection(ClickhouseClientSettings.QUERY).execute(
+        "SYSTEM FLUSH LOGS"
+    )
     assert is_valid_system_query(
         settings.CLUSTERS[0]["host"], int(settings.CLUSTERS[0]["port"]), "errors", sql_query, False
     )
