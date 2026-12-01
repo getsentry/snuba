@@ -134,7 +134,6 @@ CLUSTERS: Sequence[Mapping[str, Any]] = [
 DOGSTATSD_SAMPLING_RATES = {
     "metrics.processor.set.size": 0.1,
     "metrics.processor.distribution.size": 0.1,
-    "off_peak_rejected": 0.01,
 }
 DDM_METRICS_SAMPLE_RATE = float(os.environ.get("SNUBA_DDM_METRICS_SAMPLE_RATE", 0.01))
 
@@ -468,7 +467,6 @@ MAX_PARTS_MUTATING_FOR_DELETE = 20
 LW_DELETES_PARTITION_TRACKING_TTL = 86400
 SNQL_DISABLED_DATASETS: set[str] = set()
 
-ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS: int = 0  # 0 means no limit
 ENABLE_TRACE_PAGINATION_DEFAULT = 1
 
 
