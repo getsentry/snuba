@@ -46,7 +46,9 @@ def _dump_clickhouse_state() -> str:
         "query_log, last 30s": """
             SELECT event_time_microseconds, type, current_database, tables,
                 read_rows, written_rows, result_rows, exception_code,
-                left(replaceAll(query, '\\n', ' '), 500)
+                ProfileEvents['SelectedMarks'], ProfileEvents['QueryConditionCacheHits'],
+                left(replaceAll(query, '\\n', ' '), 200),
+                left(substring(query, position(query, ' WHERE ')), 700)
             FROM system.query_log
             WHERE event_time > now() - 30 AND type != 'QueryStart'
                 AND query_kind IN ('Select', 'Insert', 'Drop')
