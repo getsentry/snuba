@@ -110,6 +110,7 @@ fn make_ch_writer(
             InsertFormat::RowBinary,
             Some(EAPItemRow::column_names(
                 processor_config.eap_items_emit_received_at,
+                processor_config.eap_items_emit_indexed_environment,
             )),
         ))
     } else {
@@ -166,6 +167,8 @@ pub(super) fn make_processor_config(
         env_config: env_config.clone(),
         storage_name: storage.name.clone(),
         eap_items_emit_received_at: crate::processors::eap_items::emit_received_at(),
+        eap_items_emit_indexed_environment: crate::processors::eap_items::emit_indexed_environment(
+        ),
     }
 }
 
