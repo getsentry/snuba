@@ -9,6 +9,11 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # pytest-xdist workers for the parallel snuba-test runs. The runners have 4
+  # vCPUs.
+  XDIST_WORKERS: 4
+
 jobs:
   files-changed:
     name: detect what files changed
@@ -393,10 +398,12 @@ jobs:
 
       - name: Docker Snuba tests
         env:
+          SNUBA_IMAGE: ghcr.io/getsentry/snuba-ci:${{ github.event.pull_request.head.sha || github.sha }}
+          SNUBA_SETTINGS: ${{ matrix.snuba_settings }}
           SNUBA_TEST_SHARD: ${{ matrix.shard || 0 }}
           SNUBA_TEST_SHARD_TOTAL: ${{ matrix.shard_total || 1 }}
-        run: |
-          SNUBA_IMAGE=ghcr.io/getsentry/snuba-ci:${{ github.event.pull_request.head.sha || github.sha }} SNUBA_SETTINGS=${{ matrix.snuba_settings }} docker compose -f docker-compose.gcb.yml run --rm -e SNUBA_TEST_SHARD -e SNUBA_TEST_SHARD_TOTAL snuba-test
+          SNUBA_TEST_WORKERS: ${{ env.XDIST_WORKERS }}
+        run: docker compose -f docker-compose.gcb.yml run --rm snuba-test
         if: ${{ matrix.snuba_settings == 'test' || matrix.snuba_settings  == 'test_distributed' }}
 
       - name: Docker Snuba Migrations tests
@@ -578,9 +585,13 @@ jobs:
           docker network create --attachable cloudbuild
 
       - name: Docker Snuba Test other ClickHouse versions
-        run: |
-          export CLICKHOUSE_IMAGE=ghcr.io/getsentry/image-mirror-${{matrix.version}}
-          SNUBA_IMAGE=ghcr.io/getsentry/snuba-ci:${{ github.event.pull_request.head.sha || github.sha }} SNUBA_SETTINGS=test docker compose -f docker-compose.gcb.yml run --rm ${{ matrix.test_type }}
+        env:
+          CLICKHOUSE_IMAGE: ghcr.io/getsentry/image-mirror-${{ matrix.version }}
+          SNUBA_IMAGE: ghcr.io/getsentry/snuba-ci:${{ github.event.pull_request.head.sha || github.sha }}
+          SNUBA_SETTINGS: test
+          SNUBA_TEST_WORKERS: ${{ matrix.test_type == 'snuba-test' && env.XDIST_WORKERS || 0 }}
+          TEST_TYPE: ${{ matrix.test_type }}
+        run: docker compose -f docker-compose.gcb.yml run --rm "$TEST_TYPE"
 
   image-smoke-test:
     name: Image smoke test

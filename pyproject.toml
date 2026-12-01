@@ -110,6 +110,7 @@ dev = [
     "pytest>=9.0.3",
     "pytest-cov>=4.1.0",
     "pytest-watch>=4.2.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.14.0",
     "sentry-devenv>=1.28.0",
     "time-machine>=2.13.0",
@@ -125,7 +126,7 @@ dev = [
 
 [tool.pytest.ini_options]
 python_files = "test*.py"
-addopts = "--tb=native -p no:doctest -p no:warnings"
+addopts = "--tb=native -p no:doctest -p no:warnings -p tests.xdist_isolation"
 norecursedirs = "bin dist docs htmlcov script hooks node_modules .*"
 looponfailroots = ["snuba", "tests"]
 markers = [

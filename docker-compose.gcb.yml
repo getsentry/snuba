@@ -47,6 +47,10 @@ services:
       - "--ignore"
       - "tests/migrations"
       - "-vv"
+      - "-n"
+      - "${SNUBA_TEST_WORKERS:-0}"
+      - "--dist"
+      - "loadfile"
       - "${TEST_LOCATION:-tests}"
       - "--cov"
       - "."
@@ -195,23 +199,16 @@ services:
         soft: 262144
         hard: 262144
 
+  # One three-node cluster per pytest-xdist worker.
   redis-cluster:
     image: ghcr.io/getsentry/image-mirror-valkey-valkey:8.0.12
-    command:
-      - sh
-      - -c
-      - |
-        rm -f nodes-*.conf
-        for p in 7000 7001 7002; do
-          valkey-server --port $$p --protected-mode no --cluster-enabled yes \
-            --cluster-config-file nodes-$$p.conf --save '' &
-        done
-        for p in 7000 7001 7002; do until valkey-cli -p $$p ping >/dev/null 2>&1; do sleep 0.1; done; done
-        IP=$$(hostname -i | awk '{print $$1}')
-        valkey-cli --cluster create $$IP:7000 $$IP:7001 $$IP:7002 --cluster-yes
-        wait
+    environment:
+      CLUSTERS: "${SNUBA_TEST_WORKERS:-1}"
+    volumes:
+      - ./scripts/redis-test-clusters.sh:/redis-test-clusters.sh:ro
+    command: ["sh", "/redis-test-clusters.sh"]
     healthcheck:
-      test: ["CMD-SHELL", "valkey-cli -p 7000 cluster info | grep -q cluster_state:ok"]
+      test: ["CMD-SHELL", "test -f /tmp/clusters-ready && valkey-cli -p 7000 cluster info | grep -q cluster_state:ok"]
       interval: 1s
       timeout: 3s
       retries: 30

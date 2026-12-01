@@ -18,7 +18,9 @@ from snuba.clusters.cluster import (
     ClickhouseCluster,
     ClickhouseNode,
     build_pool,
+    get_cluster,
 )
+from snuba.clusters.storage_sets import StorageSetKey
 from snuba.core.initialize import initialize_snuba
 from snuba.datasets.factory import reset_dataset_factory
 from snuba.datasets.schemas.tables import TableSchema, WritableTableSchema
@@ -520,11 +522,65 @@ def custom_clickhouse_db(
         pytest.fail(
             "Need to use custom_clickhouse_db marker if custom_clickhouse_db fixture is used"
         )
+    with _restore_tables():
+        try:
+            _drop_tables()
+            yield
+        finally:
+            _drop_tables()
+
+
+@contextlib.contextmanager
+def _restore_tables() -> Generator[None]:
+    """Put back the tables, and the migration status rows, that a test drops.
+
+    The next DB fixture would recreate the tables from DB_MIGRATIONS_CACHE, but
+    not the status rows, and without them every migration looks pending.
+    """
+    from snuba.migrations.runner import LOCAL_TABLE_NAME
+
+    # Table name to CREATE query, tables before the materialized views that
+    # read them, by database and node.
+    tables: dict[tuple[str, str, int], tuple[ClickhousePool, str, dict[str, str]]] = {}
+    for storage_key in get_all_storage_keys():
+        cluster = get_storage(storage_key).get_cluster()
+        database = cluster.get_database()
+        for node in _get_cluster_nodes(cluster):
+            key = (database, node.host_name, node.port)
+            if key not in tables:
+                connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
+                rows = connection.execute(
+                    "SELECT name, create_table_query FROM system.tables "
+                    "WHERE database = %(database)s ORDER BY engine = 'MaterializedView'",
+                    {"database": database},
+                )
+                tables[key] = (connection, database, dict(rows.results))
+
+    cluster = get_cluster(StorageSetKey.MIGRATIONS)
+    status = f"{cluster.get_database()}.{LOCAL_TABLE_NAME}"
+    kept = f"{cluster.get_database()}_kept.{LOCAL_TABLE_NAME}"
+    kept_on = []
+    for node in cluster.get_local_nodes():
+        connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
+        if connection.execute(f"EXISTS TABLE {status}").results[0][0]:
+            connection.execute(f"CREATE DATABASE IF NOT EXISTS {cluster.get_database()}_kept")
+            connection.execute(
+                f"CREATE OR REPLACE TABLE {kept} ENGINE = Memory AS SELECT * FROM {status}"
+            )
+            kept_on.append(connection)
     try:
-        _drop_tables()
         yield
     finally:
-        _drop_tables()
+        for connection, database, queries in tables.values():
+            existing = _get_tables(connection, database)
+            for name, query in queries.items():
+                if name not in existing:
+                    connection.execute(query)
+        for connection in kept_on:
+            connection.execute(
+                f"INSERT INTO {status} SELECT * FROM {kept} WHERE (SELECT count() FROM {status}) = 0",
+                settings={"insert_deduplicate": 0},
+            )
 
 
 @pytest.fixture

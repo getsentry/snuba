@@ -342,6 +342,8 @@ class TestRPCSubscriptionCreator:
 
     def setup_method(self) -> None:
         self.dataset = get_dataset("events_analytics_platform")
+        # The creator reads the partition count of the items topic.
+        create_topics(AdminClient(get_default_kafka_configuration()), [SnubaTopic.ITEMS])
 
     @pytest.mark.eap
     @pytest.mark.redis_db

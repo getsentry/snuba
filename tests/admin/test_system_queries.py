@@ -126,7 +126,7 @@ def test_merge_table_function_is_rejected() -> None:
         settings.CLUSTERS[0]["host"],
         int(settings.CLUSTERS[0]["port"]),
         "errors",
-        "SELECT * FROM merge('default', 'errors.*')",
+        f"SELECT * FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
         False,
     )
 

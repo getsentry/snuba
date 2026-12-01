@@ -25,6 +25,7 @@ from tests.conftest import (
     _get_cluster_nodes,
     _get_dirty_tables,
     _node_has_keeper,
+    _restore_tables,
 )
 
 # A single-row block with fixed values, so inserting it twice sends the same
@@ -230,11 +231,12 @@ def _assert_cached_schemas(nodes: Sequence[tuple[ClickhouseCluster, ClickhouseNo
 @pytest.mark.events_db
 def test_apply_db_cache_restores_dropped_tables() -> None:
     nodes = list(DB_MIGRATIONS_CACHE[EVENTS_DB_CACHE_KEY])
-    _drop_tables()
+    with _restore_tables():
+        _drop_tables()
 
-    _apply_db_cache(EVENTS_DB_CACHE_KEY)
+        _apply_db_cache(EVENTS_DB_CACHE_KEY)
 
-    _assert_cached_schemas(nodes)
+        _assert_cached_schemas(nodes)
 
 
 # custom_clickhouse_db drops every database. The events_db test after it must
