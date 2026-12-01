@@ -366,7 +366,7 @@ def test_metrics_output() -> None:
                     "explanation": {
                         "overrides": {},
                         "reason": "within limit",
-                        "storage_key": "EAP",
+                        "storage_key": "eap_items",
                     },
                     "is_throttled": False,
                     "throttle_threshold": AnyInt(66),
@@ -879,13 +879,13 @@ class SelectsTier8CannotRun(RoutingStrategySelectsTier8):
         routing_decision.can_run = False
 
 
-_EMPTY_POLICY = PassthroughPolicy(ResourceIdentifier("EAP"))
+_EMPTY_POLICY = PassthroughPolicy(ResourceIdentifier("RPC"))
 _DOWNSAMPLE_POLICY = PassthroughPolicy(
-    ResourceIdentifier("EAP"),
+    ResourceIdentifier("RPC"),
     thresholds={"downsample": {"cluster_load": 1.0}},
 )
 _REJECT_ONLY_POLICY = PassthroughPolicy(
-    ResourceIdentifier("EAP"),
+    ResourceIdentifier("RPC"),
     thresholds={"reject": {"cluster_load": 1.0}},
 )
 _HOT_LOAD = LoadInfo(cluster_load=2.0)
