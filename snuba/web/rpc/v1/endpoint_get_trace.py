@@ -5,7 +5,6 @@ from datetime import datetime
 from operator import attrgetter
 from typing import Any, NamedTuple, Optional
 
-import sentry_sdk
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.timestamp_pb2 import Timestamp
 from sentry_protos.snuba.v1.endpoint_get_trace_pb2 import (
@@ -43,10 +42,7 @@ from snuba.query.final import query_final_disabled
 from snuba.query.logical import Query
 from snuba.query.query_settings import HTTPQuerySettings
 from snuba.request import Request as SnubaRequest
-from snuba.settings import (
-    ENABLE_TRACE_PAGINATION_DEFAULT,
-    ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS,
-)
+from snuba.settings import ENABLE_TRACE_PAGINATION_DEFAULT
 from snuba.state.sentry_options import get_option
 from snuba.utils.metrics.util import with_span
 from snuba.utils.sentry import SENTRY_OP
@@ -67,6 +63,8 @@ from snuba.web.rpc.common.debug_info import (
     setup_trace_query_settings,
 )
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
+
+_DEFAULT_ROW_LIMIT = 10_000
 
 NORMALIZED_COLUMNS_TO_INCLUDE_EAP_ITEMS = [
     "organization_id",
@@ -590,27 +588,14 @@ def _process_results(
     )
 
 
-def _get_pagination_limit(user_requested_limit: int) -> int | None:
+def _get_pagination_limit(user_requested_limit: int) -> int:
     """
-    If the user requested a limit, we use the minimum of the user requested limit and
-    the ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS snuba setting.
-
-    If the user requested a limit of 0, we assume the user did not pass a limit, we
-    use the default ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS.
+    The user's limit, capped at _DEFAULT_ROW_LIMIT to bound snuba-api memory.
+    A limit of 0 means the user did not pass one, so we use _DEFAULT_ROW_LIMIT.
     """
-    if ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS <= 0:
-        # no limit unless the user requests one
-        if ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS < 0:
-            sentry_sdk.capture_message(
-                f"Pagination max items is negative, no global limit will be applied: {ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS}"
-            )
-        if user_requested_limit > 0:
-            return user_requested_limit
-        return None
-
     if user_requested_limit > 0:
-        return min(user_requested_limit, ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS)
-    return ENDPOINT_GET_TRACE_PAGINATION_MAX_ITEMS
+        return min(user_requested_limit, _DEFAULT_ROW_LIMIT)
+    return _DEFAULT_ROW_LIMIT
 
 
 class EndpointGetTrace(RPCEndpoint[GetTraceRequest, GetTraceResponse]):
@@ -635,7 +620,7 @@ class EndpointGetTrace(RPCEndpoint[GetTraceRequest, GetTraceResponse]):
             "enable_trace_pagination", bool(ENABLE_TRACE_PAGINATION_DEFAULT)
         )
         if enable_pagination:
-            limit = _get_pagination_limit(in_msg.limit)
+            limit: int | None = _get_pagination_limit(in_msg.limit)
             page_token = EndpointGetTracePageToken.from_protobuf(in_msg.page_token)
         else:
             limit = None
