@@ -34,9 +34,9 @@ from werkzeug import Response as WerkzeugResponse
 from werkzeug.exceptions import InternalServerError
 
 from snuba import settings, util
+from snuba.clickhouse.dirty_tables import get_dirty_tables, node_has_keeper
 from snuba.clickhouse.errors import ClickhouseError
 from snuba.clickhouse.http import JSONRowEncoder
-from snuba.clickhouse.pool import ClickhousePool
 from snuba.clusters.cluster import ClickhouseClientSettings, ClickhouseCluster, ClickhouseNode
 from snuba.cogs.accountant import close_cogs_recorder
 from snuba.consumers.types import KafkaMessageMetadata
@@ -103,36 +103,13 @@ def truncate_dataset(dataset: Dataset) -> None:
                 clickhouse.command(f"TRUNCATE TABLE IF EXISTS {database}.{table}")
 
 
-def _tables_that_may_have_data(connection: ClickhousePool, database: str) -> set[str]:
-    """Tables with at least one active part, plus every table that isn't a MergeTree.
-
-    Count parts, not rows: an insert whose rows all hit their TTL can leave an active
-    part with no rows. Other engines don't list parts in system.parts, so they
-    always count as having data.
-    """
-    rows = connection.execute(
-        """
-        SELECT name FROM system.tables
-        WHERE database = %(database)s
-        AND (
-            NOT endsWith(engine, 'MergeTree')
-            OR name IN (
-                SELECT table FROM system.parts WHERE database = %(database)s AND active
-            )
-        )
-        """,
-        {"database": database},
-    )
-    return {name for (name,) in rows.results}
-
-
 def reset_datasets(datasets: Sequence[Dataset]) -> list[str]:
     """Empty the tables of several datasets and flush Redis, for test resets.
 
     Unlike calling truncate_dataset once per dataset, this truncates each
-    physical table once even when datasets share it, skips tables that have no
-    data, and flushes each Redis client once. Returns the truncated tables as
-    database.table.
+    physical table once even when datasets share it, skips tables that
+    get_dirty_tables reports as clean, and flushes each Redis client once.
+    Returns the truncated tables as database.table.
     """
     # Clusters can point at the same server and database, so group by those.
     targets: dict[tuple[str, int, str], tuple[ClickhouseCluster, ClickhouseNode, set[str]]] = {}
@@ -153,7 +130,8 @@ def reset_datasets(datasets: Sequence[Dataset]) -> list[str]:
     truncated = []
     for (_, _, database), (cluster, node, tables) in targets.items():
         clickhouse = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
-        for table in sorted(tables & _tables_that_may_have_data(clickhouse, database)):
+        dirty_tables = get_dirty_tables(clickhouse, database, node_has_keeper(clickhouse, node))
+        for table in sorted(tables & dirty_tables):
             clickhouse.command(f"TRUNCATE TABLE IF EXISTS {database}.{table}")
             truncated.append(f"{database}.{table}")
 

@@ -1,6 +1,6 @@
 """Regression tests for the ClickHouse DB fixtures in tests/conftest.py.
 
-_clear_db truncates only the tables that _get_dirty_tables reports. These
+_clear_db truncates only the tables that get_dirty_tables reports. These
 tests check that every table a test can leave state in still ends up empty,
 with no insert-dedup state that would swallow an identical insert in the next
 test.
@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import pytest
 
+from snuba.clickhouse.dirty_tables import get_dirty_tables, node_has_keeper
 from snuba.clickhouse.pool import ClickhousePool
 from snuba.clusters.cluster import ClickhouseClientSettings, ClickhouseCluster, ClickhouseNode
 from snuba.datasets.storages.factory import get_storage, get_writable_storage
@@ -23,8 +24,6 @@ from tests.conftest import (
     _clear_db,
     _drop_tables,
     _get_cluster_nodes,
-    _get_dirty_tables,
-    _node_has_keeper,
 )
 
 # A single-row block with fixed values, so inserting it twice sends the same
@@ -88,7 +87,7 @@ def _mutations(connection: ClickhousePool, database: str, table: str) -> int:
 
 
 def _is_dirty(connection: ClickhousePool, node: ClickhouseNode, database: str, table: str) -> bool:
-    return table in _get_dirty_tables(connection, database, _node_has_keeper(connection, node))
+    return table in get_dirty_tables(connection, database, node_has_keeper(connection, node))
 
 
 def _truncated_tables(connection: ClickhousePool) -> list[str]:

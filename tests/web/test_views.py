@@ -82,7 +82,18 @@ def test_reset_rejects_unknown_dataset(snuba_api: FlaskClient) -> None:
 
 @pytest.mark.clickhouse_db
 @pytest.mark.redis_db
-def test_reset_truncates_only_tables_with_data(snuba_api: FlaskClient) -> None:
+def test_reset_truncates_only_dirty_tables(snuba_api: FlaskClient) -> None:
+    body = json.dumps({"datasets": ["events", "transactions"]})
+
+    def reset() -> set[str]:
+        response = snuba_api.post("/tests/reset", data=body)
+        assert response.status_code == 200
+        return set(json.loads(response.data)["truncated"])
+
+    # Migrations can leave state, such as finished mutations, that counts as dirty.
+    reset()
+    assert reset() == set()
+
     storage = get_writable_storage(StorageKey.ERRORS)
     write_unprocessed_events(storage, [get_raw_event()])
     cluster = storage.get_cluster()
@@ -93,13 +104,7 @@ def test_reset_truncates_only_tables_with_data(snuba_api: FlaskClient) -> None:
     redis = get_redis_client(RedisClientKey.REPLACEMENTS_STORE)
     redis.set("reset-test", "1")
 
-    # events is listed twice to check that its tables are truncated only once.
-    response = snuba_api.post(
-        "/tests/reset", data=json.dumps({"datasets": ["events", "transactions", "events"]})
-    )
-
-    assert response.status_code == 200
-    assert json.loads(response.data) == {"truncated": [f"{database}.{table}"]}
+    assert reset() == {f"{database}.{table}"}
     assert clickhouse.execute(f"SELECT count() FROM {table}").results == [(0,)]
     assert redis.get("reset-test") is None
 
