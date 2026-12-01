@@ -24,6 +24,7 @@ from sentry_kafka_schemas.schema_types.events_v1 import (
     ReplaceGroupMessageBody,
     TombstoneEventsMessageBody,
 )
+from sentry_sdk import logger as sentry_logger
 
 from snuba import environment, settings
 from snuba.clickhouse import DATETIME_FORMAT
@@ -213,6 +214,14 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
                         "consumer_group": message.metadata.consumer_group,
                     },
                 )
+                if type_ == ReplacementType.END_DELETE_GROUPS:
+                    sentry_logger.info(
+                        "snuba.delete.redis_skipped",
+                        attributes={
+                            "project_id": processed.get_project_id(),
+                            "reason": "bypass_list",
+                        },
+                    )
                 return None
 
         return processed
@@ -229,6 +238,7 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
     def pre_replacement(self, replacement: Replacement) -> bool:
         project_id = replacement.get_project_id()
         query_time_flags = replacement.get_query_time_flags()
+        is_delete = isinstance(replacement, DeleteGroupsReplacement)
 
         if not settings.REPLACER_IMMEDIATE_OPTIMIZE:
             if isinstance(query_time_flags, NeedsFinal):
@@ -237,14 +247,34 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
                 )
 
             elif isinstance(query_time_flags, ExcludeGroups):
-                ProjectsQueryFlags.set_project_exclude_groups(
-                    project_id,
-                    query_time_flags.group_ids,
-                    self.__state_name,
-                    replacement.get_replacement_type(),
+                labels = (
+                    {"project_id": project_id, "group_ids_count": len(query_time_flags.group_ids)}
+                    if is_delete
+                    else None
                 )
+                try:
+                    ProjectsQueryFlags.set_project_exclude_groups(
+                        project_id,
+                        query_time_flags.group_ids,
+                        self.__state_name,
+                        replacement.get_replacement_type(),
+                    )
+                except Exception as e:
+                    if labels:
+                        sentry_logger.error(
+                            "snuba.delete.redis_failed",
+                            attributes={**labels, "error": type(e).__name__},
+                        )
+                    raise
+                if labels:
+                    sentry_logger.info("snuba.delete.redis_written", attributes=labels)
 
         elif query_time_flags is not None:
+            if is_delete:
+                sentry_logger.info(
+                    "snuba.delete.redis_skipped",
+                    attributes={"project_id": project_id, "reason": "immediate_optimize"},
+                )
             return True
 
         return False
@@ -385,6 +415,15 @@ class DeleteGroupsReplacement(Replacement):
         context: ReplacementContext,
     ) -> DeleteGroupsReplacement | None:
         group_ids = message.data["group_ids"]
+        sentry_logger.info(
+            "snuba.delete.received",
+            attributes={
+                "project_id": message.data["project_id"],
+                "group_ids_count": len(group_ids),
+                "transaction_id": message.data.get("transaction_id", ""),
+                "target": "errors",
+            },
+        )
         if not group_ids:
             return None
 

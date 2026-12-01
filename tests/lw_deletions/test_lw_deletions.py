@@ -227,10 +227,13 @@ def _make_single_message(
     )
 
 
+@patch("snuba.lw_deletions.strategy.sentry_logger")
 @patch("snuba.lw_deletions.strategy._num_parts_currently_mutating", return_value=1)
 @patch("snuba.lw_deletions.strategy._execute_query")
 @pytest.mark.redis_db
-def test_transport_error_is_retried(mock_execute: Mock, mock_num_mutations: Mock) -> None:
+def test_transport_error_is_retried(
+    mock_execute: Mock, mock_num_mutations: Mock, mock_sentry_logger: Mock
+) -> None:
     """
     A dropped connection surfaces as a ClickhouseError with code -1. The
     batch is held back with MessageRejected and run again, instead of
@@ -257,13 +260,16 @@ def test_transport_error_is_retried(mock_execute: Mock, mock_num_mutations: Mock
     assert mock_execute.call_count == 2
     assert commit_step.submit.call_count == 1
     metrics.increment.assert_any_call("retryable_clickhouse_error")
+    # a retried error is not a failed delete
+    mock_sentry_logger.error.assert_not_called()
 
 
+@patch("snuba.lw_deletions.strategy.sentry_logger")
 @patch("snuba.lw_deletions.strategy._num_parts_currently_mutating", return_value=1)
 @patch("snuba.lw_deletions.strategy._execute_query")
 @pytest.mark.redis_db
 def test_transport_error_crashes_after_max_retries(
-    mock_execute: Mock, mock_num_mutations: Mock
+    mock_execute: Mock, mock_num_mutations: Mock, mock_sentry_logger: Mock
 ) -> None:
     """
     After MAX_RETRYABLE_CLICKHOUSE_ERRORS retries of the same batch, the
@@ -290,6 +296,9 @@ def test_transport_error_crashes_after_max_retries(
 
     assert mock_execute.call_count == MAX_RETRYABLE_CLICKHOUSE_ERRORS + 1
     assert commit_step.submit.call_count == 0
+    # eap_failed is logged once, when the retries run out
+    mock_sentry_logger.error.assert_called_once()
+    assert mock_sentry_logger.error.call_args.args == ("snuba.delete.eap_failed",)
 
 
 @patch("snuba.lw_deletions.strategy._num_parts_currently_mutating", return_value=1)

@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import sentry_sdk
@@ -9,13 +9,15 @@ from arroyo.processing.strategies.run_task_with_multiprocessing import (
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisClusterException
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from sentry_options.testing import override_options
 from sentry_sdk.envelope import Envelope
 from sentry_sdk.transport import Transport
-from sentry_sdk.types import Event, Hint
+from sentry_sdk.types import Event, Hint, Log
 
 from snuba import environment, settings
-from snuba.environment import before_send, parse_otel_resource_attributes
+from snuba.environment import before_send, before_send_log, parse_otel_resource_attributes
 from snuba.query.allocation_policies import AllocationPolicyViolations
+from snuba.state.sentry_options import SNUBA_OPTIONS_NAMESPACE
 from snuba.web.rpc.common.exceptions import RPCAllocationPolicyException
 
 
@@ -152,6 +154,23 @@ def test_before_send_terminates_on_cyclic_cause_chain() -> None:
     except ValueError:
         err.__context__ = err
         assert before_send(event, _hint_for(err)) is event
+
+
+@pytest.mark.parametrize(
+    "body, option_on, dropped",
+    [
+        ("snuba.delete.received", False, True),
+        ("snuba.delete.received", True, False),
+        ("some other log", False, False),
+        ("some other log", True, False),
+    ],
+)
+def test_before_send_log_gates_delete_logs_on_option(
+    body: str, option_on: bool, dropped: bool
+) -> None:
+    log = cast(Log, {"body": body})
+    with override_options(SNUBA_OPTIONS_NAMESPACE, {"delete_sentry_logs_enabled": option_on}):
+        assert before_send_log(log, {}) is (None if dropped else log)
 
 
 @pytest.mark.parametrize(
