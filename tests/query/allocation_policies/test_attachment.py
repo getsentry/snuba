@@ -284,7 +284,7 @@ def test_match_requires_every_key() -> None:
 def test_eap_routing_strategy_uses_tenant_ids() -> None:
     with override_allocation_policy(
         {
-            "RPC": [
+            "eap_items": [
                 {
                     "match": {},
                     "policies": [

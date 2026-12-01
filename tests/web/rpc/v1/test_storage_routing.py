@@ -366,7 +366,7 @@ def test_metrics_output() -> None:
                     "explanation": {
                         "overrides": {},
                         "reason": "within limit",
-                        "storage_key": "RPC",
+                        "storage_key": "eap_items",
                     },
                     "is_throttled": False,
                     "throttle_threshold": AnyInt(66),
