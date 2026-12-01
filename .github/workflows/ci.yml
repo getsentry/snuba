@@ -19,6 +19,10 @@ jobs:
       api_changes: ${{ steps.changes.outputs.api_changes }}
       devservices_changes: ${{ steps.changes.outputs.devservices_changes }}
       sentry_sha: ${{ steps.sentry.outputs.sha }}
+      # Matrix for the `sentry` job. Without API changes only the few `snuba_ci`
+      # tests run, and every shard collects sentry's whole suite to find them,
+      # so fewer shards cost less and finish about as fast.
+      sentry_shards: ${{ steps.changes.outputs.api_changes == 'true' && '[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]' || '[0, 1]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -433,11 +437,10 @@ jobs:
     timeout-minutes: 60
     strategy:
       matrix:
-        instance: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        instance: ${{ fromJSON(needs.files-changed.outputs.sentry_shards) }}
     env:
       MIGRATIONS_TEST_MIGRATE: 1
-      # XXX: `MATRIX_INSTANCE_TOTAL` must be hardcoded to the length of `strategy.matrix.instance`.
-      MATRIX_INSTANCE_TOTAL: 16
+      MATRIX_INSTANCE_TOTAL: ${{ strategy.job-total }}
       TEST_GROUP_STRATEGY: ROUND_ROBIN
       XDIST_WORKERS: 2
       XDIST_PER_WORKER_SNUBA: '1'
