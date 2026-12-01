@@ -210,7 +210,7 @@ wheels = [
 
 [[package]]
 name = "devservices"
-version = "1.5.0"
+version = "1.5.5"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 dependencies = [
     { name = "packaging" },
@@ -220,7 +220,7 @@ dependencies = [
     { name = "supervisor" },
 ]
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/devservices-1.5.0-py3-none-any.whl", hash = "sha256:9675af4c9274fa472a2aefae60a2deff6630c7364e443d6a3d29c48c9953d6a5" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/devservices-1.5.5-py3-none-any.whl", hash = "sha256:7b88327c7e55340c89c65530c069c95e3a813d15f7350afa0041fc7256b316fb" },
 ]
 
 [[package]]
@@ -1036,10 +1036,10 @@ wheels = [
 
 [[package]]
 name = "sentry-conventions"
-version = "0.33.0"
+version = "0.37.0"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_conventions-0.33.0-py3-none-any.whl", hash = "sha256:613c4b4bdf9e93137ee27b6eb5821041c33c5a6d6c6fd72abab9e0f395e2f727" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_conventions-0.37.0-py3-none-any.whl", hash = "sha256:300318b05326d7a2f58650f164c4f50cdcd31c6eacc1c66cfe80abc68636eaf2" },
 ]
 
 [[package]]
@@ -1082,7 +1082,7 @@ wheels = [
 
 [[package]]
 name = "sentry-protos"
-version = "0.100.0"
+version = "0.130.0"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 dependencies = [
     { name = "grpc-stubs" },
@@ -1090,7 +1090,7 @@ dependencies = [
     { name = "protobuf" },
 ]
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_protos-0.100.0-py3-none-any.whl", hash = "sha256:607db4fe78d242fb1fbe28ae92648029e90d40070bd44cb7a26dcd9e434f0a61" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_protos-0.130.0-py3-none-any.whl", hash = "sha256:191254b0d8f9ff18a4fa0d3f34436b95f69d9bf86c16da719816a05871450de3" },
 ]
 
 [[package]]
@@ -1288,10 +1288,10 @@ requires-dist = [
     { name = "redis", specifier = ">=4.5.4" },
     { name = "rust-snuba", editable = "rust_snuba" },
     { name = "sentry-arroyo", specifier = ">=2.46.0" },
-    { name = "sentry-conventions", specifier = ">=0.33.0" },
+    { name = "sentry-conventions", specifier = ">=0.37.0" },
     { name = "sentry-kafka-schemas", specifier = ">=2.1.39" },
     { name = "sentry-options", specifier = ">=1.2.1" },
-    { name = "sentry-protos", specifier = ">=0.100.0" },
+    { name = "sentry-protos", specifier = ">=0.130.0" },
     { name = "sentry-redis-tools", specifier = ">=0.5.1" },
     { name = "sentry-relay", specifier = ">=0.9.25" },
     { name = "sentry-sdk", specifier = ">=2.74.0" },
