@@ -156,6 +156,23 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
                 self.__retryable_errors += 1
                 self.__metrics.increment("retryable_clickhouse_error")
                 if self.__retryable_errors > MAX_RETRYABLE_CLICKHOUSE_ERRORS:
+                    sentry_logger.error(
+                        "snuba.delete.eap_failed",
+                        attributes={
+                            "storage": self.__storage_name,
+                            "organization_ids": ",".join(
+                                str(o)
+                                for c in allowed_conditions
+                                for o in c.column_conditions.get("organization_id", [])
+                            ),
+                            "project_ids": ",".join(
+                                str(p)
+                                for c in allowed_conditions
+                                for p in c.column_conditions.get("project_id", [])
+                            ),
+                            "error": type(cause).__name__,
+                        },
+                    )
                     raise LWDeleteQueryException(err.message) from err
                 raise MessageRejected from None
 
@@ -385,13 +402,17 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
         except QueryException as exc:
             self.__metrics.increment("execute_delete_query_failed", tags=tags)
             cause = exc.__cause__
+            if (
+                isinstance(cause, ClickhouseError)
+                and cause.code in LW_DELETE_RETRYABLE_CLICKHOUSE_ERROR_CODES
+            ):
+                # submit retries it, and logs eap_failed if the retries run out
+                raise
             sentry_logger.error(
                 "snuba.delete.eap_failed",
                 attributes={**labels, "error": type(cause or exc).__name__},
             )
             if isinstance(cause, ClickhouseError):
-                if cause.code in LW_DELETE_RETRYABLE_CLICKHOUSE_ERROR_CODES:
-                    raise
                 if cause.code in LW_DELETE_NON_RETRYABLE_CLICKHOUSE_ERROR_CODES:
                     logger.exception("Error running delete query %r", exc)
                 else:
