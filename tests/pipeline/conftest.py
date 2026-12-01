@@ -27,6 +27,7 @@ from snuba.query.processors.logical import LogicalQueryProcessor
 from snuba.query.query_settings import QuerySettings
 from snuba.utils.schemas import Column as ColumnSchema
 from snuba.utils.schemas import DateTime, UInt
+from tests.helpers import restore_module
 
 _MOCK_STORAGE_KEY = StorageKey("mockstorage")
 
@@ -66,12 +67,14 @@ def mock_storage() -> Generator[ReadableTableStorage]:
     # add it to the global storages and clusters
     get_config_built_storages()[storage.get_storage_key()] = storage
     assert len(settings.CLUSTERS) == 1
-    settings.CLUSTERS[0]["storage_sets"].add("mockstorageset")
-    importlib.reload(cluster)
-    yield storage
-    # teardown
-    importlib.reload(settings)
-    importlib.reload(cluster)
+    storage_sets = settings.CLUSTERS[0]["storage_sets"]
+    with restore_module(cluster):
+        storage_sets.add("mockstorageset")
+        importlib.reload(cluster)
+        yield storage
+        # teardown
+        storage_sets.discard("mockstorageset")
+        importlib.reload(settings)
     importlib.reload(factory)
 
 

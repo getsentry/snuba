@@ -836,7 +836,8 @@ def _b64(payload: object) -> str:
     "hint",
     [
         "not base64!",
-        encode_routing_hint(Tier.TIER_8) + "!!",
+        # A fixed ts keeps the test ID stable, which pytest-xdist requires.
+        _b64({"v": 1, "tier": 8, "ts": 0}) + "!!",
         base64.b64encode(b"not json").decode(),
         _b64("not an object"),
         _b64({"tier": 8, "ts": 0}),

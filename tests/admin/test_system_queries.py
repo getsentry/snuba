@@ -22,7 +22,8 @@ from snuba.admin.clickhouse.system_queries import (
 )
 from snuba.admin.user import AdminUser
 from snuba.clickhouse.errors import ClickhouseError
-from snuba.clusters.cluster import ClickhouseClientSettings
+from snuba.clusters.cluster import ClickhouseClientSettings, get_cluster
+from snuba.clusters.storage_sets import StorageSetKey
 from snuba.state.sentry_options import SNUBA_OPTIONS_NAMESPACE
 
 
@@ -65,6 +66,11 @@ from snuba.state.sentry_options import SNUBA_OPTIONS_NAMESPACE
 )
 @pytest.mark.events_db
 def test_is_valid_system_query(sql_query: str) -> None:
+    # ClickHouse creates system.query_log on its first flush, a few seconds after
+    # it starts, so a test that runs early would find no table to validate against.
+    get_cluster(StorageSetKey.EVENTS).get_query_connection(ClickhouseClientSettings.QUERY).execute(
+        "SYSTEM FLUSH LOGS"
+    )
     assert is_valid_system_query(
         settings.CLUSTERS[0]["host"], int(settings.CLUSTERS[0]["port"]), "errors", sql_query, False
     )
@@ -126,7 +132,7 @@ def test_merge_table_function_is_rejected() -> None:
         settings.CLUSTERS[0]["host"],
         int(settings.CLUSTERS[0]["port"]),
         "errors",
-        "SELECT * FROM merge('default', 'errors.*')",
+        f"SELECT * FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
         False,
     )
 

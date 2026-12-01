@@ -11,6 +11,7 @@ from snuba.clusters import cluster
 from snuba.clusters.storage_sets import StorageSetKey
 from snuba.datasets.storages.factory import get_storage
 from snuba.datasets.storages.storage_key import StorageKey
+from tests.helpers import restore_module
 
 ENABLED_STORAGE_SETS = {
     "cdc",
@@ -107,9 +108,9 @@ SLICED_CLUSTERS_CONFIG = [
 
 @pytest.fixture(autouse=True)
 def setup_teardown(clickhouse_db: None) -> Generator[None]:
-    yield
-    importlib.reload(settings)
-    importlib.reload(cluster)
+    with restore_module(cluster):
+        yield
+        importlib.reload(settings)
 
 
 @patch("snuba.settings.CLUSTERS", FULL_CONFIG)

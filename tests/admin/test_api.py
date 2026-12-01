@@ -12,6 +12,7 @@ from sentry_protos.snuba.v1.endpoint_time_series_pb2 import (
     TimeSeriesResponse,
 )
 
+from snuba import settings
 from snuba.admin.audit_log.action import AuditLogAction
 from snuba.admin.auth import USER_HEADER_KEY
 from snuba.admin.auth_roles import DEFAULT_ROLES, ROLES
@@ -108,7 +109,13 @@ def test_system_query(admin_api: FlaskClient) -> None:
                 "host": host,
                 "port": port,
                 "storage": "errors_ro",
-                "sql": "SELECT count(), is_currently_executing from system.replication_queue GROUP BY is_currently_executing",
+                # Other pytest-xdist workers' databases share the server.
+                "sql": f"""
+                    SELECT count(), is_currently_executing
+                    FROM system.replication_queue
+                    WHERE database = '{settings.CLUSTERS[0]["database"]}'
+                    GROUP BY is_currently_executing
+                """,
             }
         ),
     )
