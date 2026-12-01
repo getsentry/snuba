@@ -136,6 +136,11 @@
       "default": false,
       "description": "When true, the EAP items consumer writes the Kafka broker timestamp in epoch milliseconds to the received_at column."
     },
+    "eap_items_emit_indexed_environment": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, the EAP items consumer writes the first present environment alias to the indexed_environment column. Turn on only in regions where migration events_analytics_platform 0073 has run; read when the consumer starts."
+    },
     "eap_items_bytes_processed_sample_rate": {
       "type": "integer",
       "default": 0,

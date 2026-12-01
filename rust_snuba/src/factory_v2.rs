@@ -98,6 +98,8 @@ impl ProcessingStrategyFactory<KafkaPayload> for ConsumerStrategyFactoryV2 {
             .as_str();
         let eap_items_emit_received_at = processor_name == "EAPItemsProcessor"
             && crate::processors::eap_items::emit_received_at();
+        let eap_items_emit_indexed_environment = processor_name == "EAPItemsProcessor"
+            && crate::processors::eap_items::emit_indexed_environment();
 
         let validate_schema_enabled =
             crate::options::validate_schema_enabled(&self.storage_config.name);
@@ -117,6 +119,7 @@ impl ProcessingStrategyFactory<KafkaPayload> for ConsumerStrategyFactoryV2 {
                     crate::processors::eap_items::process_message_row_binary,
                     crate::processors::eap_items::EAPItemRow::column_names(
                         eap_items_emit_received_at,
+                        eap_items_emit_indexed_environment,
                     ),
                 ),
                 name => panic!("RowBinary not supported for processor: {name}"),
@@ -268,6 +271,7 @@ impl ProcessingStrategyFactory<KafkaPayload> for ConsumerStrategyFactoryV2 {
                         env_config: self.env_config.clone(),
                         storage_name: self.storage_config.name.clone(),
                         eap_items_emit_received_at,
+                        eap_items_emit_indexed_environment,
                     },
                     self.stop_at_timestamp,
                 )
@@ -288,6 +292,7 @@ impl ProcessingStrategyFactory<KafkaPayload> for ConsumerStrategyFactoryV2 {
                         env_config: self.env_config.clone(),
                         storage_name: self.storage_config.name.clone(),
                         eap_items_emit_received_at,
+                        eap_items_emit_indexed_environment,
                     },
                     self.stop_at_timestamp,
                 )

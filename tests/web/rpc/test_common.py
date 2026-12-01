@@ -40,6 +40,7 @@ from snuba.datasets.storages.storage_key import StorageKey
 from snuba.protos.common import (
     ATTRIBUTES_TO_COALESCE,
     MalformedAttributeException,
+    coalesced_attribute_names,
     type_array_to_membership_array_expression_from_typed_columns,
 )
 from snuba.query import SelectedExpression
@@ -2149,6 +2150,35 @@ class TestIndexedColumnsRedirect:
             item_type=TraceItemType.TRACE_ITEM_TYPE_LOG,
             index_name="indexed_body",
         )
+
+    def test_environment_in_redirected_to_indexed_environment(self) -> None:
+        config = {
+            "sentry.environment": {
+                "span": {
+                    "indexed_column_name": "indexed_environment",
+                    "indexed_start_date": "2026-09-23",
+                }
+            }
+        }
+        environment_in = self._filter(
+            name="sentry.environment",
+            op=ComparisonFilter.OP_IN,
+            value=AttributeValue(val_str_array=StrArray(values=["production", "staging"])),
+        )
+        assert self._reads_indexed_name(
+            environment_in, config=config, index_name="indexed_environment"
+        )
+        assert not self._reads_indexed_name(
+            environment_in, config={}, index_name="indexed_environment"
+        )
+
+    def test_environment_aliases_match_consumer(self) -> None:
+        assert coalesced_attribute_names("sentry.environment") == [
+            "sentry.environment",
+            "environment",
+            "resource.deployment.environment",
+            "resource.deployment.environment.name",
+        ]
 
     def test_not_redirected_for_other_key(self) -> None:
         assert not self._reads_indexed_name(self._filter(name="sentry.metric_name"))

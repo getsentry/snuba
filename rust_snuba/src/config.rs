@@ -8,6 +8,7 @@ pub struct ProcessorConfig {
     pub env_config: EnvConfig,
     pub storage_name: String,
     pub eap_items_emit_received_at: bool,
+    pub eap_items_emit_indexed_environment: bool,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]

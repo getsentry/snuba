@@ -358,7 +358,8 @@ type PyInsert = PyObject;
 /// replacement: (key/project_id, value)
 type PyReplacement = (PyObject, PyObject);
 
-#[pyfunction(signature = (name, value, partition, offset, millis_since_epoch, eap_items_emit_received_at=false))]
+#[allow(clippy::too_many_arguments)]
+#[pyfunction(signature = (name, value, partition, offset, millis_since_epoch, eap_items_emit_received_at=false, eap_items_emit_indexed_environment=false))]
 pub fn process_message(
     py: Python,
     name: &str,
@@ -367,6 +368,7 @@ pub fn process_message(
     offset: u64,
     millis_since_epoch: i64,
     eap_items_emit_received_at: bool,
+    eap_items_emit_indexed_environment: bool,
 ) -> PyResult<(Option<PyInsert>, Option<PyReplacement>)> {
     // XXX: Currently only takes the message payload and metadata. This assumes
     // key and headers are not used for message processing
@@ -383,6 +385,8 @@ pub fn process_message(
     };
     let processor_config = config::ProcessorConfig {
         eap_items_emit_received_at: name == "EAPItemsProcessor" && eap_items_emit_received_at,
+        eap_items_emit_indexed_environment: name == "EAPItemsProcessor"
+            && eap_items_emit_indexed_environment,
         ..Default::default()
     };
 
