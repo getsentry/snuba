@@ -8,6 +8,11 @@ from unittest import mock
 import pytest
 from arroyo.backends.kafka import KafkaProducer
 from arroyo.types import BrokerValue, Message, Partition, Topic
+from confluent_kafka import KafkaError, KafkaException
+from confluent_kafka.admin import (  # type: ignore[attr-defined]  # NewTopic lacks explicit re-export
+    AdminClient,
+    NewTopic,
+)
 
 from snuba.datasets.entities.entity_key import EntityKey
 from snuba.datasets.entities.factory import get_entity
@@ -20,11 +25,29 @@ from snuba.subscriptions.data import PartitionId, SnQLSubscriptionData
 from snuba.subscriptions.store import RedisSubscriptionDataStore
 from snuba.subscriptions.types import Interval
 from snuba.subscriptions.utils import Tick
-from snuba.utils.streams.configuration_builder import build_kafka_producer_configuration
+from snuba.utils.streams.configuration_builder import (
+    build_kafka_producer_configuration,
+    get_default_kafka_configuration,
+)
 from snuba.utils.streams.topics import Topic as SnubaTopic
 from tests.backends.metrics import TestingMetricsBackend
 
 redis_client = get_redis_client(RedisClientKey.SUBSCRIPTION_STORE)
+
+# test_executor_consumer reads the first message on the events results topic
+# and expects its own result, so this test publishes to a topic of its own.
+RESULT_TOPIC = "events-subscription-results-combined-test"
+
+
+def create_result_topic() -> None:
+    admin_client = AdminClient(get_default_kafka_configuration())
+    new_topic = NewTopic(RESULT_TOPIC, num_partitions=1, replication_factor=1)
+    for future in admin_client.create_topics([new_topic], operation_timeout=1).values():
+        try:
+            future.result()
+        except KafkaException as err:
+            if err.args[0].code() != KafkaError.TOPIC_ALREADY_EXISTS:
+                raise
 
 
 def create_subscription() -> None:
@@ -46,6 +69,7 @@ def create_subscription() -> None:
 @pytest.mark.redis_db
 @pytest.mark.clickhouse_db
 def test_combined_scheduler_and_executor(tmpdir: Path) -> None:
+    create_result_topic()
     create_subscription()
     epoch = datetime(1970, 1, 1)
 
@@ -67,7 +91,7 @@ def test_combined_scheduler_and_executor(tmpdir: Path) -> None:
             producer=producer,
             metrics=TestingMetricsBackend(),
             stale_threshold_seconds=None,
-            result_topic="events-subscription-results",
+            result_topic=RESULT_TOPIC,
             schedule_ttl=60,
             health_check_file=str(tmpdir / ("health.txt")),
         )
