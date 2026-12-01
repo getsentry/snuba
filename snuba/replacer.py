@@ -11,7 +11,6 @@ from functools import partial
 from typing import (
     Any,
     TypeVar,
-    cast,
 )
 
 import simplejson as json
@@ -33,7 +32,8 @@ from snuba.clusters.cluster import (
     ClickhouseNode,
 )
 from snuba.datasets.storage import WritableTableStorage
-from snuba.processor import InvalidMessageVersion, ReplacementType
+from snuba.processor import InvalidMessageVersion
+from snuba.replacers.errors_replacer import DeleteGroupsReplacement
 from snuba.replacers.errors_replacer import Replacement as ErrorReplacement
 from snuba.replacers.replacements_and_expiry import (
     redis_client,
@@ -357,6 +357,11 @@ class ReplacerWorker:
         DistributedExecutor or a ShardedExecutor to write on each storage
         node.
         """
+        delete_project_id = (
+            replacement.get_project_id()
+            if isinstance(replacement, DeleteGroupsReplacement)
+            else None
+        )
 
         def run_query(
             connection: ClickhousePool,
@@ -369,12 +374,11 @@ class ReplacerWorker:
             try:
                 result = connection.execute_robust(query, settings=_replace_resource_settings())
             except Exception as e:
-                if replacement.get_replacement_type() == ReplacementType.END_DELETE_GROUPS:
+                if delete_project_id is not None:
                     sentry_logger.error(
                         "snuba.delete.errors_failed",
                         attributes={
-                            "project_id": cast(ErrorReplacement, replacement).get_project_id(),
-                            "message_type": replacement.get_replacement_type().value,
+                            "project_id": delete_project_id,
                             "host": connection.host,
                             "error": type(e).__name__,
                         },
@@ -383,12 +387,11 @@ class ReplacerWorker:
             duration = int((time.time() - t) * 1000)
             profile = result.profile
             written_rows = profile["written_rows"] if profile and "written_rows" in profile else 0
-            if replacement.get_replacement_type() == ReplacementType.END_DELETE_GROUPS:
+            if delete_project_id is not None:
                 sentry_logger.info(
                     "snuba.delete.errors_written",
                     attributes={
-                        "project_id": cast(ErrorReplacement, replacement).get_project_id(),
-                        "message_type": replacement.get_replacement_type().value,
+                        "project_id": delete_project_id,
                         "host": connection.host,
                         "written_rows": written_rows,
                     },

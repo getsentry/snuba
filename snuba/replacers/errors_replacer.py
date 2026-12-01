@@ -39,7 +39,6 @@ from snuba.processor import (
     _hashify,
 )
 from snuba.query.final import query_final_disabled
-from snuba.redis import RedisClientKey
 from snuba.replacers.projects_query_flags import ProjectsQueryFlags
 from snuba.replacers.replacements_and_expiry import (
     get_config_auto_replacements_bypass_projects,
@@ -220,9 +219,7 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
                         "snuba.delete.redis_skipped",
                         attributes={
                             "project_id": processed.get_project_id(),
-                            "message_type": type_,
                             "reason": "bypass_list",
-                            "redis": RedisClientKey.REPLACEMENTS_STORE.value,
                         },
                     )
                 return None
@@ -241,6 +238,7 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
     def pre_replacement(self, replacement: Replacement) -> bool:
         project_id = replacement.get_project_id()
         query_time_flags = replacement.get_query_time_flags()
+        is_delete = isinstance(replacement, DeleteGroupsReplacement)
 
         if not settings.REPLACER_IMMEDIATE_OPTIMIZE:
             if isinstance(query_time_flags, NeedsFinal):
@@ -249,12 +247,11 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
                 )
 
             elif isinstance(query_time_flags, ExcludeGroups):
-                labels = {
-                    "project_id": project_id,
-                    "group_ids_count": len(query_time_flags.group_ids),
-                    "message_type": replacement.get_replacement_type().value,
-                    "redis": RedisClientKey.REPLACEMENTS_STORE.value,
-                }
+                labels = (
+                    {"project_id": project_id, "group_ids_count": len(query_time_flags.group_ids)}
+                    if is_delete
+                    else None
+                )
                 try:
                     ProjectsQueryFlags.set_project_exclude_groups(
                         project_id,
@@ -263,25 +260,20 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
                         replacement.get_replacement_type(),
                     )
                 except Exception as e:
-                    if replacement.get_replacement_type() == ReplacementType.END_DELETE_GROUPS:
+                    if labels:
                         sentry_logger.error(
                             "snuba.delete.redis_failed",
                             attributes={**labels, "error": type(e).__name__},
                         )
                     raise
-                if replacement.get_replacement_type() == ReplacementType.END_DELETE_GROUPS:
+                if labels:
                     sentry_logger.info("snuba.delete.redis_written", attributes=labels)
 
         elif query_time_flags is not None:
-            if replacement.get_replacement_type() == ReplacementType.END_DELETE_GROUPS:
+            if is_delete:
                 sentry_logger.info(
                     "snuba.delete.redis_skipped",
-                    attributes={
-                        "project_id": project_id,
-                        "message_type": replacement.get_replacement_type().value,
-                        "redis": RedisClientKey.REPLACEMENTS_STORE.value,
-                        "reason": "immediate_optimize",
-                    },
+                    attributes={"project_id": project_id, "reason": "immediate_optimize"},
                 )
             return True
 
