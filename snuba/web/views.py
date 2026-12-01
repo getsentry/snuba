@@ -36,14 +36,15 @@ from werkzeug.exceptions import InternalServerError
 from snuba import settings, util
 from snuba.clickhouse.errors import ClickhouseError
 from snuba.clickhouse.http import JSONRowEncoder
-from snuba.clusters.cluster import ClickhouseClientSettings
+from snuba.clickhouse.pool import ClickhousePool
+from snuba.clusters.cluster import ClickhouseClientSettings, ClickhouseCluster, ClickhouseNode
 from snuba.cogs.accountant import close_cogs_recorder
 from snuba.consumers.types import KafkaMessageMetadata
 from snuba.datasets.dataset import Dataset
 from snuba.datasets.entities.factory import get_entity_name
 from snuba.datasets.entity import Entity
 from snuba.datasets.entity_subscriptions.validators import InvalidSubscriptionError
-from snuba.datasets.factory import InvalidDatasetError, get_dataset_name
+from snuba.datasets.factory import InvalidDatasetError, get_dataset, get_dataset_name
 from snuba.datasets.schemas.tables import TableSchema
 from snuba.datasets.storage import StorageNotAvailable, WritableTableStorage
 from snuba.query.allocation_policies import AllocationPolicyViolations
@@ -100,6 +101,82 @@ def truncate_dataset(dataset: Dataset) -> None:
                 table = schema.get_local_table_name()
 
                 clickhouse.command(f"TRUNCATE TABLE IF EXISTS {database}.{table}")
+
+
+def _tables_that_may_have_data(connection: ClickhousePool, database: str) -> set[str]:
+    """Tables with at least one active part, plus every table that isn't a MergeTree.
+
+    Count parts, not rows: an insert whose rows all hit their TTL can leave an active
+    part with no rows. Other engines don't list parts in system.parts, so they
+    always count as having data.
+    """
+    rows = connection.execute(
+        """
+        SELECT name FROM system.tables
+        WHERE database = %(database)s
+        AND (
+            NOT endsWith(engine, 'MergeTree')
+            OR name IN (
+                SELECT table FROM system.parts WHERE database = %(database)s AND active
+            )
+        )
+        """,
+        {"database": database},
+    )
+    return {name for (name,) in rows.results}
+
+
+def reset_datasets(datasets: Sequence[Dataset]) -> list[str]:
+    """Empty the tables of several datasets and flush Redis, for test resets.
+
+    Unlike calling truncate_dataset once per dataset, this truncates each
+    physical table once even when datasets share it, skips tables that have no
+    data, and flushes each Redis client once. Returns the truncated tables as
+    database.table.
+    """
+    # Clusters can point at the same server and database, so group by those.
+    targets: dict[tuple[str, int, str], tuple[ClickhouseCluster, ClickhouseNode, set[str]]] = {}
+    for dataset in datasets:
+        for entity in dataset.get_all_entities():
+            for storage in entity.get_all_storages():
+                schema = storage.get_schema()
+                if not isinstance(schema, TableSchema):
+                    continue
+                cluster = storage.get_cluster()
+                database = cluster.get_database()
+                for node in [*cluster.get_local_nodes(), *cluster.get_distributed_nodes()]:
+                    key = (node.host_name, node.port, database)
+                    if key not in targets:
+                        targets[key] = (cluster, node, set())
+                    targets[key][2].add(schema.get_local_table_name())
+
+    truncated = []
+    for (_, _, database), (cluster, node, tables) in targets.items():
+        clickhouse = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
+        for table in sorted(tables & _tables_that_may_have_data(clickhouse, database)):
+            clickhouse.command(f"TRUNCATE TABLE IF EXISTS {database}.{table}")
+            truncated.append(f"{database}.{table}")
+
+    # Several client keys usually share one client.
+    for redis_client in {id(c): c for c in all_redis_clients()}.values():
+        redis_client.flushdb()
+
+    return truncated
+
+
+def _test_resets_allowed() -> bool:
+    # DEBUG is True in base settings and must not enable these routes.
+    # TESTING covers snuba's own pytest; an explicit DEBUG=1 env is what
+    # getsentry CI and local docker-compose set to reset datasets.
+    debug_explicitly_enabled = os.environ.get("DEBUG", "").lower() in ("1", "true")
+    return settings.TESTING or debug_explicitly_enabled
+
+
+_TEST_RESETS_FORBIDDEN: RespTuple = (
+    "Drop is only allowed when TESTING is enabled or DEBUG=1 is set",
+    403,
+    {"Content-Type": "text/plain"},
+)
 
 
 def _add_compression_attrs(response: Response) -> Response:
@@ -692,22 +769,35 @@ if application.debug or application.testing:
 
     @application.route("/tests/<dataset:dataset>/drop", methods=["POST"])
     def drop(*, dataset: Dataset) -> RespTuple:
-        # DEBUG is True in base settings and must not enable this route.
-        # TESTING covers snuba's own pytest; an explicit DEBUG=1 env is what
-        # getsentry CI and local docker-compose set to reset datasets.
-        debug_explicitly_enabled = os.environ.get("DEBUG", "").lower() in ("1", "true")
-        if not settings.TESTING and not debug_explicitly_enabled:
-            return (
-                "Drop is only allowed when TESTING is enabled or DEBUG=1 is set",
-                403,
-                {"Content-Type": "text/plain"},
-            )
+        if not _test_resets_allowed():
+            return _TEST_RESETS_FORBIDDEN
 
         truncate_dataset(dataset)
         for redis_client in all_redis_clients():
             redis_client.flushdb()
 
         return ("ok", 200, {"Content-Type": "text/plain"})
+
+    @application.route("/tests/reset", methods=["POST"])
+    def reset() -> RespTuple:
+        """Reset several datasets in one request: {"datasets": ["events", ...]}."""
+        if not _test_resets_allowed():
+            return _TEST_RESETS_FORBIDDEN
+
+        try:
+            body = json.loads(http_request.get_data())
+        except ValueError:
+            body = None
+        names = body.get("datasets") if isinstance(body, dict) else None
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            return (
+                'Expected a JSON body like {"datasets": ["events"]}',
+                400,
+                {"Content-Type": "text/plain"},
+            )
+
+        truncated = reset_datasets([get_dataset(name) for name in names])
+        return (json.dumps({"truncated": truncated}), 200, {"Content-Type": "application/json"})
 
     @application.route("/tests/error")
     def error() -> RespTuple:

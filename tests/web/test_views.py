@@ -7,9 +7,15 @@ import simplejson as json
 from flask import Response, jsonify
 from flask.testing import FlaskClient
 
+from snuba.clusters.cluster import ClickhouseClientSettings
+from snuba.datasets.storages.factory import get_writable_storage
+from snuba.datasets.storages.storage_key import StorageKey
 from snuba.query.exceptions import InvalidQueryException
 from snuba.query.parser.exceptions import ParsingException
+from snuba.redis import RedisClientKey, get_redis_client
 from snuba.web.views import application, dump_payload, handle_invalid_query
+from tests.fixtures import get_raw_event
+from tests.helpers import write_unprocessed_events
 
 invalid_query_exception_test_cases = [
     pytest.param(
@@ -51,6 +57,51 @@ def test_drop_allowed_when_debug_env_set(
     monkeypatch.setattr("snuba.web.views.all_redis_clients", lambda: [])
     response = snuba_api.post("/tests/events/drop")
     assert response.status_code == 200
+
+
+def test_reset_rejected_when_not_testing(
+    snuba_api: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("snuba.web.views.settings.TESTING", False)
+    monkeypatch.delenv("DEBUG", raising=False)
+    response = snuba_api.post("/tests/reset", data=json.dumps({"datasets": ["events"]}))
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "body", ["", "not json", "[]", '{"datasets": "events"}', '{"datasets": [1]}']
+)
+def test_reset_rejects_bad_body(snuba_api: FlaskClient, body: str) -> None:
+    assert snuba_api.post("/tests/reset", data=body).status_code == 400
+
+
+def test_reset_rejects_unknown_dataset(snuba_api: FlaskClient) -> None:
+    response = snuba_api.post("/tests/reset", data=json.dumps({"datasets": ["nope"]}))
+    assert response.status_code == 404
+
+
+@pytest.mark.clickhouse_db
+@pytest.mark.redis_db
+def test_reset_truncates_only_tables_with_data(snuba_api: FlaskClient) -> None:
+    storage = get_writable_storage(StorageKey.ERRORS)
+    write_unprocessed_events(storage, [get_raw_event()])
+    cluster = storage.get_cluster()
+    database = cluster.get_database()
+    table = storage.get_table_writer().get_schema().get_local_table_name()
+    clickhouse = cluster.get_query_connection(ClickhouseClientSettings.QUERY)
+    assert clickhouse.execute(f"SELECT count() FROM {table}").results == [(1,)]
+    redis = get_redis_client(RedisClientKey.REPLACEMENTS_STORE)
+    redis.set("reset-test", "1")
+
+    # events is listed twice to check that its tables are truncated only once.
+    response = snuba_api.post(
+        "/tests/reset", data=json.dumps({"datasets": ["events", "transactions", "events"]})
+    )
+
+    assert response.status_code == 200
+    assert json.loads(response.data) == {"truncated": [f"{database}.{table}"]}
+    assert clickhouse.execute(f"SELECT count() FROM {table}").results == [(0,)]
+    assert redis.get("reset-test") is None
 
 
 def test_response_dumping() -> None:
