@@ -378,7 +378,7 @@ class ReplacerWorker:
                     sentry_logger.error(
                         "snuba.delete.errors_failed",
                         attributes={
-                            "project_id": delete_project_id,
+                            "project_ids": str(delete_project_id),
                             "host": connection.host,
                             "error": type(e).__name__,
                         },
@@ -391,7 +391,7 @@ class ReplacerWorker:
                 sentry_logger.info(
                     "snuba.delete.errors_written",
                     attributes={
-                        "project_id": delete_project_id,
+                        "project_ids": str(delete_project_id),
                         "host": connection.host,
                         "written_rows": written_rows,
                     },
