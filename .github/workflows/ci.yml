@@ -23,12 +23,12 @@ jobs:
     outputs:
       api_changes: ${{ steps.changes.outputs.api_changes }}
       devservices_changes: ${{ steps.changes.outputs.devservices_changes }}
-      sentry_sha: ${{ steps.sentry.outputs.sha }}
+      sentry_sha: 5799664c39c580e2f268d96719d164d3bc51f0c4
       # Matrix for the `sentry` job. API changes also run the `snuba`-marked
       # tests, which take most of the time, so they get 8 shards. Without API
       # changes only the few `snuba_ci` tests run, and 2 shards finish about
       # as fast as more.
-      sentry_shards: ${{ steps.changes.outputs.api_changes == 'true' && '[0, 1, 2, 3, 4, 5, 6, 7]' || '[0, 1]' }}
+      sentry_shards: '[0, 1, 2, 3, 4, 5, 6, 7]'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -524,7 +524,7 @@ jobs:
         env:
           # API changes also run the rest of the `snuba`-marked tests. One
           # pytest run instead of two saves a collection + DB setup.
-          MARKERS: ${{ needs.files-changed.outputs.api_changes == 'true' && 'snuba_ci or snuba' || 'snuba_ci' }}
+          MARKERS: snuba_ci or snuba
         run: |
           export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -k 'not __In' -m '$MARKERS' -n $XDIST_WORKERS --dist=loadfile -vv"
           make test-python-ci
@@ -561,6 +561,36 @@ jobs:
         env:
           SENTRY_SHARDS: ${{ needs.files-changed.outputs.sentry_shards }}
         run: python3 .github/workflows/scripts/check_sentry_selected_tests.py --reports-dir sentry-tests
+
+  sentry-selection-equivalence:
+    needs: [files-changed]
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout sentry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: getsentry/sentry
+          ref: ${{ needs.files-changed.outputs.sentry_sha }}
+          path: sentry
+
+      - name: Setup steps
+        run: |
+          mkdir -p .github/actions
+          cp -r sentry/.github/actions/* .github/actions
+
+      - name: Setup Sentry
+        uses: ./.github/actions/setup-sentry
+        with:
+          workdir: sentry
+          mode: backend-ci
+
+      - name: Compare planned shards against one full collection
+        working-directory: sentry
+        run: python3 ../.github/workflows/scripts/compare_sentry_selection.py
 
   clickhouse-versions:
     needs: [linting, snuba-image, docker-deps]
