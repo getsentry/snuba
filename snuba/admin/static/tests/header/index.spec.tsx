@@ -26,8 +26,11 @@ it("should link each region to the current page", async () => {
   const api = mockClient(REGIONS);
   render(<Header api={api} active="querylog" />);
 
-  const pill = await screen.findByText("localhost ▾", { exact: false });
-  fireEvent.mouseEnter(pill);
+  // The pill opens a menu once the regions have loaded.
+  await waitFor(() =>
+    expect(screen.getByText("localhost").closest("[aria-haspopup]")).toBeTruthy()
+  );
+  fireEvent.mouseEnter(screen.getByText("localhost"));
 
   expect(screen.getByText("SaaS (us)").getAttribute("href")).toBe(
     "https://snuba-admin.getsentry.net/#querylog"
@@ -48,17 +51,12 @@ it("should not offer a region menu when no regions are known", async () => {
   expect(screen.queryByText("SaaS (us)")).toBeNull();
 });
 
-it("should switch pages from the page title menu", async () => {
+it("should show the current page in the breadcrumb", async () => {
   const api = mockClient(REGIONS);
   render(<Header api={api} active="querylog" />);
 
-  fireEvent.mouseEnter(screen.getByText("ClickHouse Querylog", { exact: false }));
-
-  const current = await screen.findByRole("link", { current: "page" });
-  expect(current.getAttribute("href")).toBe("#querylog");
-  expect(screen.getByText("System Queries").closest("a")?.getAttribute("href")).toBe(
-    "#system-queries"
-  );
+  await waitFor(() => expect(api.getAdminRegions).toBeCalledTimes(1));
+  expect(screen.getByText("ClickHouse Querylog")).toBeTruthy();
 });
 
 it("should not show a page title on the home page", async () => {

@@ -6,12 +6,21 @@ import Header from "SnubaAdmin/header";
 import Body from "SnubaAdmin/body";
 import { NAV_ITEMS } from "SnubaAdmin/data";
 import Client from "SnubaAdmin/api_client";
-import { MantineProvider } from "@mantine/core";
-import { COLORS, sloganTiling } from "SnubaAdmin/theme";
+import { ThemeProvider } from "@emotion/react";
+import { lightTheme } from "@sentry/scraps/theme";
+import { GlobalModal } from "@sentry/scraps/modal";
+import { COLORS, GlobalStyles, sloganTiling } from "SnubaAdmin/theme";
+import Sidebar from "SnubaAdmin/sidebar";
 import { ShellStateProvider } from "SnubaAdmin/sql_shell/shell_context";
 
-import 'bootstrap/dist/css/bootstrap.min.css';
-// Imported after bootstrap so these rules take precedence.
+// Sentry's fonts; Scraps' theme names them but doesn't ship them.
+import '@fontsource/rubik/latin-400.css';
+import '@fontsource/rubik/latin-500.css';
+import '@fontsource/rubik/latin-600.css';
+import '@fontsource/rubik/latin-700.css';
+import '@fontsource/roboto-mono/latin-400.css';
+import '@fontsource/roboto-mono/latin-500.css';
+import 'prismjs/plugins/line-numbers/prism-line-numbers.css';
 import './styles.css';
 
 const containerStyle = {
@@ -26,8 +35,19 @@ const bodyStyle = {
   flexGrow: 1,
   display: "flex",
   minHeight: 0,
-  overflow: "auto",
 };
+
+// Scrolls on its own, so the sidebar stays put. Positioned so absolutely
+// placed content, like visually hidden labels, scrolls with it rather than
+// stretching the window and adding a second scrollbar.
+const mainStyle = {
+  flex: 1,
+  minWidth: 0,
+  overflow: "auto",
+  position: "relative" as const,
+};
+
+const SIDEBAR_COLLAPSED_KEY = "snuba-admin-sidebar-collapsed";
 
 let client = Client();
 client.getSettings().then((settings) => {
@@ -56,6 +76,21 @@ ReactDOM.createRoot(document.getElementById("root")!).render(<App />);
 
 function App() {
   const [activeTab, setActiveTab] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    setSidebarCollapsed(next);
+    try {
+      localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(next));
+    } catch {}
+  }
 
   // state.activeTab is only null on the initial page load
   // In this case, attempt to parse window.location.hash to determine
@@ -88,23 +123,37 @@ function App() {
   }
 
   return (
-    <MantineProvider withGlobalStyles withNormalizeCSS>
+    <ThemeProvider theme={lightTheme}>
+      <GlobalStyles />
       <ShellStateProvider>
-        <div
-          style={{
-            ...containerStyle,
-            // The slogan tiling is only shown on the home page.
-            backgroundImage:
-              activeTab === "overview" ? sloganTiling() : undefined,
-          }}
-        >
-          <Header api={client} active={activeTab} />
+        <div style={containerStyle}>
+          <Header
+            api={client}
+            active={activeTab}
+            sidebarCollapsed={sidebarCollapsed}
+          />
           <div style={bodyStyle}>
-            {activeTab && <Body active={activeTab} api={client} />}
+            <Sidebar
+              api={client}
+              active={activeTab}
+              collapsed={sidebarCollapsed}
+              onToggle={toggleSidebar}
+            />
+            <main
+              style={{
+                ...mainStyle,
+                // The slogan tiling is only shown on the home page.
+                backgroundImage:
+                  activeTab === "overview" ? sloganTiling() : undefined,
+              }}
+            >
+              {activeTab && <Body active={activeTab} api={client} />}
+            </main>
           </div>
         </div>
       </ShellStateProvider>
-    </MantineProvider>
+      <GlobalModal />
+    </ThemeProvider>
   );
 }
 

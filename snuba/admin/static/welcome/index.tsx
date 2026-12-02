@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
 import Client from "SnubaAdmin/api_client";
+import { IconDelete } from "@sentry/icons/delete";
+import { Button } from "@sentry/scraps/button";
+import { Flex } from "@sentry/scraps/layout";
+import { Heading, Text } from "@sentry/scraps/text";
 import { COLORS, SECTION_HEADING_STYLE } from "SnubaAdmin/theme";
 import ToolGrid from "SnubaAdmin/tool_grid";
 import { AdminRegion } from "SnubaAdmin/types";
@@ -55,39 +59,43 @@ function Welcome(props: { api: Client }) {
 
   return (
     <div>
-      <section style={{ ...sectionStyle, ...regionSectionStyle }}>
-        {adminRegions.length > 0 && (
-          <>
-            <h2 style={{ ...headingStyle, margin: 0 }}>Regions</h2>
-            <div style={regionRowStyle}>
-              {adminRegions.map((region) => (
-                <a
-                  key={region.name}
-                  href={region.url}
-                  target="_blank"
-                  className="region-button"
-                  style={{
-                    ...regionButtonStyle,
-                    // Match the header banner, which calls the main region "SaaS".
-                    backgroundColor: regionColor(
-                      region.is_main ? "SaaS" : region.name
-                    ),
-                  }}
-                >
-                  {region.is_main ? `SaaS (${region.name})` : region.name}
-                </a>
-              ))}
-            </div>
-          </>
-        )}
-        <button
-          className="danger-button"
-          onClick={clearSiteData}
-          style={clearSiteDataStyle}
-        >
+      <Flex justify="between" align="start" gap="xl" style={{ marginBottom: 24 }}>
+        <div>
+          <Heading as="h1" size="2xl">
+            Snuba Admin
+          </Heading>
+          <Text as="p" variant="muted" size="md" style={{ marginTop: 6 }}>
+            Tools for inspecting and operating Snuba and its ClickHouse clusters.
+          </Text>
+        </div>
+        <Button size="sm" icon={<IconDelete />} onClick={clearSiteData}>
           Clear site data
-        </button>
-      </section>
+        </Button>
+      </Flex>
+      {adminRegions.length > 0 && (
+        <section style={sectionStyle}>
+          <h2 style={headingStyle}>Regions</h2>
+          <div style={regionRowStyle}>
+            {adminRegions.map((region) => (
+              <a
+                key={region.name}
+                href={region.url}
+                target="_blank"
+                className="region-button"
+                style={{
+                  ...regionButtonStyle,
+                  // Match the header banner, which calls the main region "SaaS".
+                  backgroundColor: regionColor(
+                    region.is_main ? "SaaS" : region.name
+                  ),
+                }}
+              >
+                {region.is_main ? `SaaS (${region.name})` : region.name}
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
       <section style={sectionStyle}>
         <h2 style={headingStyle}>Tools</h2>
         {toolsError && (
@@ -107,43 +115,23 @@ const sectionStyle = {
 
 const headingStyle = SECTION_HEADING_STYLE;
 
-// Heading and pills share one line.
-const regionSectionStyle = {
-  display: "flex",
-  alignItems: "center",
-  gap: 16,
-};
-
 const regionRowStyle = {
   display: "flex",
   flexWrap: "wrap" as const,
   gap: 10,
 };
 
-// Same treatment as the region banner in the header.
+// Same treatment as the region badge in the header.
 const regionButtonStyle = {
   color: COLORS.REGION_TEXT,
-  fontSize: 16,
-  fontWeight: 700,
-  letterSpacing: "0.05em",
+  fontSize: 13,
+  fontWeight: 600,
+  letterSpacing: "0.04em",
   textTransform: "uppercase" as const,
   textDecoration: "none",
-  padding: "6px 16px",
-  borderRadius: 4,
+  padding: "6px 12px",
+  borderRadius: 6,
   whiteSpace: "nowrap" as const,
-};
-
-// Same type as the region pills, but outlined so it doesn't read as a region.
-const clearSiteDataStyle = {
-  ...regionButtonStyle,
-  marginLeft: "auto",
-  color: COLORS.DANGER,
-  border: `1px solid ${COLORS.DANGER}`,
-  // Buttons don't inherit line height, and the border adds 2px, so match the
-  // pills' height explicitly.
-  lineHeight: "inherit",
-  padding: "5px 16px",
-  cursor: "pointer",
 };
 
 const errorStyle = {
