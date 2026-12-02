@@ -69,7 +69,7 @@ function QueryHistoryEntry<R extends HistoryResult>(props: {
   isLatest: boolean;
   defaultExpanded: boolean;
   csv: string;
-  resultDataPopulator: (queryResult: R) => JSX.Element;
+  resultDataPopulator: (queryResult: R) => React.JSX.Element;
   // Loads the query back into the editor.
   onRerun?: () => void;
 }) {

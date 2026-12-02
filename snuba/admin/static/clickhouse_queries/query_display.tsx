@@ -93,7 +93,7 @@ function queryForNode(node: NodeOption, preferredStorage?: string) {
 
 function QueryDisplay(props: {
   api: Client;
-  resultDataPopulator: (queryResult: QueryResult) => JSX.Element;
+  resultDataPopulator: (queryResult: QueryResult) => React.JSX.Element;
   predefinedQueryOptions: Array<PredefinedQuery>;
 }) {
   // A link may pre-fill the query, storage and host (see prefill.tsx).
