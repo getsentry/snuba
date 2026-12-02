@@ -529,6 +529,39 @@ jobs:
           export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -k 'not __In' -m '$MARKERS' -n $XDIST_WORKERS --dist=loadfile -vv"
           make test-python-ci
 
+      - name: Upload the tests this shard ran
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sentry-tests-${{ matrix.instance }}
+          path: sentry/.artifacts/pytest.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  sentry-selected-tests:
+    name: Sentry shards selected tests
+    needs: [files-changed, sentry]
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 3
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: sentry-tests-*
+          path: sentry-tests
+
+      - name: Test the check
+        run: python3 -m unittest discover -s .github/workflows/scripts -p 'test_*.py'
+
+      - name: Check that the shards together selected tests
+        env:
+          SENTRY_SHARDS: ${{ needs.files-changed.outputs.sentry_shards }}
+        run: python3 .github/workflows/scripts/check_sentry_selected_tests.py --reports-dir sentry-tests
+
   clickhouse-versions:
     needs: [linting, snuba-image, docker-deps]
     name: Tests on multiple clickhouse versions
@@ -687,7 +720,7 @@ jobs:
   # too: when one of them fails, the jobs after it are skipped, not failed.
   required-checks:
     name: Required checks
-    needs: [files-changed, snuba-image, docker-deps, linting, rust-linting, tests, sentry]
+    needs: [files-changed, snuba-image, docker-deps, linting, rust-linting, tests, sentry, sentry-selected-tests]
     # Run even when a dependency fails, which would otherwise skip this job.
     if: always()
     runs-on: ubuntu-26.04-arm
