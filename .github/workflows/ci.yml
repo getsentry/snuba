@@ -24,11 +24,10 @@ jobs:
       api_changes: ${{ steps.changes.outputs.api_changes }}
       devservices_changes: ${{ steps.changes.outputs.devservices_changes }}
       sentry_sha: ${{ steps.sentry.outputs.sha }}
-      # Matrix for the `sentry` job. Every shard collects sentry's whole suite
-      # to find its `-m` share, so each extra shard costs a full collection.
-      # API changes also run the `snuba`-marked tests, which take most of the
-      # time, so they get 8 shards. Without API changes only the few
-      # `snuba_ci` tests run, and 2 shards finish about as fast as more.
+      # Matrix for the `sentry` job. API changes also run the `snuba`-marked
+      # tests, which take most of the time, so they get 8 shards. Without API
+      # changes only the few `snuba_ci` tests run, and 2 shards finish about
+      # as fast as more.
       sentry_shards: ${{ steps.changes.outputs.api_changes == 'true' && '[0, 1, 2, 3, 4, 5, 6, 7]' || '[0, 1]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -453,6 +452,9 @@ jobs:
       TEST_GROUP_STRATEGY: ROUND_ROBIN
       XDIST_WORKERS: 2
       XDIST_PER_WORKER_SNUBA: '1'
+      # Collect only this shard's files instead of the whole suite, then let
+      # `-m` pick the tests in them. A shard with no matching tests passes.
+      PYTEST_SELECTED_FILTERED_PLAN: '1'
 
     steps:
       - name: Checkout code
