@@ -26,9 +26,10 @@ jobs:
       sentry_sha: ${{ steps.sentry.outputs.sha }}
       # Matrix for the `sentry` job. Every shard collects sentry's whole suite
       # to find its `-m` share, so each extra shard costs a full collection.
-      # Without API changes only the few `snuba_ci` tests run, and 2 shards
-      # finish about as fast as more.
-      sentry_shards: ${{ steps.changes.outputs.api_changes == 'true' && '[0, 1, 2, 3]' || '[0, 1]' }}
+      # API changes also run the `snuba`-marked tests, which take most of the
+      # time, so they get 8 shards. Without API changes only the few
+      # `snuba_ci` tests run, and 2 shards finish about as fast as more.
+      sentry_shards: ${{ steps.changes.outputs.api_changes == 'true' && '[0, 1, 2, 3, 4, 5, 6, 7]' || '[0, 1]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
