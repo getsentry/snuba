@@ -452,8 +452,8 @@ jobs:
       TEST_GROUP_STRATEGY: ROUND_ROBIN
       XDIST_WORKERS: 2
       XDIST_PER_WORKER_SNUBA: '1'
-      # Collect only this shard's files instead of the whole suite, then let
-      # `-m` pick the tests in them. A shard with no matching tests passes.
+      # Each shard collects only its planned Sentry test files instead of the
+      # whole suite. See sentry's .github/workflows/scripts/pytest-selected.py.
       PYTEST_SELECTED_FILTERED_PLAN: '1'
 
     steps:
@@ -523,7 +523,7 @@ jobs:
         working-directory: sentry
         env:
           # API changes also run the rest of the `snuba`-marked tests. One
-          # pytest run instead of two saves a full collection + DB setup.
+          # pytest run instead of two saves a collection + DB setup.
           MARKERS: ${{ needs.files-changed.outputs.api_changes == 'true' && 'snuba_ci or snuba' || 'snuba_ci' }}
         run: |
           export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -k 'not __In' -m '$MARKERS' -n $XDIST_WORKERS --dist=loadfile -vv"
