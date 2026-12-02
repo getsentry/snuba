@@ -218,7 +218,7 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
                     sentry_logger.info(
                         "snuba.delete.redis_skipped",
                         attributes={
-                            "project_id": processed.get_project_id(),
+                            "project_ids": str(processed.get_project_id()),
                             "reason": "bypass_list",
                         },
                     )
@@ -248,7 +248,10 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
 
             elif isinstance(query_time_flags, ExcludeGroups):
                 labels = (
-                    {"project_id": project_id, "group_ids_count": len(query_time_flags.group_ids)}
+                    {
+                        "project_ids": str(project_id),
+                        "group_ids_count": len(query_time_flags.group_ids),
+                    }
                     if is_delete
                     else None
                 )
@@ -273,7 +276,7 @@ class ErrorsReplacer(ReplacerProcessor[Replacement]):
             if is_delete:
                 sentry_logger.info(
                     "snuba.delete.redis_skipped",
-                    attributes={"project_id": project_id, "reason": "immediate_optimize"},
+                    attributes={"project_ids": str(project_id), "reason": "immediate_optimize"},
                 )
             return True
 
@@ -418,7 +421,7 @@ class DeleteGroupsReplacement(Replacement):
         sentry_logger.info(
             "snuba.delete.received",
             attributes={
-                "project_id": message.data["project_id"],
+                "project_ids": str(message.data["project_id"]),
                 "group_ids_count": len(group_ids),
                 "transaction_id": message.data.get("transaction_id", ""),
                 "target": "errors",
