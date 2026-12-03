@@ -8,18 +8,12 @@ import {
 } from "SnubaAdmin/production_queries/types";
 import ExecuteButton from "SnubaAdmin/utils/execute_button";
 import { executeActionsStyle } from "SnubaAdmin/production_queries/styles";
-import {
-  Accordion,
-  Box,
-  Button,
-  Collapse,
-  Group,
-  Space,
-  Text,
-  Textarea,
-} from "@mantine/core";
+import { Button } from "@sentry/scraps/button";
+import { Disclosure } from "@sentry/scraps/disclosure";
+import { Stack } from "@sentry/scraps/layout";
+import { Text } from "@sentry/scraps/text";
+import { TextArea } from "@sentry/scraps/textarea";
 import { CustomSelect, getParamFromStorage } from "SnubaAdmin/select";
-import { useDisclosure } from "@mantine/hooks";
 import { CSV } from "SnubaAdmin/utils/CSV";
 import { getRecentHistory, setRecentHistory } from "SnubaAdmin/query_history";
 import QueryResultCopier from "SnubaAdmin/utils/query_result_copier";
@@ -94,12 +88,12 @@ function ProductionQueries(props: { api: Client }) {
         <h2>Run a SnQL Query</h2>
         <ProjectsList projects={allowedProjects} />
         <div>
-          <Textarea
+          <TextArea
             value={snql_query.query || ""}
             onChange={(evt) => updateQuerySql(evt.target.value)}
             placeholder="Write your query here"
             autosize
-            minRows={2}
+            rows={2}
             maxRows={8}
             data-testid="text-area-input"
           />
@@ -141,7 +135,7 @@ function ProductionQueries(props: { api: Client }) {
                   ...queryResultHistory[0].rows,
                 ])}
               />
-              <Space h="md" />
+              <div style={{ height: 16 }} />
               <Table
                 headerData={queryResultHistory[0].columns}
                 rowData={queryResultHistory[0].rows}
@@ -154,22 +148,18 @@ function ProductionQueries(props: { api: Client }) {
         {queryResultHistory.length > 1 && (
           <>
             <h2>Query History</h2>
-            <Accordion multiple transitionDuration={0} chevronPosition="left">
+            <Stack gap="md">
               {queryResultHistory.slice(1).map((queryResult, idx) => {
                 return (
-                  <Accordion.Item
-                    value={(queryResultHistory.length - idx).toString()}
-                  >
-                    <Accordion.Control>
-                      {queryResult.input_query}
-                    </Accordion.Control>
-                    <Accordion.Panel>
+                  <Disclosure key={queryResultHistory.length - idx}>
+                    <Disclosure.Title>{queryResult.input_query}</Disclosure.Title>
+                    <Disclosure.Content>
                       <QueryResultHistoryItem queryResult={queryResult} />
-                    </Accordion.Panel>
-                  </Accordion.Item>
+                    </Disclosure.Content>
+                  </Disclosure>
                 );
               })}
-            </Accordion>
+            </Stack>
           </>
         )}
       </div>
@@ -178,26 +168,25 @@ function ProductionQueries(props: { api: Client }) {
 }
 
 function ProjectsList(props: { projects: string[] }) {
-  const [opened, { toggle }] = useDisclosure(false);
+  const [opened, setOpened] = useState(false);
 
   return (
-    <Box mb="xs" mx="auto">
-      <Group position="left" mb={5}>
-        <Button onClick={toggle}>
+    <div style={{ marginBottom: 10 }}>
+      <div style={{ marginBottom: 5 }}>
+        <Button onClick={() => setOpened((o) => !o)}>
           {opened ? "Hide" : "View"} Allowed Projects
         </Button>
-      </Group>
+      </div>
 
-      <Collapse in={opened}>
-        <Text>{props.projects.join(", ")}</Text>
-      </Collapse>
-    </Box>
+      {opened && <Text as="p">{props.projects.join(", ")}</Text>}
+    </div>
   );
 }
 
 function renderThrottleStatus(isThrottled: boolean, reasonHeader: string[]) {
   return isThrottled ? (
     <Text
+      as="div"
       style={{ color: "darkorange", fontFamily: "Arial", fontSize: "medium" }}
     >
       Quota Allowance - Throttled <br />
@@ -208,7 +197,7 @@ function renderThrottleStatus(isThrottled: boolean, reasonHeader: string[]) {
       </ol>
     </Text>
   ) : (
-    <Text style={{ color: "green", fontFamily: "Arial", fontSize: "medium" }}>
+    <Text as="div" style={{ color: "green", fontFamily: "Arial", fontSize: "medium" }}>
       Quota Allowance - Not throttled <br />
       SnQL Query executed with 10 threads.
     </Text>
@@ -225,8 +214,8 @@ function renderPolicyDetails(props: { queryResult: QueryResult }) {
           const policyDetailsString = JSON.stringify(policyDetails);
           return (
             <React.Fragment key={index}>
-              <Text size="xs">{policy}</Text>
-              <Text size="xs">{policyDetailsString}</Text>
+              <Text as="div" size="sm">{policy}</Text>
+              <Text as="div" size="sm">{policyDetailsString}</Text>
             </React.Fragment>
           );
         })}
@@ -259,14 +248,12 @@ function QueryResultQuotaAllowance(props: { queryResult: QueryResult }) {
       });
   }
   return (
-    <Accordion multiple transitionDuration={0} chevronPosition="left">
-      <Accordion.Item value="0">
-        <Accordion.Control>
-          {renderThrottleStatus(isThrottled, reasonHeader)}
-        </Accordion.Control>
-        <Accordion.Panel>{renderPolicyDetails(props)}</Accordion.Panel>
-      </Accordion.Item>
-    </Accordion>
+    <Disclosure>
+      <Disclosure.Title>
+        {renderThrottleStatus(isThrottled, reasonHeader)}
+      </Disclosure.Title>
+      <Disclosure.Content>{renderPolicyDetails(props)}</Disclosure.Content>
+    </Disclosure>
   );
 }
 
@@ -284,7 +271,7 @@ function QueryResultHistoryItem(props: { queryResult: QueryResult }) {
           ...props.queryResult.rows,
         ])}
       />
-      <Space h="md" />
+      <div style={{ height: 16 }} />
       <Table
         headerData={props.queryResult.columns}
         rowData={props.queryResult.rows}

@@ -1,5 +1,10 @@
+import {
+  EditorPanelLayout,
+  resultsHeadingStyle,
+} from "SnubaAdmin/editor_panel";
 import React, { useState } from "react";
 import Client from "SnubaAdmin/api_client";
+import { COLORS } from "SnubaAdmin/theme";
 import { Collapse } from "SnubaAdmin/collapse";
 import { CSV } from "SnubaAdmin/utils/CSV";
 import QueryEditor from "SnubaAdmin/query_editor";
@@ -24,6 +29,7 @@ function QueryDisplay(props: {
   enumOptionsError?: string | null;
 }) {
   const [sql, setSql] = useState("");
+  const [editorOpen, setEditorOpen] = useState(true);
   const [queryResultHistory, setQueryResultHistory] = useState<
     OutcomesQueryResult[]
   >(getRecentHistory(HISTORY_KEY));
@@ -68,8 +74,13 @@ function QueryDisplay(props: {
   }
 
   return (
-    <div>
-      <h2>Outcomes Investigation Query</h2>
+    <EditorPanelLayout
+      title="Outcomes Investigation Query"
+      open={editorOpen}
+      onOpenChange={setEditorOpen}
+      summary={<code>{sql || "(no query)"}</code>}
+      editor={
+        <>
       <p style={helpStyle}>
         Query <code>outcomes_hourly_dist</code> to investigate volume spikes by
         category, org, project, outcome, and reason. Prefer hourly over raw —
@@ -91,22 +102,25 @@ function QueryDisplay(props: {
       <div style={executeActionsStyle}>
         <ExecuteButton onClick={executeQuery} disabled={!sql} />
       </div>
+        </>
+      }
+    >
       <div>
-        <h2>Query results</h2>
+        <h2 style={resultsHeadingStyle}>Query results</h2>
         {queryResultHistory.map((queryResult, idx) => (
           <React.Fragment key={idx}>
             {renderResult(queryResult, idx > 0)}
           </React.Fragment>
         ))}
       </div>
-    </div>
+    </EditorPanelLayout>
   );
 }
 
 const executeActionsStyle = {
   display: "flex",
-  justifyContent: "space-between",
-  marginTop: 8,
+  justifyContent: "flex-end",
+  margin: "16px 0",
 };
 
 const helpStyle = {
@@ -117,7 +131,7 @@ const helpStyle = {
 
 const errorStyle = {
   ...helpStyle,
-  color: "#c92a2a",
+  color: COLORS.ERROR,
 };
 
 export default QueryDisplay;
