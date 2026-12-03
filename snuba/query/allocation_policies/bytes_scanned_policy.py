@@ -158,13 +158,13 @@ class BytesScannedPolicy(AllocationPolicy):
         tenant_ids: dict[str, str | int],
         query_id: str,
         result_or_error: QueryResultOrError,
-    ) -> int:
+    ) -> None:
         if self.is_cross_org_query(tenant_ids):
-            return 0
+            return
         key = self._key(tenant_ids)
         bytes_scanned = self._bytes_scanned(result_or_error)
         if bytes_scanned <= 0:
-            return 0
+            return
         request_name = self.component_name()
         # The query already ran, so record what it scanned as granted.
         _RATE_LIMITER.use_quotas(
@@ -172,7 +172,6 @@ class BytesScannedPolicy(AllocationPolicy):
             grants=[GrantedQuota(request_name, granted=bytes_scanned, reached_quotas=[])],
             timestamp=int(time.time()),
         )
-        return bytes_scanned
 
     def _bytes_scanned(self, result_or_error: QueryResultOrError) -> int:
         if _is_timeout(result_or_error.error):
@@ -190,8 +189,6 @@ class BytesScannedPolicy(AllocationPolicy):
             can_run=can_run,
             max_threads=self._max_threads if can_run else 0,
             explanation=explanation,
-            is_throttled=False,
-            throttle_threshold=self._limit,
             rejection_threshold=self._limit,
             quota_used=used,
             quota_unit="bytes",
