@@ -57,6 +57,7 @@ _COUNTS = AttributeKey(name="sentry._internal.bucket_counts", type=AttributeKey.
 _MIN = AttributeKey(name="sentry._internal.histogram_min", type=AttributeKey.TYPE_DOUBLE)
 _MAX = AttributeKey(name="sentry._internal.histogram_max", type=AttributeKey.TYPE_DOUBLE)
 
+# These lists are temporary for testing purposes only.
 _PERCENTILES = {
     Function.FUNCTION_P50: 0.5,
     Function.FUNCTION_P75: 0.75,
