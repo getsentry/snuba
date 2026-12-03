@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { ActionIcon, Button, Group, Tooltip } from "@mantine/core";
-import { IconArrowBackUp } from "@tabler/icons-react";
+import { Button } from "@sentry/scraps/button";
+import { Flex } from "@sentry/scraps/layout";
+import { IconReturn } from "@sentry/icons/return";
 import QueryResultCopier from "SnubaAdmin/utils/query_result_copier";
 import { COLORS } from "SnubaAdmin/theme";
 
@@ -121,29 +122,29 @@ function QueryHistoryEntry<R extends HistoryResult>(props: {
         </span>
         {rowCount === 0 && <span style={emptyBadgeStyle}>No results</span>}
         {/* Showing the SQL or copying shouldn't toggle the entry. */}
-        <Group
-          spacing="xs"
+        <Flex
+          gap="xs"
+          align="center"
+          wrap="wrap"
           style={copierStyle}
           onClick={(evt) => evt.stopPropagation()}
         >
           <Button
             size="xs"
-            variant="subtle"
+            variant="transparent"
             aria-expanded={sqlShown}
             onClick={() => setSqlShown((prev) => !prev)}
           >
             {sqlShown ? "Hide SQL" : "SQL"}
           </Button>
           {props.onRerun && (
-            <Tooltip label="Re-run: load into the editor" withArrow>
-              <ActionIcon
-                variant="default"
-                aria-label="Re-run"
-                onClick={props.onRerun}
-              >
-                <IconArrowBackUp size={16} />
-              </ActionIcon>
-            </Tooltip>
+            <Button
+              size="xs"
+              aria-label="Re-run"
+              tooltipProps={{ title: "Re-run: load into the editor" }}
+              icon={<IconReturn size="sm" />}
+              onClick={props.onRerun}
+            />
           )}
           <QueryResultCopier
             tableInput={toTsv(queryResult)}
@@ -154,7 +155,7 @@ function QueryHistoryEntry<R extends HistoryResult>(props: {
             linkInput={props.shareUrl}
             compact
           />
-        </Group>
+        </Flex>
       </div>
       {sqlShown ? (
         <pre style={sqlStyle}>{sql}</pre>
@@ -274,8 +275,6 @@ const sqlStyle = {
   ...sqlBase,
   whiteSpace: "pre-wrap" as const,
   wordBreak: "break-word" as const,
-  maxHeight: 240,
-  overflowY: "auto" as const,
 };
 
 // One line, cut off with an ellipsis; the full query is in the tooltip.

@@ -1,19 +1,18 @@
-import React, { useEffect, useState, ReactElement } from "react";
+import React, { useEffect, useRef, useState, ReactElement } from "react";
+import { TextArea } from "@sentry/scraps/textarea";
 import { createPortal } from "react-dom";
 
-import {
-  Box,
-  Group,
-  NumberInput,
-  SegmentedControl,
-  Select,
-  Stack,
-  Text,
-  Tooltip,
-} from "@mantine/core";
-import { DateTimePicker } from "@mantine/dates";
+import { IconClose } from "@sentry/icons/close";
+import { Button } from "@sentry/scraps/button";
+import { Input } from "@sentry/scraps/input";
+import { Flex, Stack } from "@sentry/scraps/layout";
+import { SegmentedControl } from "@sentry/scraps/segmentedControl";
+import { Select } from "@sentry/scraps/select";
+import { Text } from "@sentry/scraps/text";
+import { Tooltip } from "@sentry/scraps/tooltip";
 import { SQLEditor } from "SnubaAdmin/common/components/sql_editor";
-import { useLocalStorage } from "@mantine/hooks";
+import NumberField from "SnubaAdmin/utils/number_field";
+import { COLORS } from "SnubaAdmin/theme";
 import { CustomSelect } from "SnubaAdmin/select";
 import { splitHash } from "SnubaAdmin/clickhouse_queries/prefill";
 
@@ -75,6 +74,95 @@ function getRelativeStart(
   return new Date(end.getTime() - amount * millisecondsByUnit[unit]);
 }
 
+// The value for a datetime-local input, in local time like the input shows.
+function toDateTimeLocal(value: Date | null): string {
+  if (!value || Number.isNaN(value.getTime())) {
+    return "";
+  }
+  const local = new Date(value.getTime() - value.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+function fromDateTimeLocal(value: string): Date | null {
+  return value ? new Date(value) : null;
+}
+
+/**
+ * A date and time shown as "YYYY-MM-DD HH:mm" in local time, like the Mantine
+ * picker this replaced. Clicking it (or Enter/Space) opens the browser's
+ * calendar, and × clears it.
+ */
+function DateTimeField(props: {
+  label: string;
+  value: Date | null;
+  onChange: (value: Date | null) => void;
+  invalid: boolean;
+}) {
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const local = toDateTimeLocal(props.value);
+  // showPicker needs a user gesture and isn't in older browsers or jsdom.
+  const openPicker = () => pickerRef.current?.showPicker?.();
+  return (
+    <Flex gap="xs" align="center" style={{ position: "relative" }}>
+      <Input
+        readOnly
+        aria-label={props.label}
+        aria-invalid={props.invalid}
+        value={local.replace("T", " ")}
+        placeholder="Pick date and time"
+        style={{ cursor: "pointer" }}
+        onClick={openPicker}
+        onKeyDown={(evt) => {
+          if (evt.key === "Enter" || evt.key === " ") {
+            evt.preventDefault();
+            openPicker();
+          }
+        }}
+      />
+      {/* The native picker, hidden under the field so its calendar opens there. */}
+      <input
+        ref={pickerRef}
+        type="datetime-local"
+        tabIndex={-1}
+        aria-hidden
+        data-testid={`${props.label} picker`}
+        value={local}
+        onChange={(evt) => props.onChange(fromDateTimeLocal(evt.target.value))}
+        style={hiddenPickerStyle}
+      />
+      <Button
+        size="xs"
+        variant="transparent"
+        aria-label={`Clear ${props.label.toLowerCase()}`}
+        icon={<IconClose size="xs" />}
+        disabled={props.value === null}
+        onClick={() => props.onChange(null)}
+      />
+    </Flex>
+  );
+}
+
+// Values are stored as JSON, like the Mantine hook this replaced, so saved
+// queries still load.
+function useLocalStorageString(key: string): [string, (value: string) => void] {
+  const [value, setValue] = useState<string>(() => {
+    const stored = localStorage.getItem(key);
+    if (stored === null) {
+      return "";
+    }
+    try {
+      return String(JSON.parse(stored));
+    } catch {
+      return stored;
+    }
+  });
+  function setStoredValue(newValue: string) {
+    localStorage.setItem(key, JSON.stringify(newValue));
+    setValue(newValue);
+  }
+  return [value, setStoredValue];
+}
+
 /** @private */
 export function generateQuery(
   queryTemplate: string,
@@ -123,13 +211,11 @@ function QueryEditor(props: {
   const hash = splitHash(window.location.hash).route;
 
   // Namespace the storage by the hash, which corresponds to the screen
-  const [queryTemplate, setQueryTemplate] = useLocalStorage<string>({
-    key: `${hash}-query-editor-query`,
-    defaultValue: "",
-    // Read the saved query on the first render rather than in an effect, so
-    // the editor starts with it instead of receiving it as an undoable change
-    getInitialValueInEffect: false,
-  });
+  // Read on the first render rather than in an effect, so the editor starts
+  // with the saved query instead of receiving it as an undoable change.
+  const [queryTemplate, setQueryTemplate] = useLocalStorageString(
+    `${hash}-query-editor-query`
+  );
 
   const [queryParamValues, setQueryParamValues] = useState<QueryParamValues>(
     {}
@@ -228,7 +314,7 @@ function QueryEditor(props: {
   function renderPredefinedQueriesSelectors() {
     return (
       <div style={predefinedQueryStyle}>
-        <Text size="sm" fw={600} style={{ whiteSpace: "nowrap" }}>
+        <Text size="md" bold style={{ whiteSpace: "nowrap" }}>
           Predefined query
         </Text>
         <div style={predefinedQuerySelectStyle}>
@@ -281,79 +367,79 @@ function QueryEditor(props: {
         : undefined;
 
     return (
-      <Box component="fieldset" p="md" mb="md" style={timeRangeStyle}>
-        <Text component="legend" fw={600} px={4}>
+      <fieldset style={timeRangeStyle}>
+        <Text as="legend" bold style={{ padding: "0 4px" }}>
           Time range
         </Text>
-        <Stack spacing="sm">
-          <SegmentedControl
-            aria-label="Time range mode"
+        <Stack gap="lg">
+          <SegmentedControl<TimeRangeMode>
             value={timeRangeMode}
             onChange={changeTimeRangeMode}
-            data={[
-              { label: "Relative", value: "relative" },
-              { label: "Absolute", value: "absolute" },
-            ]}
-          />
+          >
+            <SegmentedControl.Item key="relative">Relative</SegmentedControl.Item>
+            <SegmentedControl.Item key="absolute">Absolute</SegmentedControl.Item>
+          </SegmentedControl>
           {timeRangeMode === "relative" ? (
-            <Group align="flex-end" grow>
-              <NumberInput
-                label="Look back"
-                aria-label="Look back amount"
-                min={1}
-                step={1}
-                precision={0}
-                value={relativeTimeAmount}
-                onChange={(value) =>
-                  setRelativeTimeAmount(
-                    typeof value === "number" && Number.isInteger(value)
-                      ? value
-                      : 0
-                  )
-                }
-              />
-              <Select
-                label="Unit"
-                aria-label="Look back unit"
-                value={relativeTimeUnit}
-                onChange={(value) => {
-                  if (value) {
-                    setRelativeTimeUnit(value as RelativeTimeUnit);
-                  }
-                }}
-                data={[
-                  { label: "Minutes", value: "MINUTE" },
-                  { label: "Hours", value: "HOUR" },
-                  { label: "Days", value: "DAY" },
-                ]}
-              />
-            </Group>
+            <Flex gap="xl" align="end">
+              <label style={fieldStyle}>
+                <Text size="md" bold>Look back</Text>
+                <NumberField
+                  aria-label="Look back amount"
+                  min={1}
+                  value={relativeTimeAmount ? String(relativeTimeAmount) : ""}
+                  onChange={(text) => {
+                    const value = Number(text);
+                    setRelativeTimeAmount(
+                      text !== "" && Number.isInteger(value) ? value : 0
+                    );
+                  }}
+                />
+              </label>
+              <div style={fieldStyle}>
+                <Text size="md" bold>Unit</Text>
+                <Select
+                  aria-label="Look back unit"
+                  value={relativeTimeUnit}
+                  onChange={(option) => setRelativeTimeUnit(option.value)}
+                  options={[
+                    { label: "Minutes", value: "MINUTE" as RelativeTimeUnit },
+                    { label: "Hours", value: "HOUR" as RelativeTimeUnit },
+                    { label: "Days", value: "DAY" as RelativeTimeUnit },
+                  ]}
+                />
+              </div>
+            </Flex>
           ) : (
-            <Group align="flex-start" grow>
-              {/* @ts-expect-error Mantine 6 types predate React 19; goes away with Mantine. */}
-              <DateTimePicker
-                label="Start"
-                aria-label="Start date and time"
-                value={absoluteStartTime}
-                onChange={setAbsoluteStartTime}
-                valueFormat="YYYY-MM-DD HH:mm"
-                error={absoluteRangeError}
-                clearable
-              />
-              {/* @ts-expect-error Mantine 6 types predate React 19; goes away with Mantine. */}
-              <DateTimePicker
-                label="End"
-                aria-label="End date and time"
-                value={absoluteEndTime}
-                onChange={setAbsoluteEndTime}
-                valueFormat="YYYY-MM-DD HH:mm"
-                error={absoluteRangeError}
-                clearable
-              />
-            </Group>
+            <Stack gap="sm">
+              <Flex gap="xl" align="start">
+                <div style={fieldStyle}>
+                  <Text size="md" bold>Start</Text>
+                  <DateTimeField
+                    label="Start date and time"
+                    value={absoluteStartTime}
+                    onChange={setAbsoluteStartTime}
+                    invalid={!!absoluteRangeError}
+                  />
+                </div>
+                <div style={fieldStyle}>
+                  <Text size="md" bold>End</Text>
+                  <DateTimeField
+                    label="End date and time"
+                    value={absoluteEndTime}
+                    onChange={setAbsoluteEndTime}
+                    invalid={!!absoluteRangeError}
+                  />
+                </div>
+              </Flex>
+              {absoluteRangeError && (
+                <Text size="md" variant="danger" role="alert">
+                  {absoluteRangeError}
+                </Text>
+              )}
+            </Stack>
           )}
         </Stack>
-      </Box>
+      </fieldset>
     );
   }
 
@@ -363,51 +449,45 @@ function QueryEditor(props: {
     options: Array<{ value: string; label: string }>
   ) {
     return (
-      <Box key={paramName} mb="md" style={{ maxWidth: 420 }}>
+      <div key={paramName} style={parameterStyle}>
+        <Text size="md" bold>{label}</Text>
         <Select
-          label={label}
           aria-label={label}
           placeholder={`Select ${label.toLowerCase()}`}
           searchable
           clearable
-          data={options}
+          options={options}
           value={queryParamValues[paramName] || null}
-          onChange={(value) => updateQueryParameter(paramName, value ?? "")}
-          data-testid={`${label.toLowerCase()}-select`}
+          onChange={(option) => updateQueryParameter(paramName, option?.value ?? "")}
         />
-      </Box>
+      </div>
     );
   }
 
   function renderNumericParameter(paramName: string, label: string) {
     const rawValue = queryParamValues[paramName];
     const numericValue =
-      rawValue && Number.isFinite(Number(rawValue)) ? Number(rawValue) : "";
+      rawValue && Number.isFinite(Number(rawValue)) ? rawValue : "";
 
     return (
-      <Box key={paramName} mb="md" style={{ maxWidth: 420 }}>
-        <NumberInput
-          label={label}
+      <label key={paramName} style={{ ...parameterStyle, display: "block" }}>
+        <Text size="md" bold>{label}</Text>
+        <NumberField
           aria-label={label}
           min={paramName === LIMIT_PARAM ? 1 : 0}
-          step={1}
-          precision={0}
-          hideControls={false}
           value={numericValue}
           placeholder={
             paramName === LIMIT_PARAM ? "e.g. 100" : "e.g. 1"
           }
-          onChange={(value) =>
+          onChange={(text) => {
+            const value = Number(text);
             updateQueryParameter(
               paramName,
-              typeof value === "number" && Number.isInteger(value)
-                ? String(value)
-                : ""
-            )
-          }
-          data-testid="parameter-value"
+              text !== "" && Number.isInteger(value) ? String(value) : ""
+            );
+          }}
         />
-      </Box>
+      </label>
     );
   }
 
@@ -448,22 +528,18 @@ function QueryEditor(props: {
         }
 
         setters.push(
-          <div key={paramName}>
-            <div>
-              <label>
-                {paramName.match(variableRegex)?.[1]}
-                <br />
-                <textarea
-                  value={queryParamValues[paramName]}
-                  onChange={(evt) => {
-                    updateQueryParameter(paramName, evt.target.value);
-                  }}
-                  data-testid="parameter-value"
-                />
-              </label>
-            </div>
-            <hr />
-          </div>
+          <label key={paramName} style={{ ...parameterStyle, display: "block" }}>
+            <Text size="md" bold>{paramName.match(variableRegex)?.[1]}</Text>
+            <TextArea
+              rows={2}
+              monospace
+              value={queryParamValues[paramName]}
+              onChange={(evt) => {
+                updateQueryParameter(paramName, evt.target.value);
+              }}
+              data-testid="parameter-value"
+            />
+          </label>
         );
       });
     return setters;
@@ -482,13 +558,7 @@ function QueryEditor(props: {
         ? predefinedQueriesSelectors
         : props.predefinedQuerySlot &&
           createPortal(
-            <Tooltip
-              label={description}
-              disabled={!description}
-              multiline
-              width={320}
-              withArrow
-            >
+            <Tooltip title={description} disabled={!description} maxWidth={320}>
               <div>
                 {predefinedQueriesSelectors}
               </div>
@@ -496,12 +566,12 @@ function QueryEditor(props: {
             props.predefinedQuerySlot
           )}
       {!inSlot && description ? (
-        <Text size="sm" color="dimmed" mt={4}>
+        <Text as="p" size="md" variant="muted" style={{ marginTop: 4 }}>
           {selectedPredefinedQuery?.description}
         </Text>
       ) : null}
 
-      <Box my="md">
+      <div style={{ margin: "16px 0" }}>
         <SQLEditor
           value={queryTemplate}
           onChange={(newValue) => {
@@ -509,7 +579,7 @@ function QueryEditor(props: {
             setQueryTemplate(newValue);
           }}
         />
-      </Box>
+      </div>
 
       {renderTimeRangeSetter()}
       {renderParameterSetters()}
@@ -529,9 +599,34 @@ const predefinedQuerySelectStyle = {
 };
 
 const timeRangeStyle = {
-  border: "1px solid #ced4da",
+  border: `1px solid ${COLORS.BORDER_GRAY}`,
   borderRadius: 4,
   maxWidth: 640,
+  padding: 16,
+  marginBottom: 16,
+};
+
+// A label above its input, sharing the row with its neighbours.
+const fieldStyle = {
+  flex: 1,
+  display: "flex",
+  flexDirection: "column" as const,
+  gap: 4,
+};
+
+const hiddenPickerStyle = {
+  position: "absolute" as const,
+  left: 0,
+  bottom: 0,
+  width: 1,
+  height: 1,
+  opacity: 0,
+  pointerEvents: "none" as const,
+};
+
+const parameterStyle = {
+  maxWidth: 420,
+  marginBottom: 16,
 };
 
 export default QueryEditor;

@@ -77,7 +77,7 @@ describe("Querylog QueryDisplay", () => {
 
     // The querylog cluster isn't production, so no warning.
     expect(screen.queryByTestId("prefill-warning")).toBeNull();
-    expect(screen.getByRole("textbox").textContent).toBe("SELECT 1");
+    expect(screen.getByTestId("SQLEditor").textContent).toBe("SELECT 1");
     await waitFor(() => expect(window.location.hash).toBe("#querylog"));
     expect(api.executeQuerylogQuery).not.toBeCalled();
   });
@@ -99,6 +99,24 @@ describe("Querylog QueryDisplay", () => {
     expect(parseQuerylogPrefill(new URL(url).hash)).toEqual({
       sql: "SELECT 1",
     });
+  });
+
+  it("scrolls the editor into view when reopened from the bar", async () => {
+    renderWithHash("#querylog?query=SELECT%201");
+    fireEvent.click(screen.getByText("Execute Query"));
+    await screen.findByText("Open Editor");
+
+    const scrollIntoView = jest.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      fireEvent.click(screen.getByLabelText("Open editor"));
+      await waitFor(() => expect(scrollIntoView).toBeCalled());
+      expect(scrollIntoView.mock.contexts[0]).toBe(
+        screen.getByTestId("editor-panel")
+      );
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 
   it("shows the schema in a drawer, not the results", async () => {

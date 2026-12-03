@@ -1,6 +1,6 @@
 import React from "react";
 import { it, expect, describe, jest, afterEach } from "@jest/globals";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import {
   formatAbsoluteDateTime,
   generateQuery,
@@ -175,6 +175,27 @@ describe("Query editor", () => {
         expect(mockOnQueryUpdate).not.toHaveBeenLastCalledWith(
           expect.stringContaining("{{")
         );
+
+        // Shown like the old picker, in local time.
+        expect(
+          (getByLabelText("Start date and time") as HTMLInputElement).value
+        ).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+        // The native calendar sets the value.
+        fireEvent.change(getByTestId("Start date and time picker"), {
+          target: { value: "2026-08-21T12:34" },
+        });
+        expect(
+          (getByLabelText("Start date and time") as HTMLInputElement).value
+        ).toBe("2026-08-21 12:34");
+
+        // Clearing a bound leaves no valid range, so there's no query to run.
+        await act(async () =>
+          userEvent.click(getByLabelText("Clear start date and time"))
+        );
+        expect(
+          (getByLabelText("Start date and time") as HTMLInputElement).value
+        ).toBe("");
+        expect(mockOnQueryUpdate).toHaveBeenLastCalledWith("");
       });
 
       it("renders category and outcome dropdowns from backend options", async () => {
