@@ -425,7 +425,7 @@ def test_predefined_querylog_queries_run(admin_api: FlaskClient) -> None:
             data=json.dumps({"sql": _fill_querylog_inputs(query["sql"])}),
         )
         if result.status_code != 200:
-            failures[query["name"]] = json.loads(result.data)["error"]["message"][:200]
+            failures[query["name"]] = f"{result.status_code}: {result.get_data(as_text=True)[:200]}"
     assert failures == {}
 
 

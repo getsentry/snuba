@@ -26,7 +26,7 @@ class QuerylogQuery(PreDefinedQuery, metaclass=RegisteredClass):
     @classmethod
     def to_json(cls) -> dict[str, str]:
         payload = super().to_json()
-        payload["sql"] = cls.sql.replace(QUERYLOG_TABLE, _querylog_table_name())
+        payload["sql"] = payload["sql"].replace(QUERYLOG_TABLE, _querylog_table_name())
         return payload
 
 
@@ -210,18 +210,18 @@ class BeforeAfterDurationComparison(QuerylogQuery):
 class TopNReferrerBytotalByteScannedPercentage(QuerylogQuery):
     """Specify a time period and N. Get the top N referrers with the highest percentage of all bytes scanned."""
 
+    # The total is a subquery in the SELECT list, not WITH (SELECT ...) AS name:
+    # the admin's SELECT check (sql_metadata) can't parse that ClickHouse form.
     sql = """
-    WITH
-    (
-        SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM QUERYLOG_TABLE
-        WHERE (timestamp > ({{from}})) AND (timestamp < {{to}})
-        AND dataset IN ('{{dataset}}')
-    ) AS all_bytes_scanned
     SELECT
         referrer,
         sum(arrayReduce('sum', clickhouse_queries.bytes_scanned)) AS bytes_scanned,
-        all_bytes_scanned,
+        (
+            SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
+            FROM QUERYLOG_TABLE
+            WHERE (timestamp > ({{from}})) AND (timestamp < {{to}})
+            AND dataset IN ('{{dataset}}')
+        ) AS all_bytes_scanned,
         round((bytes_scanned / all_bytes_scanned) * 100, 3) AS pct
     FROM QUERYLOG_TABLE
     WHERE (timestamp > ({{from}})) AND (timestamp < {{to}})
@@ -235,46 +235,36 @@ class TopNReferrerBytotalByteScannedPercentage(QuerylogQuery):
 class ChangeInTotalByteScannedPercentage(QuerylogQuery):
     """Specify a 2 time periods and an org ID. Get the change in percentage of all bytes scanned that org used between those time periods."""
 
+    # One pass with sumIf, not WITH (SELECT ...) AS name subqueries: the admin's
+    # SELECT check (sql_metadata) can't parse that form, and a SELECT without a
+    # FROM reads system.one, which the table allowlist rejects.
     sql = """
-    WITH
-    (
-        SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM QUERYLOG_TABLE
-        WHERE (timestamp > ({{t0}}))
-        AND (timestamp < {{t0}} + {{delta_t}})
-        AND dataset IN ('{{dataset}}')
-    ) AS all_bytes_scanned_p0,
-    (
-        SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM QUERYLOG_TABLE
-        WHERE (timestamp > ({{t1}}))
-        AND (timestamp < {{t1}} + {{delta_t}})
-        AND dataset IN ('{{dataset}}')
-    ) AS all_bytes_scanned_p1,
-    (
-        SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM QUERYLOG_TABLE
-        WHERE organization = {{org}}
-        AND (timestamp > ({{t0}}))
-        AND (timestamp < {{t0}} + {{delta_t}})
-        AND dataset IN ('{{dataset}}')
-    ) AS bytes_scanned_p0,
-    (
-        SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM QUERYLOG_TABLE
-        WHERE organization = {{org}}
-        AND (timestamp > ({{t1}}))
-        AND (timestamp < {{t1}} + {{delta_t}})
-        AND dataset IN ('{{dataset}}')
-    ) AS bytes_scanned_p1
     SELECT
-        bytes_scanned_p0,
-        all_bytes_scanned_p0,
+        sumIf(
+            arrayReduce('sum', clickhouse_queries.bytes_scanned),
+            organization = {{org}} AND timestamp > ({{t0}}) AND timestamp < {{t0}} + {{delta_t}}
+        ) AS bytes_scanned_p0,
+        sumIf(
+            arrayReduce('sum', clickhouse_queries.bytes_scanned),
+            timestamp > ({{t0}}) AND timestamp < {{t0}} + {{delta_t}}
+        ) AS all_bytes_scanned_p0,
         round(bytes_scanned_p0 / all_bytes_scanned_p0 * 100, 4) AS pct_bytes_scanned_p0,
-        bytes_scanned_p1,
-        all_bytes_scanned_p1,
+        sumIf(
+            arrayReduce('sum', clickhouse_queries.bytes_scanned),
+            organization = {{org}} AND timestamp > ({{t1}}) AND timestamp < {{t1}} + {{delta_t}}
+        ) AS bytes_scanned_p1,
+        sumIf(
+            arrayReduce('sum', clickhouse_queries.bytes_scanned),
+            timestamp > ({{t1}}) AND timestamp < {{t1}} + {{delta_t}}
+        ) AS all_bytes_scanned_p1,
         round(bytes_scanned_p1 / all_bytes_scanned_p1 * 100, 4) AS pct_bytes_scanned_p1,
         round(pct_bytes_scanned_p1 - pct_bytes_scanned_p0, 4) AS delta_pct
+    FROM QUERYLOG_TABLE
+    WHERE dataset IN ('{{dataset}}')
+    AND (
+        (timestamp > ({{t0}}) AND timestamp < {{t0}} + {{delta_t}})
+        OR (timestamp > ({{t1}}) AND timestamp < {{t1}} + {{delta_t}})
+    )
     """
 
 
