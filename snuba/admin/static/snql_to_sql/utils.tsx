@@ -1,4 +1,5 @@
 import React from "react";
+import { TextArea as ScrapsTextArea } from "@sentry/scraps/textarea";
 
 function TextArea(props: {
   value: string;
@@ -6,11 +7,12 @@ function TextArea(props: {
 }) {
   const { value, onChange } = props;
   return (
-    <textarea
+    <ScrapsTextArea
       spellCheck={false}
+      monospace
+      rows={4}
       value={value}
       onChange={(evt) => onChange(evt.target.value)}
-      style={{ width: "100%", height: 100 }}
       placeholder={"Write your query here"}
     />
   );
