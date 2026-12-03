@@ -1,5 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { IconChevron } from "@sentry/icons/chevron";
+import { IconMoon } from "@sentry/icons/moon";
+import { IconSun } from "@sentry/icons/sun";
+import { Button } from "@sentry/scraps/button";
 import Client from "SnubaAdmin/api_client";
 import { NAV_ITEMS } from "SnubaAdmin/data";
 import { COLORS } from "SnubaAdmin/theme";
@@ -123,6 +126,8 @@ function Header(props: {
   api: Client;
   active: string | null;
   sidebarCollapsed?: boolean;
+  themeType?: "light" | "dark";
+  onToggleTheme?: () => void;
 }) {
   const [adminRegions, setAdminRegions] = useState<AdminRegion[]>([]);
 
@@ -248,6 +253,32 @@ function Header(props: {
           </>
         )}
       </div>
+      {props.onToggleTheme && (
+        <Button
+          size="xs"
+          variant="transparent"
+          style={{ marginLeft: "auto" }}
+          icon={
+            props.themeType === "dark" ? (
+              <IconSun size="sm" />
+            ) : (
+              <IconMoon size="sm" />
+            )
+          }
+          aria-label={
+            props.themeType === "dark"
+              ? "Switch to light theme"
+              : "Switch to dark theme"
+          }
+          tooltipProps={{
+            title:
+              props.themeType === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme",
+          }}
+          onClick={props.onToggleTheme}
+        />
+      )}
     </header>
   );
 }
@@ -345,7 +376,7 @@ const regionOptionStyle = {
 };
 
 const currentRegionOptionStyle = {
-  boxShadow: `inset 0 0 0 2px ${COLORS.HEADER_TEXT}`,
+  boxShadow: `inset 0 0 0 2px ${COLORS.REGION_TEXT}`,
 };
 
 const menuPanelStyle = {

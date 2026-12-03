@@ -2,37 +2,56 @@ import React from "react";
 import { css, Global } from "@emotion/react";
 import { lightTheme } from "@sentry/scraps/theme";
 
-const tokens = lightTheme.tokens;
+type Tokens = typeof lightTheme.tokens;
 
 // The admin's palette, taken from Sentry's design tokens so hand-styled parts
-// of the UI match the Scraps components next to them.
+// of the UI match the Scraps components next to them. Each is a CSS variable
+// that GlobalStyles sets from the current theme, so inline styles follow the
+// light/dark switch without re-rendering.
+const PALETTE = {
+  PAGE_BG: (t: Tokens) => t.background.primary,
+  HEADER_BG: (t: Tokens) => t.background.primary,
+  HEADER_TEXT: (t: Tokens) => t.content.headings,
+  PANEL_BG: (t: Tokens) => t.background.primary,
+  NAV_BORDER: (t: Tokens) => t.border.primary,
+  TABLE_BORDER: (t: Tokens) => t.border.secondary,
+  TABLE_BG: (t: Tokens) => t.background.primary,
+  TABLE_HEADER_BG: (t: Tokens) => t.background.secondary,
+  TABLE_HEADER_TEXT: (t: Tokens) => t.content.secondary,
+  SNUBA_BLUE: (t: Tokens) => t.content.accent,
+  TEXT_DEFAULT: (t: Tokens) => t.content.primary,
+  TEXT_LIGHTER: (t: Tokens) => t.content.secondary,
+  TEXT_INACTIVE: (t: Tokens) => t.content.secondary,
+  BG_LIGHT: (t: Tokens) => t.background.tertiary,
+  RED: (t: Tokens) => t.content.danger,
+  WHITE: (t: Tokens) => t.background.primary,
+  BG_GRAY_LIGHT: (t: Tokens) => t.background.tertiary,
+  BG_GRAY_LIGHTER: (t: Tokens) => t.background.secondary,
+  BORDER_GRAY: (t: Tokens) => t.border.primary,
+  BORDER_GRAY_LIGHT: (t: Tokens) => t.border.secondary,
+  ERROR: (t: Tokens) => t.content.danger,
+  DANGER: (t: Tokens) => t.content.danger,
+  WARNING: (t: Tokens) => t.content.warning,
+  SUCCESS: (t: Tokens) => t.content.success,
+  HOVER_BG: (t: Tokens) => t.interactive.transparent.neutral.background.hover,
+  ACCENT_BORDER: (t: Tokens) => t.border.accent.moderate,
+  CHART_SUCCESS: (t: Tokens) => t.graphics.success.vibrant,
+  CHART_WARNING: (t: Tokens) => t.graphics.warning.vibrant,
+  CHART_DANGER: (t: Tokens) => t.graphics.danger.vibrant,
+  CHART_ACCENT: (t: Tokens) => t.graphics.accent.vibrant,
+  CHART_PROMOTION: (t: Tokens) => t.graphics.promotion.vibrant,
+};
+
+type PaletteName = keyof typeof PALETTE;
+
+const cssVar = (name: string) => `--snuba-${name.toLowerCase().replace(/_/g, "-")}`;
+
 const COLORS = {
-  PAGE_BG: tokens.background.primary,
-  HEADER_BG: tokens.background.primary,
-  HEADER_TEXT: tokens.content.headings,
-  PANEL_BG: tokens.background.primary,
-  // Region colors are light, so their text stays dark.
-  REGION_TEXT: tokens.content.headings,
-  NAV_BORDER: tokens.border.primary,
-  TABLE_BORDER: tokens.border.secondary,
-  TABLE_BG: tokens.background.primary,
-  TABLE_HEADER_BG: tokens.background.secondary,
-  TABLE_HEADER_TEXT: tokens.content.secondary,
-  SNUBA_BLUE: tokens.content.accent,
-  TEXT_DEFAULT: tokens.content.primary,
-  TEXT_LIGHTER: tokens.content.secondary,
-  TEXT_INACTIVE: tokens.content.secondary,
-  BG_LIGHT: tokens.background.tertiary,
-  RED: tokens.content.danger,
-  WHITE: tokens.background.primary,
-  BG_GRAY_LIGHT: tokens.background.tertiary,
-  BG_GRAY_LIGHTER: tokens.background.secondary,
-  BORDER_GRAY: tokens.border.primary,
-  BORDER_GRAY_LIGHT: tokens.border.secondary,
-  ERROR: tokens.content.danger,
-  DANGER: tokens.content.danger,
-  WARNING: tokens.content.warning,
-  SUCCESS: tokens.content.success,
+  ...(Object.fromEntries(
+    Object.keys(PALETTE).map((name) => [name, `var(${cssVar(name)})`])
+  ) as Record<PaletteName, string>),
+  // Region colors are light in both themes, so their text stays dark.
+  REGION_TEXT: lightTheme.tokens.content.headings,
 };
 
 // Small uppercase label for section headings, like Sentry's panel headers.
@@ -50,6 +69,12 @@ function GlobalStyles() {
   return (
     <Global
       styles={(theme) => css`
+        :root {
+          color-scheme: ${theme.type};
+          ${Object.entries(PALETTE)
+            .map(([name, get]) => `${cssVar(name)}: ${get(theme.tokens)};`)
+            .join("\n")}
+        }
         *,
         *::before,
         *::after {
@@ -139,8 +164,8 @@ function GlobalStyles() {
 
 // Diagonal, staggered tiling of the slogan. The fill is only a few shades off
 // the page background so the pattern stays visible without competing with text.
-function sloganTiling(): string {
-  const fill = tokens.background.tertiary;
+// An SVG image can't see the page's CSS variables, so the fill is passed in.
+function sloganTiling(fill: string): string {
   const text = (x: number, y: number) =>
     `<text x='${x}' y='${y}' text-anchor='middle' dominant-baseline='middle' ` +
     `transform='rotate(-30 ${x} ${y})' font-family='Rubik,sans-serif' ` +

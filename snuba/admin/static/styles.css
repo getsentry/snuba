@@ -1,18 +1,18 @@
 /* Hover states can't go in inline styles. Colors are Sentry's design tokens. */
 .tool-tile {
-  background-color: #ffffff;
-  border: 1px solid #dad9de;
+  background-color: var(--snuba-panel-bg);
+  border: 1px solid var(--snuba-border-gray);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .tool-tile:hover {
   text-decoration: none;
-  border-color: #b7b2ff;
+  border-color: var(--snuba-accent-border);
   box-shadow: 0 2px 12px rgba(43, 34, 51, 0.1);
 }
 
 .sidebar-link:hover {
   text-decoration: none;
-  background-color: #0000200f;
+  background-color: var(--snuba-hover-bg);
 }
 
 .region-button {
@@ -24,7 +24,7 @@
 }
 
 .editor-closed-bar:hover {
-  background-color: #f8f8f9 !important;
+  background-color: var(--snuba-hover-bg) !important;
 }
 
 /* Lets a Disclosure title's content span the whole row, like Mantine's accordion did. */

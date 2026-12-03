@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Badge } from "@sentry/scraps/badge";
-import { lightTheme } from "@sentry/scraps/theme";
+import { COLORS } from "SnubaAdmin/theme";
 import { Checkbox } from "@sentry/scraps/checkbox";
 import { InlineCode } from "@sentry/scraps/code";
 import { CodeBlock } from "@sentry/scraps/codeBlock";
@@ -103,11 +103,11 @@ function coverageVariant(pct: number): Coverage {
 
 // Sentry's graphics tokens for coverage levels and the breakdown bars.
 const BAR_COLORS = {
-  success: lightTheme.tokens.graphics.success.vibrant,
-  warning: lightTheme.tokens.graphics.warning.vibrant,
-  danger: lightTheme.tokens.graphics.danger.vibrant,
-  blue: lightTheme.tokens.graphics.accent.vibrant,
-  violet: lightTheme.tokens.graphics.promotion.vibrant,
+  success: COLORS.CHART_SUCCESS,
+  warning: COLORS.CHART_WARNING,
+  danger: COLORS.CHART_DANGER,
+  blue: COLORS.CHART_ACCENT,
+  violet: COLORS.CHART_PROMOTION,
 };
 
 function Paper(props: { children: React.ReactNode; style?: React.CSSProperties }) {
@@ -125,7 +125,7 @@ function ProgressBar({ value, color, height }: { value: number; color: string; h
       aria-valuenow={value}
       aria-valuemin={0}
       aria-valuemax={100}
-      style={{ height, borderRadius: height, backgroundColor: lightTheme.tokens.background.tertiary, overflow: "hidden" }}
+      style={{ height, borderRadius: height, backgroundColor: COLORS.BG_GRAY_LIGHT, overflow: "hidden" }}
     >
       <div style={{ width: `${value}%`, height: "100%", backgroundColor: color }} />
     </div>
@@ -567,7 +567,7 @@ function EapStats(props: { api: Client }) {
       {error ? (
         <>
           <div style={{ height: 16 }} />
-          <Paper style={{ borderColor: lightTheme.tokens.border.danger.moderate }}>
+          <Paper style={{ borderColor: COLORS.DANGER }}>
             <Text as="div" variant="danger" bold>
               Error
             </Text>
@@ -618,17 +618,17 @@ function Field(props: { label: string; description: string; children: React.Reac
 const breakdownTableStyle = {
   width: "100%",
   borderCollapse: "collapse" as const,
-  border: `1px solid ${lightTheme.tokens.border.secondary}`,
+  border: `1px solid ${COLORS.BORDER_GRAY_LIGHT}`,
   fontSize: 14,
 };
 
 const breakdownCellStyle = {
   padding: "7px 10px",
-  borderBottom: `1px solid ${lightTheme.tokens.border.secondary}`,
+  borderBottom: `1px solid ${COLORS.BORDER_GRAY_LIGHT}`,
 };
 
 const stripedRowStyle = {
-  backgroundColor: lightTheme.tokens.background.secondary,
+  backgroundColor: COLORS.BG_GRAY_LIGHTER,
 };
 
 export default EapStats;
