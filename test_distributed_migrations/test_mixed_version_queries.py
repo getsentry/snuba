@@ -24,6 +24,7 @@ from typing import Any
 
 import pytest
 
+from snuba.clickhouse.errors import ClickhouseError
 from snuba.clickhouse.pool import ClickhousePool
 from snuba.clusters.cluster import ClickhouseClientSettings
 from snuba.datasets.storages.factory import get_storage
@@ -46,6 +47,23 @@ EVENT_IDS = [
 CONDITIONS = (
     f"project_id IN tuple({PROJECT_ID}) AND deleted = 0 "
     "AND timestamp >= now() - toIntervalDay(1) AND timestamp < now() + toIntervalHour(1)"
+)
+
+
+# CI cells whose query node and storage shards are on opposite sides of the
+# ClickHouse 26.5 change set EXPECT_NESTED_HEADER_MISMATCH=1. Until upstream
+# fixes it, every query that touches a Nested column fails there, so those
+# queries are expected to fail. The xfail is strict: once a fixed version
+# lands, the cell reports XPASS and the flag should be removed.
+nested_header_mismatch = pytest.mark.xfail(
+    os.environ.get("EXPECT_NESTED_HEADER_MISMATCH") == "1",
+    reason=(
+        "Known incompatibility: dotted Nested column names are quoted differently "
+        "in block headers across 26.5+ and older versions (INC-2695, "
+        "https://github.com/ClickHouse/ClickHouse/issues/113250)"
+    ),
+    raises=ClickhouseError,
+    strict=True,
 )
 
 
@@ -149,6 +167,7 @@ MIXED_VERSION_QUERIES = [
         "GROUP BY _snuba_group_id ORDER BY _snuba_group_id ASC",
         [(UNHANDLED_GROUP, 1), (HANDLED_GROUP, 0)],
         id="nested-unhandled-flag",
+        marks=nested_header_mismatch,
     ),
     pytest.param(
         # Tag keys, as used to list the tags for an issue.
@@ -157,6 +176,7 @@ MIXED_VERSION_QUERIES = [
         "GROUP BY _snuba_tags_key ORDER BY _snuba_tags_key ASC",
         [("environment", 2 * EVENTS_PER_GROUP), ("level", 2 * EVENTS_PER_GROUP)],
         id="nested-tag-keys",
+        marks=nested_header_mismatch,
     ),
     pytest.param(
         # Tag values, through Snuba's tags[...] lookup.
@@ -166,6 +186,7 @@ MIXED_VERSION_QUERIES = [
         "GROUP BY _snuba_tags_environment ORDER BY _snuba_tags_environment ASC",
         [("production", EVENTS_PER_GROUP), ("staging", EVENTS_PER_GROUP)],
         id="nested-tag-values",
+        marks=nested_header_mismatch,
     ),
     pytest.param(
         "SELECT (arrayJoin(exception_stacks.type) AS _snuba_exception_type), "
@@ -174,6 +195,7 @@ MIXED_VERSION_QUERIES = [
         "GROUP BY _snuba_exception_type ORDER BY _snuba_exception_type ASC",
         [("KeyError", 1), ("ValueError", 1)],
         id="nested-exception-type",
+        marks=nested_header_mismatch,
     ),
 ]
 

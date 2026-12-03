@@ -595,17 +595,23 @@ jobs:
             query: "clickhouse-clickhouse-server:26.8.36.3"
             storage: "altinity-clickhouse-server:25.8.33.10002.altinitystable"
             expected: "clickhouse-query=26.8,clickhouse-02=25.8,clickhouse-03=25.8"
+            # Known-bad pair: nested-* queries are strict xfails (INC-2695).
+            nested_header_mismatch: "1"
           # Storage upgraded first.
           - name: "query 25.8, storage 26.8"
             query: "altinity-clickhouse-server:25.8.33.10002.altinitystable"
             storage: "clickhouse-clickhouse-server:26.8.36.3"
             expected: "clickhouse-query=25.8,clickhouse-02=26.8,clickhouse-03=26.8"
+            # Known-bad pair: nested-* queries are strict xfails (INC-2695).
+            nested_header_mismatch: "1"
           # Mid-rollout: one shard upgraded, one not.
           - name: "query 26.8, shards 25.8 + 26.8"
             query: "clickhouse-clickhouse-server:26.8.36.3"
             storage: "altinity-clickhouse-server:25.8.33.10002.altinitystable"
             storage_03: "clickhouse-clickhouse-server:26.8.36.3"
             expected: "clickhouse-query=26.8,clickhouse-02=25.8,clickhouse-03=26.8"
+            # Known-bad pair: nested-* queries are strict xfails (INC-2695).
+            nested_header_mismatch: "1"
           # A single storage shard. ClickHouse then runs the whole query on the
           # shard and returns final rows instead of partial results, so the
           # header mismatch may not apply.
@@ -677,10 +683,11 @@ jobs:
           EXPECTED_CLICKHOUSE_VERSIONS: ${{ matrix.expected }}
           CLICKHOUSE_REMOTE_SERVERS_CONFIG: ./test_distributed_migrations/config/clickhouse/${{ matrix.remote_servers || 'remote_servers.xml' }}
           EXPECTED_STORAGE_HOSTS: ${{ matrix.storage_hosts || '' }}
+          EXPECT_NESTED_HEADER_MISMATCH: ${{ matrix.nested_header_mismatch || '' }}
         run: |
           docker compose --profile multi_node -f docker-compose.gcb.yml up -d
           TEST_LOCATION=test_distributed_migrations docker compose --profile multi_node -f docker-compose.gcb.yml \
-            run --rm -e EXPECTED_CLICKHOUSE_VERSIONS -e EXPECTED_STORAGE_HOSTS snuba-test
+            run --rm -e EXPECTED_CLICKHOUSE_VERSIONS -e EXPECTED_STORAGE_HOSTS -e EXPECT_NESTED_HEADER_MISMATCH snuba-test
 
   image-smoke-test:
     name: Image smoke test
