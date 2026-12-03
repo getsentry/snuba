@@ -72,7 +72,7 @@ services:
   # ClickHouse Keeper speaks the ZooKeeper protocol on zookeeper:2181. It runs
   # from the ClickHouse image, which is multi-arch, so CI can run on arm64.
   zookeeper:
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable}"
+    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     entrypoint: ["clickhouse-keeper", "--config-file=/etc/clickhouse-keeper/keeper_config.xml"]
     volumes:
       - ./config/clickhouse/keeper.xml:/etc/clickhouse-keeper/keeper_config.xml
@@ -95,7 +95,7 @@ services:
       KAFKA_LOG4J_ROOT_LOGLEVEL: "WARN"
       KAFKA_TOOLS_LOG4J_LOGLEVEL: "WARN"
   clickhouse:
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable}"
+    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     hostname: clickhouse.local
     extra_hosts:
       - "clickhouse.local:127.0.0.1"  # Add entry to /etc/hosts file
@@ -117,7 +117,7 @@ services:
   clickhouse-query:
     depends_on:
       - zookeeper
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable}"
+    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     hostname: clickhouse-query.local
     extra_hosts:
       - "clickhouse-query.local:127.0.0.1"  # Add entry to /etc/hosts file
@@ -133,7 +133,7 @@ services:
   clickhouse-01:
     depends_on:
       - zookeeper
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable}"
+    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     hostname: clickhouse-01.local
     extra_hosts:
       - "clickhouse-01.local:127.0.0.1"  # Add entry to /etc/hosts file
@@ -150,7 +150,7 @@ services:
   clickhouse-02:
     depends_on:
       - zookeeper
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable}"
+    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     hostname: clickhouse-02.local
     extra_hosts:
       - "clickhouse-02.local:127.0.0.1"  # Add entry to /etc/hosts file
@@ -167,7 +167,7 @@ services:
   clickhouse-03:
     depends_on:
       - zookeeper
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable}"
+    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     hostname: clickhouse-03.local
     extra_hosts:
       - "clickhouse-03.local:127.0.0.1"  # Add entry to /etc/hosts file
@@ -184,7 +184,7 @@ services:
   clickhouse-04:
     depends_on:
       - zookeeper
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable}"
+    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     hostname: clickhouse-04.local
     extra_hosts:
       - "clickhouse-04.local:127.0.0.1"  # Add entry to /etc/hosts file
