@@ -315,9 +315,9 @@ class TestHistogramAggregation(BaseApiTest):
             "FUNCTION_MIN": 102.4,
             "FUNCTION_MAX": 712.9,
             # interpolating inside the buckets gives p50 184.4 and p90 250; the points
-            # nearest to those are 187.27 and 246.31, truncated to bfloat16
-            "FUNCTION_P50": 187,
-            "FUNCTION_P90": 246,
+            # nearest to those are 183.58 and 242.62, truncated to bfloat16
+            "FUNCTION_P50": 183,
+            "FUNCTION_P90": 242,
         }
         # rows without buckets, and without histogram_min/max, use their value
         assert result["plain"]["FUNCTION_COUNT"] == 2

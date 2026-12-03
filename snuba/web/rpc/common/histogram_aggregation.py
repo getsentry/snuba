@@ -10,7 +10,7 @@ type only OTLP histograms have, through. Every other request produces the same S
 Relay stores an OTLP histogram data point as one trace metric row that holds the bucket
 bounds, the bucket counts and each bucket's share of the point's sum as parallel arrays,
 plus one `histogram_exemplar` row per exemplar. Each bucket is spread over
-POINTS_PER_BUCKET evenly spaced points inside the row and the percentiles run over those
+`histogram_points_per_bucket` evenly spaced points inside the row and the percentiles run over those
 points with -ArrayIf combinators, so the generated SQL stays small. Count and sum add up the
 bucket arrays directly. A row without buckets is one point at `sentry.value`.
 """
@@ -40,10 +40,10 @@ from snuba.query.dsl import CurriedFunctions as cf
 from snuba.query.dsl import Functions as f
 from snuba.query.dsl import if_cond, literal
 from snuba.query.expressions import Argument, Expression, FunctionCall, Lambda
+from snuba.state.sentry_options import get_option
 from snuba.web.rpc.common.common import get_field_existence_expression
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 
-POINTS_PER_BUCKET = 20
 HISTOGRAM_METRIC_TYPE = "histogram"
 
 _METRIC_TYPE = AttributeKey(name="sentry.metric_type", type=AttributeKey.TYPE_STRING)
@@ -208,16 +208,17 @@ def _integer_weight(weight: Expression) -> FunctionCall:
 def _point_weights(
     attribute_key_to_expression: Callable[[AttributeKey], Expression],
     weight: Expression,
+    points_per_bucket: int,
     alias: str,
 ) -> FunctionCall:
     """Splits each bucket's count evenly over the bucket's points."""
     point_weight = _integer_weight(
-        f.divide(f.multiply(Argument(None, "bucket_count"), weight), POINTS_PER_BUCKET)
+        f.divide(f.multiply(Argument(None, "bucket_count"), weight), points_per_bucket)
     )
     return _per_point(
         attribute_key_to_expression,
         f.arrayMap(
-            Lambda(None, ("bucket_count",), f.arrayWithConstant(POINTS_PER_BUCKET, point_weight)),
+            Lambda(None, ("bucket_count",), f.arrayWithConstant(points_per_bucket, point_weight)),
             attribute_key_to_expression(_COUNTS),
         ),
         _integer_weight(weight),
@@ -225,17 +226,19 @@ def _point_weights(
     )
 
 
-def _points(attribute_key_to_expression: Callable[[AttributeKey], Expression]) -> FunctionCall:
+def _points(
+    attribute_key_to_expression: Callable[[AttributeKey], Expression], points_per_bucket: int
+) -> FunctionCall:
     bucket_lower = Argument(None, "bucket_lower")
     bucket_upper = Argument(None, "bucket_upper")
-    offset = f.divide(f.plus(Argument(None, "point_index"), 0.5), POINTS_PER_BUCKET)
+    offset = f.divide(f.plus(Argument(None, "point_index"), 0.5), points_per_bucket)
     bucket_points = f.arrayMap(
         Lambda(
             None,
             ("point_index",),
             f.plus(bucket_lower, f.multiply(f.minus(bucket_upper, bucket_lower), offset)),
         ),
-        f.range(POINTS_PER_BUCKET),
+        f.range(points_per_bucket),
     )
     return _per_point(
         attribute_key_to_expression,
@@ -245,7 +248,7 @@ def _points(attribute_key_to_expression: Callable[[AttributeKey], Expression]) -
             attribute_key_to_expression(_UPPERS),
         ),
         attribute_key_to_expression(_VALUE),
-        "__histogram_points",
+        f"__histogram_points_{points_per_bucket}",
     )
 
 
@@ -322,11 +325,19 @@ def bucket_aggregation_to_expression(
     # - BFloat16 keys its state by the 16-bit value, so its memory is fixed (at most 65536
     #   keys) however many rows it reads. The cost is precision: it truncates values to 8
     #   bits of mantissa, so a result can be up to 0.78% closer to zero.
+    # read once so the points and their weights line up, and keyed into the aliases so
+    # percentiles built before and after the option changes don't share them
+    points_per_bucket = max(1, get_option("histogram_points_per_bucket", 10))
     # the weights only depend on the extrapolation mode, so percentiles share them
     mode = ExtrapolationMode.Name(aggregation.extrapolation_mode)
     return cf.quantileBFloat16WeightedArrayIfOrNull(_PERCENTILES[aggregation.aggregate])(
-        _points(attribute_key_to_expression),
-        _point_weights(attribute_key_to_expression, weight, f"__histogram_weights_{mode}"),
+        _points(attribute_key_to_expression, points_per_bucket),
+        _point_weights(
+            attribute_key_to_expression,
+            weight,
+            points_per_bucket,
+            f"__histogram_weights_{mode}_{points_per_bucket}",
+        ),
         condition,
         **alias_dict,
     )
