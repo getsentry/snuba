@@ -1,16 +1,17 @@
 import { css } from '@emotion/css';
 import type { CSSInterpolation } from '@emotion/css/create-instance';
+import { COLORS } from 'SnubaAdmin/theme';
 
 // Colors are Sentry's design tokens; the trace log keeps its dark terminal look.
 const styles: Record<string, CSSInterpolation> = {
   table: {
-    border: '1px solid #E6E6E9',
+    border: `1px solid ${COLORS.BORDER_GRAY_LIGHT}`,
     '& th, & td': {
-      border: '1px solid #E6E6E9',
+      border: `1px solid ${COLORS.BORDER_GRAY_LIGHT}`,
       padding: '10px',
     },
     '& th': {
-      backgroundColor: '#F8F8F9',
+      backgroundColor: COLORS.BG_GRAY_LIGHTER,
       fontWeight: 'bold',
     },
     '& td:first-of-type': {
@@ -46,10 +47,10 @@ const styles: Record<string, CSSInterpolation> = {
   scrollableDataContainer: {
     maxHeight: '500px',
     overflowY: 'auto',
-    backgroundColor: 'white',
+    backgroundColor: COLORS.PANEL_BG,
     padding: '12px',
     borderRadius: '4px',
-    border: '1px solid #E6E6E9',
+    border: `1px solid ${COLORS.BORDER_GRAY_LIGHT}`,
   },
   toggleOption: {
     fontSize: '14px',
@@ -57,12 +58,12 @@ const styles: Record<string, CSSInterpolation> = {
 
     '&[data-active="true"]': {
       fontWeight: 700,
-      color: '#653DE9'
+      color: COLORS.SNUBA_BLUE
     },
 
     '&[data-active="false"]': {
       fontWeight: 700,
-      color: '#6A6772'
+      color: COLORS.TEXT_LIGHTER
     }
   }
 };

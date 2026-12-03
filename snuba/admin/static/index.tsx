@@ -7,7 +7,7 @@ import Body from "SnubaAdmin/body";
 import { NAV_ITEMS } from "SnubaAdmin/data";
 import Client from "SnubaAdmin/api_client";
 import { ThemeProvider } from "@emotion/react";
-import { lightTheme } from "@sentry/scraps/theme";
+import { darkTheme, lightTheme } from "@sentry/scraps/theme";
 import { GlobalModal } from "@sentry/scraps/modal";
 import { COLORS, GlobalStyles, sloganTiling } from "SnubaAdmin/theme";
 import Sidebar from "SnubaAdmin/sidebar";
@@ -48,6 +48,7 @@ const mainStyle = {
 };
 
 const SIDEBAR_COLLAPSED_KEY = "snuba-admin-sidebar-collapsed";
+const THEME_KEY = "snuba-admin-theme";
 
 let client = Client();
 client.getSettings().then((settings) => {
@@ -83,6 +84,26 @@ function App() {
       return false;
     }
   });
+
+  // Follows the OS setting until the user picks a theme.
+  const [themeType, setThemeType] = useState<"light" | "dark">(() => {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {}
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
+  const theme = themeType === "dark" ? darkTheme : lightTheme;
+
+  function toggleTheme() {
+    const next = themeType === "dark" ? "light" : "dark";
+    setThemeType(next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch {}
+  }
 
   function toggleSidebar() {
     const next = !sidebarCollapsed;
@@ -123,7 +144,7 @@ function App() {
   }
 
   return (
-    <ThemeProvider theme={lightTheme}>
+    <ThemeProvider theme={theme}>
       <GlobalStyles />
       <ShellStateProvider>
         <div style={containerStyle}>
@@ -131,6 +152,8 @@ function App() {
             api={client}
             active={activeTab}
             sidebarCollapsed={sidebarCollapsed}
+            themeType={themeType}
+            onToggleTheme={toggleTheme}
           />
           <div style={bodyStyle}>
             <Sidebar
@@ -144,7 +167,9 @@ function App() {
                 ...mainStyle,
                 // The slogan tiling is only shown on the home page.
                 backgroundImage:
-                  activeTab === "overview" ? sloganTiling() : undefined,
+                  activeTab === "overview"
+                    ? sloganTiling(theme.tokens.background.tertiary)
+                    : undefined,
               }}
             >
               {activeTab && <Body active={activeTab} api={client} />}

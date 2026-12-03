@@ -1,6 +1,7 @@
 import React from "react";
 import { IconChevron } from "@sentry/icons/chevron";
 import { Input } from "@sentry/scraps/input";
+import { COLORS } from "SnubaAdmin/theme";
 
 /**
  * A number input with always-visible up/down steppers, like Mantine's
@@ -51,7 +52,7 @@ function NumberField(props: {
           type="button"
           tabIndex={-1}
           aria-label="Decrease"
-          style={{ ...stepperStyle, borderTop: "1px solid #dad9de" }}
+          style={{ ...stepperStyle, borderTop: `1px solid ${COLORS.BORDER_GRAY}` }}
           onClick={() => stepBy(-1)}
         >
           <IconChevron direction="down" size="xs" />
@@ -69,7 +70,7 @@ const stepperColumnStyle = {
   width: 22,
   display: "flex",
   flexDirection: "column" as const,
-  borderLeft: "1px solid #dad9de",
+  borderLeft: `1px solid ${COLORS.BORDER_GRAY}`,
 };
 
 const stepperStyle = {
@@ -80,7 +81,7 @@ const stepperStyle = {
   padding: 0,
   border: "none",
   background: "transparent",
-  color: "#6a6772",
+  color: COLORS.TEXT_LIGHTER,
   cursor: "pointer",
 };
 
