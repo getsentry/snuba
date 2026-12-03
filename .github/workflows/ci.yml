@@ -591,6 +591,51 @@ jobs:
           TEST_TYPE: ${{ matrix.test_type }}
         run: docker compose -f docker-compose.gcb.yml run --rm "$TEST_TYPE"
 
+  # Temporary: stress the ClickHouse empty-result flake on 26.8, with 25.8.33
+  # as the control that is known to flake.
+  clickhouse-flake-stress:
+    needs: [linting, snuba-image, docker-deps]
+    name: Flake stress (${{ matrix.version }}, ${{ matrix.shard }})
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        version:
+          [
+            "clickhouse-clickhouse-server:26.8.36.3",
+            "altinity-clickhouse-server:25.8.33.10002.altinitystable",
+          ]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download snuba-ci image from artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: snuba-ci
+          path: /tmp
+
+      - name: Load snuba-ci image
+        run: docker load --input /tmp/snuba-ci.tar
+
+      - name: Pull ClickHouse image
+        run: docker pull "ghcr.io/getsentry/image-mirror-${{ matrix.version }}"
+
+      - name: Docker set up
+        run: docker network create --attachable cloudbuild
+
+      - name: Stress the test suite
+        env:
+          CLICKHOUSE_IMAGE: ghcr.io/getsentry/image-mirror-${{ matrix.version }}
+          SNUBA_IMAGE: ghcr.io/getsentry/snuba-ci:${{ github.event.pull_request.head.sha || github.sha }}
+          SNUBA_SETTINGS: test
+          SNUBA_TEST_WORKERS: ${{ env.XDIST_WORKERS }}
+          STRESS_REPEATS: 6
+        run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-stress
+
   image-smoke-test:
     name: Image smoke test
     needs: [snuba-image]
