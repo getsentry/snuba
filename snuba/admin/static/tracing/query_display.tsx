@@ -1,13 +1,10 @@
 import React, { useEffect, useState } from "react";
-import {
-  Accordion,
-  Switch,
-  Code,
-  Stack,
-  Title,
-  Group,
-  Button,
-} from "@mantine/core";
+import { CodeBlock } from "@sentry/scraps/codeBlock";
+import { Disclosure } from "@sentry/scraps/disclosure";
+import { Stack } from "@sentry/scraps/layout";
+import { SegmentedControl } from "@sentry/scraps/segmentedControl";
+import { Switch } from "@sentry/scraps/switch";
+import { Heading } from "@sentry/scraps/text";
 import Client from "SnubaAdmin/api_client";
 import QueryEditor from "SnubaAdmin/query_editor";
 import { Table } from "SnubaAdmin/table";
@@ -108,71 +105,67 @@ function QueryDisplay(props: {
           />
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-          <Switch
-            checked={checkedGatherProfileEvents}
-            onChange={(evt: React.ChangeEvent<HTMLInputElement>) => {
-                  setCheckedGatherProfileEvents(evt.currentTarget.checked);
-                }
-            }
-            onLabel="PROFILE"
-            offLabel="NO PROFILE"
-            size="md"
-          />
+          <label style={switchLabelStyle}>
+            <Switch
+              checked={checkedGatherProfileEvents}
+              onChange={(evt) =>
+                setCheckedGatherProfileEvents(evt.target.checked)
+              }
+            />
+            Gather profile events
+          </label>
           <ExecuteButton
             onClick={executeQuery}
             disabled={!query.storage || !query.sql}
           />
         </div>
       </div>
-      <div>
+      <div style={{ marginTop: 24 }}>
         <h2>Query results</h2>
-        <Switch
-          checked={showFormatted}
-          onChange={(evt: React.ChangeEvent<HTMLInputElement>) =>
-            setShowFormatted(evt.currentTarget.checked)
-          }
-          onLabel="FORMATTED"
-          offLabel="RAW"
-          size="xl"
-        />
-        <br />
+        <div style={{ marginBottom: 12 }}>
+          <SegmentedControl
+            size="xs"
+            aria-label="Response format"
+            value={showFormatted ? "formatted" : "raw"}
+            onChange={(value) => setShowFormatted(value === "formatted")}
+          >
+            <SegmentedControl.Item key="formatted">Formatted</SegmentedControl.Item>
+            <SegmentedControl.Item key="raw">Raw</SegmentedControl.Item>
+          </SegmentedControl>
+        </div>
         <Table
           headerData={["Response"]}
           rowData={queryResultHistory.map((queryResult) => [
-            <Stack>
+            <Stack gap="xl">
               <QueryResultCopier
                 rawInput={queryResult.trace_output || ""}
                 jsonInput={JSON.stringify(queryResult)}
               />
-              <Title order={3}>Tracing Data</Title>
+              <Heading as="h3" style={{ fontSize: 16, fontWeight: 600 }}>Tracing Data</Heading>
               {props.resultDataPopulator(queryResult, showFormatted)}
               {queryResult.executed_query ? (
-                <Accordion chevronPosition="left">
-                  <Accordion.Item value="executed-query" key="executed-query">
-                    <Accordion.Control>
-                      <Title order={3}>Executed Query</Title>
-                    </Accordion.Control>
-                    <Accordion.Panel>
-                      <Code block>{queryResult.executed_query}</Code>
-                    </Accordion.Panel>
-                  </Accordion.Item>
-                </Accordion>
+                <Disclosure>
+                  <Disclosure.Title>
+                    <Heading as="h3" style={{ fontSize: 16, fontWeight: 600 }}>Executed Query</Heading>
+                  </Disclosure.Title>
+                  <Disclosure.Content>
+                    <CodeBlock>{queryResult.executed_query}</CodeBlock>
+                  </Disclosure.Content>
+                </Disclosure>
               ) : null}
-              <Accordion chevronPosition="left">
-                <Accordion.Item value="query-result" key="query-result">
-                  <Accordion.Control>
-                    <Title order={3}>Query Result</Title>
-                  </Accordion.Control>
-                  <Accordion.Panel>
-                    <Table
-                      headerData={
-                        (queryResult.cols || []).map(([name, ty]) => <>{name} <small>({ty})</small></>)
-                      }
-                      rowData={queryResult.result || []}
-                    />
-                  </Accordion.Panel>
-                </Accordion.Item>
-              </Accordion>
+              <Disclosure>
+                <Disclosure.Title>
+                  <Heading as="h3" style={{ fontSize: 16, fontWeight: 600 }}>Query Result</Heading>
+                </Disclosure.Title>
+                <Disclosure.Content>
+                  <Table
+                    headerData={
+                      (queryResult.cols || []).map(([name, ty]) => <>{name} <small>({ty})</small></>)
+                    }
+                    rowData={queryResult.result || []}
+                  />
+                </Disclosure.Content>
+              </Disclosure>
             </Stack>,
           ])}
           columnWidths={[1, 5]}
@@ -193,3 +186,10 @@ const selectStyle = {
   height: 30,
 };
 export default QueryDisplay;
+
+const switchLabelStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  cursor: "pointer",
+};
