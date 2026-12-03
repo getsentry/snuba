@@ -1,7 +1,21 @@
 from __future__ import annotations
 
 from snuba.admin.clickhouse.common import PreDefinedQuery
+from snuba.datasets.schemas.tables import TableSchema
+from snuba.datasets.storages.factory import get_storage
+from snuba.datasets.storages.storage_key import StorageKey
 from snuba.utils.registered_class import RegisteredClass
+
+# The queries below say FROM QUERYLOG_TABLE instead of naming a table. The
+# querylog table is querylog_dist on a distributed cluster and querylog_local
+# on a single node, and regions differ, so to_json() puts in this region's name.
+QUERYLOG_TABLE = "QUERYLOG_TABLE"
+
+
+def _querylog_table_name() -> str:
+    schema = get_storage(StorageKey.QUERYLOG).get_schema()
+    assert isinstance(schema, TableSchema)
+    return schema.get_table_name()
 
 
 class QuerylogQuery(PreDefinedQuery, metaclass=RegisteredClass):
@@ -9,13 +23,19 @@ class QuerylogQuery(PreDefinedQuery, metaclass=RegisteredClass):
     def config_key(cls) -> str:
         return cls.__name__
 
+    @classmethod
+    def to_json(cls) -> dict[str, str]:
+        payload = super().to_json()
+        payload["sql"] = cls.sql.replace(QUERYLOG_TABLE, _querylog_table_name())
+        return payload
+
 
 class QueryByID(QuerylogQuery):
     """Find a query by its ID"""
 
     sql = """
     SELECT {{fields}}
-    FROM querylog_dist
+    FROM QUERYLOG_TABLE
     WHERE has(clickhouse_queries.query_id, '{{UUID}}')
     AND timestamp > (now() - 60)
     AND timestamp < toDateTime('{{time}}')
@@ -28,7 +48,7 @@ class SQLQueriesForRequestID(QuerylogQuery):
 
     sql = """
     SELECT arrayJoin(clickhouse_queries.sql)
-    FROM querylog_dist
+    FROM QUERYLOG_TABLE
     WHERE request_id = '{{UUID}}'
     AND timestamp > (now() - 60)
     AND timestamp < now()
@@ -46,7 +66,7 @@ class DurationForReferrerByProject(QuerylogQuery):
             toStartOfTenMinutes(timestamp) AS time,
             arrayJoin(projects) as projects,
             sum(duration_ms) AS c
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE referrer = '{{referrer}}'
         AND time > (now() - (1 * 3600))
         AND time < now()
@@ -72,7 +92,7 @@ class BytesScannedForReferrerByProject(QuerylogQuery):
             toStartOfTenMinutes(timestamp) AS time,
             arrayJoin(projects) as projects,
             sum(arraySum(clickhouse_queries.bytes_scanned)) AS c
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE referrer = '{{referrer}}'
         AND time > (now() - ({{duration}}))
         AND time < now()
@@ -98,7 +118,7 @@ class QueryDurationForReferrerByProject(QuerylogQuery):
             toStartOfTenMinutes(timestamp) AS time,
             arrayJoin(projects) as projects,
             sum(arraySum(clickhouse_queries.duration_ms)) AS c
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE referrer = '{{referrer}}'
         AND time > (now() - ({{duration}}))
         AND time < now()
@@ -122,7 +142,7 @@ class BeforeAfterBytesScannedComparison(QuerylogQuery):
     FROM
     (
         SELECT referrer, sum(arrayReduce('sum', clickhouse_queries.bytes_scanned)) as after_scanned
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE timestamp >= toDateTime('{{after_scanned_duration_start}}')
         AND timestamp <= toDateTime('{{after_scanned_duration_end}}')
         AND dataset IN ('{{dataset}}')
@@ -130,7 +150,7 @@ class BeforeAfterBytesScannedComparison(QuerylogQuery):
     ) `after` LEFT OUTER JOIN
     (
         SELECT referrer, sum(arrayReduce('sum', clickhouse_queries.bytes_scanned)) as before_scanned
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE timestamp >= toDateTime('{{before_scanned_duration_start}}')
         AND timestamp <= toDateTime('{{before_scanned_duration_end}}')
         AND dataset IN ('{{dataset}}')
@@ -151,7 +171,7 @@ class TopBytesScannedByOrg(QuerylogQuery):
         formatReadableSize(
            sum(arraySum(clickhouse_queries.bytes_scanned)) AS total_bytes
          ) AS bytes_scanned
-    FROM querylog_dist
+    FROM QUERYLOG_TABLE
     WHERE toDateTime('{{start_timestamp}}', 'Universal') <= timestamp
       AND timestamp <= toDateTime('{{end_timestamp}}', 'Universal')
     GROUP BY organization, projects
@@ -168,7 +188,7 @@ class BeforeAfterDurationComparison(QuerylogQuery):
     FROM
     (
         SELECT referrer, sum(arrayReduce('sum', clickhouse_queries.duration_ms)) as after_duration
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE timestamp >= toDateTime('{{after_duration_start}}')
         AND timestamp <= toDateTime('{{after_duration_end}}')
         AND dataset IN ('{{dataset}}')
@@ -176,7 +196,7 @@ class BeforeAfterDurationComparison(QuerylogQuery):
     ) `after` LEFT OUTER JOIN
     (
         SELECT referrer, sum(arrayReduce('sum', clickhouse_queries.duration_ms)) as before_duration
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE timestamp >= toDateTime('{{before_duartion_start}}')
         AND timestamp <= toDateTime('{{before_duartion_end}}')
         AND dataset IN ('{{dataset}}')
@@ -194,7 +214,7 @@ class TopNReferrerBytotalByteScannedPercentage(QuerylogQuery):
     WITH
     (
         SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE (timestamp > ({{from}})) AND (timestamp < {{to}})
         AND dataset IN ('{{dataset}}')
     ) AS all_bytes_scanned
@@ -203,7 +223,7 @@ class TopNReferrerBytotalByteScannedPercentage(QuerylogQuery):
         sum(arrayReduce('sum', clickhouse_queries.bytes_scanned)) AS bytes_scanned,
         all_bytes_scanned,
         round((bytes_scanned / all_bytes_scanned) * 100, 3) AS pct
-    FROM querylog_dist
+    FROM QUERYLOG_TABLE
     WHERE (timestamp > ({{from}})) AND (timestamp < {{to}})
     AND dataset IN ('{{dataset}}')
     GROUP BY referrer
@@ -219,21 +239,21 @@ class ChangeInTotalByteScannedPercentage(QuerylogQuery):
     WITH
     (
         SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE (timestamp > ({{t0}}))
         AND (timestamp < {{t0}} + {{delta_t}})
         AND dataset IN ('{{dataset}}')
     ) AS all_bytes_scanned_p0,
     (
         SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE (timestamp > ({{t1}}))
         AND (timestamp < {{t1}} + {{delta_t}})
         AND dataset IN ('{{dataset}}')
     ) AS all_bytes_scanned_p1,
     (
         SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE organization = {{org}}
         AND (timestamp > ({{t0}}))
         AND (timestamp < {{t0}} + {{delta_t}})
@@ -241,7 +261,7 @@ class ChangeInTotalByteScannedPercentage(QuerylogQuery):
     ) AS bytes_scanned_p0,
     (
         SELECT sum(arrayReduce('sum', clickhouse_queries.bytes_scanned))
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE organization = {{org}}
         AND (timestamp > ({{t1}}))
         AND (timestamp < {{t1}} + {{delta_t}})
@@ -268,7 +288,7 @@ class DurationForReferrerByOrganizations(QuerylogQuery):
             toStartOfTenMinutes(timestamp) AS time,
             sum(duration_ms) AS c,
             organization
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE referrer = '{{referrer}}'
         AND time > (now() - ({{duration}}))
         AND time < now()
@@ -294,7 +314,7 @@ class BytesScannedForReferrerByOrganization(QuerylogQuery):
             toStartOfTenMinutes(timestamp) AS time,
             sum(arraySum(clickhouse_queries.bytes_scanned)) AS c,
             organization
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE referrer = '{{referrer}}'
         AND time > (now() - ({{duration}}))
         AND time < now()
@@ -320,7 +340,7 @@ class MostThrottledOrgs(QuerylogQuery):
     FROM
     (
         SELECT organization, count(*) as throttled_queries
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE
             timestamp > (now() - {{duration}})
             AND JSONExtractRaw(JSONExtractRaw(arrayJoin(clickhouse_queries.stats), 'quota_allowance'), 'explanation') != '{}'
@@ -332,7 +352,7 @@ class MostThrottledOrgs(QuerylogQuery):
     INNER JOIN
     (
         SELECT organization, count(*) as total_queries
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE
             timestamp > (now() - {{duration}})
             AND arrayJoin(clickhouse_queries.query_id) != 'bad_id_xyz'
@@ -359,7 +379,7 @@ class OrgQueryDurationQuantiles(QuerylogQuery):
     FROM
     (
         SELECT organization, count(*) as c, arrayJoin(clickhouse_queries.duration_ms) as duration_ms
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE
             timestamp < now()
             AND arrayJoin(clickhouse_queries.query_id) != 'bad_id_xyz'
@@ -381,7 +401,7 @@ class TotalBytesScannedByReferrerAndProject(QuerylogQuery):
     SELECT
         arrayJoin(projects) as projects,
         formatReadableSize(sum(arraySum(clickhouse_queries.bytes_scanned)) AS total_bytes) AS bytes_scanned
-    FROM querylog_dist
+    FROM QUERYLOG_TABLE
     WHERE referrer = '{{referrer}}'
     AND timestamp > (now() - ({{duration}}))
     AND timestamp < now()
@@ -407,7 +427,7 @@ class StoragesAndPoliciesOfRejectedQueries(QuerylogQuery):
         referrer,
         projects,
         COUNT(*) AS count
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE toDateTime('{{start_timestamp}}', 'Universal') <= timestamp
         AND timestamp <= toDateTime('{{end_timestamp}}', 'Universal')
         AND organization={{org_id}}
@@ -431,7 +451,7 @@ class StoragesAndPoliciesOfThrottledQueries(QuerylogQuery):
         referrer,
         projects,
         COUNT(*) AS count
-        FROM querylog_dist
+        FROM QUERYLOG_TABLE
         WHERE toDateTime('{{start_timestamp}}', 'Universal') <= timestamp
         AND timestamp <= toDateTime('{{end_timestamp}}', 'Universal')
         AND organization={{org_id}}
