@@ -71,8 +71,9 @@ services:
       - "/.artifacts/${TEST_LOCATION:-tests}/${SNUBA_SETTINGS}/pytest.junit.xml"
   # ClickHouse Keeper speaks the ZooKeeper protocol on zookeeper:2181. It runs
   # from the ClickHouse image, which is multi-arch, so CI can run on arm64.
+  # It doesn't follow CLICKHOUSE_IMAGE: keeper.xml uses a 26.8+ setting.
   zookeeper:
-    image: "${CLICKHOUSE_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
+    image: "ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3"
     entrypoint: ["clickhouse-keeper", "--config-file=/etc/clickhouse-keeper/keeper_config.xml"]
     volumes:
       - ./config/clickhouse/keeper.xml:/etc/clickhouse-keeper/keeper_config.xml
