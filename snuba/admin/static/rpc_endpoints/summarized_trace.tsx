@@ -2,7 +2,7 @@ import React from 'react';
 import { Accordion, Text, Title, Stack, Group } from '@mantine/core';
 import { ExecuteSummary, QuerySummary, TracingSummary } from 'SnubaAdmin/rpc_endpoints/types';
 
-function executeSummary(value: ExecuteSummary): JSX.Element {
+function executeSummary(value: ExecuteSummary): React.JSX.Element {
   return (
     <Text>
       Read {value.rows_read} rows, {value.memory_size} in {value.seconds} sec.,
@@ -11,7 +11,7 @@ function executeSummary(value: ExecuteSummary): JSX.Element {
   );
 }
 
-function querySummary(value: QuerySummary): JSX.Element {
+function querySummary(value: QuerySummary): React.JSX.Element {
   const execute = value.execute_summaries?.[0] || null;
   const dist = value.is_distributed ? " (Distributed)" : "";
 
@@ -48,7 +48,7 @@ function querySummary(value: QuerySummary): JSX.Element {
   );
 }
 
-function SummarizedTraceDisplay({ value, classes }: { value: TracingSummary, classes: Record<string, string> }): JSX.Element {
+function SummarizedTraceDisplay({ value, classes }: { value: TracingSummary, classes: Record<string, string> }): React.JSX.Element {
   let dist_node;
   let nodes = [];
 

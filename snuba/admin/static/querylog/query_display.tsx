@@ -30,7 +30,7 @@ const MISSING_QUERY_HINT = "Write or pick a query to run.";
 
 function QueryDisplay(props: {
   api: Client;
-  resultDataPopulator: (queryResult: QuerylogResult) => JSX.Element;
+  resultDataPopulator: (queryResult: QuerylogResult) => React.JSX.Element;
   predefinedQueryOptions: Array<PredefinedQuery>;
 }) {
   // A link may pre-fill the query (see prefill.tsx).

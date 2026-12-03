@@ -330,6 +330,7 @@ function QueryEditor(props: {
             </Group>
           ) : (
             <Group align="flex-start" grow>
+              {/* @ts-expect-error Mantine 6 types predate React 19; goes away with Mantine. */}
               <DateTimePicker
                 label="Start"
                 aria-label="Start date and time"
@@ -339,6 +340,7 @@ function QueryEditor(props: {
                 error={absoluteRangeError}
                 clearable
               />
+              {/* @ts-expect-error Mantine 6 types predate React 19; goes away with Mantine. */}
               <DateTimePicker
                 label="End"
                 aria-label="End date and time"

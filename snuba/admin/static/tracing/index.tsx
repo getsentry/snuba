@@ -88,7 +88,7 @@ function TracingQueries(props: { api: Client }) {
     title: string,
     value?: string,
     profileEventResults?: ProfileEventsResults
-  ): JSX.Element | undefined {
+  ): React.JSX.Element | undefined {
     const parsedLines: Array<string> = (value || "").split(/\n/);
 
     const profileEventRows: Array<string> = [];
@@ -129,7 +129,7 @@ function TracingQueries(props: { api: Client }) {
     );
   }
 
-  function indexSummary(value: IndexSummary): JSX.Element {
+  function indexSummary(value: IndexSummary): React.JSX.Element {
     return (
       <Group>
         <Text fw={600}>{value.table_name}: </Text>
@@ -141,7 +141,7 @@ function TracingQueries(props: { api: Client }) {
     );
   }
 
-  function selectSummary(value: SelectSummary): JSX.Element {
+  function selectSummary(value: SelectSummary): React.JSX.Element {
     return (
       <Stack>
         <Group>
@@ -163,7 +163,7 @@ function TracingQueries(props: { api: Client }) {
     );
   }
 
-  function streamSummary(value: StreamSummary): JSX.Element {
+  function streamSummary(value: StreamSummary): React.JSX.Element {
     return (
       <Group>
         <Text fw={600}>{value.table_name}:</Text>
@@ -172,7 +172,7 @@ function TracingQueries(props: { api: Client }) {
     );
   }
 
-  function aggregationSummary(value: AggregationSummary): JSX.Element {
+  function aggregationSummary(value: AggregationSummary): React.JSX.Element {
     return (
       <Text>
         Aggregated {value.before_row_count} to {value.after_row_count} rows
@@ -181,7 +181,7 @@ function TracingQueries(props: { api: Client }) {
     );
   }
 
-  function sortingSummary(value: SortingSummary): JSX.Element {
+  function sortingSummary(value: SortingSummary): React.JSX.Element {
     return (
       <Text>
         Merge sorted {value.sorted_blocks} blocks, {value.rows} rows in{" "}
@@ -190,7 +190,7 @@ function TracingQueries(props: { api: Client }) {
     );
   }
 
-  function executeSummary(value: ExecuteSummary): JSX.Element {
+  function executeSummary(value: ExecuteSummary): React.JSX.Element {
     return (
       <Text>
         Read {value.rows_read} rows, {value.memory_size} in {value.seconds}{" "}
@@ -199,7 +199,7 @@ function TracingQueries(props: { api: Client }) {
     );
   }
 
-  function querySummary(value: QuerySummary): JSX.Element {
+  function querySummary(value: QuerySummary): React.JSX.Element {
     const execute = value.execute_summaries?.[0] || null;
     const dist = value.is_distributed ? " (Distributed)" : "";
     const index_summaries = value.index_summaries
@@ -247,7 +247,7 @@ function TracingQueries(props: { api: Client }) {
   function summarizedTraceDisplay(
     value?: TracingSummary,
     profileEventResults?: ProfileEventsResults
-  ): JSX.Element | undefined {
+  ): React.JSX.Element | undefined {
     if (!value || !value.query_summaries) {
       return <Text>No trace data available</Text>;
     }

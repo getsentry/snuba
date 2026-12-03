@@ -25,7 +25,7 @@ function QueryDisplay(props: {
   resultDataPopulator: (
     queryResult: TracingResult,
     showFormatted: boolean
-  ) => JSX.Element;
+  ) => React.JSX.Element;
   predefinedQueryOptions: Array<PredefinedQuery>;
 }) {
   const [storages, setStorages] = useState<string[]>([]);

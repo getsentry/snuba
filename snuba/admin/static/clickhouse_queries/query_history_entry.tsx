@@ -18,7 +18,7 @@ function QueryHistoryEntry(props: {
   isLatest: boolean;
   defaultExpanded: boolean;
   csv: string;
-  resultDataPopulator: (queryResult: QueryResult) => JSX.Element;
+  resultDataPopulator: (queryResult: QueryResult) => React.JSX.Element;
   onRerun?: () => void;
 }) {
   const { sql, storage, host } = parseInputQuery(props.queryResult.input_query);

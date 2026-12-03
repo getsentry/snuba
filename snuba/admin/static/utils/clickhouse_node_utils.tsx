@@ -516,13 +516,13 @@ export function getErrorDomElement(
   queryError: Error | null,
   collapseOpened: boolean,
   setCollapseOpened: (value: boolean | ((prev: boolean) => boolean)) => void
-): JSX.Element | string {
+): React.JSX.Element | string {
   if (queryError === null) {
     return "";
   }
 
   let title: string;
-  let bodyDOM: JSX.Element | JSX.Element[];
+  let bodyDOM: React.JSX.Element | React.JSX.Element[];
 
   if (queryError.name === "Error" && queryError.message.includes("Stack trace:")) {
     // Extract and display stack trace in a collapsible section

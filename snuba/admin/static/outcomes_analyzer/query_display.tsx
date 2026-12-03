@@ -17,7 +17,7 @@ const HISTORY_KEY = "outcomes_analyzer";
 
 function QueryDisplay(props: {
   api: Client;
-  resultDataPopulator: (queryResult: OutcomesQueryResult) => JSX.Element;
+  resultDataPopulator: (queryResult: OutcomesQueryResult) => React.JSX.Element;
   predefinedQueryOptions: Array<PredefinedQuery>;
   categoryOptions: Array<EnumOption>;
   outcomeOptions: Array<EnumOption>;
