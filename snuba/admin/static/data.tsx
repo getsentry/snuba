@@ -136,10 +136,11 @@ const NAV_ITEMS = [
   },
 ];
 
-// Shell pages inherit permissions from their parent pages
+// Pages without their own backend tool share their parent page's permission
 const PERMISSION_OVERRIDES: Record<string, string> = {
   "tracing-shell": "tracing",
   "system-shell": "system-queries",
+  "copy-tables": "system-queries",
 };
 
 function isToolAllowed(itemId: string, allowedTools: string[] | null): boolean {
