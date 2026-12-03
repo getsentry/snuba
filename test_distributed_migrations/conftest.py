@@ -1,5 +1,6 @@
 import importlib
 import json
+import os
 import time
 
 import pytest
@@ -7,6 +8,7 @@ import pytest
 from snuba import settings
 from snuba.clusters import cluster
 from snuba.clusters.cluster import ClickhouseClientSettings, ClickhouseCluster
+from snuba.core.initialize import initialize_snuba
 from snuba.environment import setup_sentry
 from snuba.migrations import runner
 from snuba.settings import settings_test_distributed_migrations
@@ -28,6 +30,13 @@ def pytest_configure() -> None:
 
     importlib.reload(cluster)
     importlib.reload(runner)
+
+    # The RPC tests import modules that need the entity keys registered and
+    # sentry-options pointed at the in-repo schemas, as tests/conftest.py does.
+    os.environ["SENTRY_OPTIONS_DIR"] = os.path.join(
+        os.path.dirname(__file__), os.pardir, "sentry-options"
+    )
+    initialize_snuba()
 
     print(
         "\nclusters:\n",

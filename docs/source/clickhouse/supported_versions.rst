@@ -25,7 +25,9 @@ nodes exchange, while earlier versions don't (`ClickHouse#113250
 The ``clickhouse-mixed-versions`` CI job covers this. It starts the multi-node
 cluster from ``docker-compose.gcb.yml`` with the query node and the storage
 shards on different images, then runs the queries in
-``test_distributed_migrations/test_mixed_version_queries.py``. To try a pair
+``test_distributed_migrations/test_mixed_version_queries.py`` (errors) and the
+EAP RPC endpoints in
+``test_distributed_migrations/test_rpc_mixed_version_queries.py``. To try a pair
 locally, set ``CLICKHOUSE_QUERY_IMAGE`` and ``CLICKHOUSE_STORAGE_IMAGE``, and
 optionally ``CLICKHOUSE_STORAGE_02_IMAGE`` or ``CLICKHOUSE_STORAGE_03_IMAGE`` to
 put one shard on a different version. Unset ones fall back to
