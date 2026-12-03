@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
-import { Accordion, Code, Button } from '@mantine/core';
+import { Button } from '@sentry/scraps/button';
+import { CodeBlock } from '@sentry/scraps/codeBlock';
+import { Disclosure } from '@sentry/scraps/disclosure';
+import { Container } from '@sentry/scraps/layout';
 import { ExampleRequestAccordionProps } from 'SnubaAdmin/rpc_endpoints/types';
+// Loaded up front: the bundle can't lazy-load Prism grammars from a package.
+import 'prismjs/components/prism-json';
 
 export const ExampleRequestAccordion = ({
   selectedEndpoint,
   selectedVersion,
   exampleRequestTemplates,
   setRequestBody,
-  classes,
 }: ExampleRequestAccordionProps) => {
   const [isOpened, setIsOpened] = useState(false);
 
@@ -17,32 +21,28 @@ export const ExampleRequestAccordion = ({
       : exampleRequestTemplates.default;
 
   return (
-    <Accordion
-      classNames={{ item: classes.mainAccordion }}
-      variant="filled"
-      radius="sm"
-      value={isOpened ? 'example' : null}
-      onChange={(value) => setIsOpened(value === 'example')}
-    >
-      <Accordion.Item value="example">
-        <Accordion.Control>Example Request Payload</Accordion.Control>
-        <Accordion.Panel>
-          <Code block style={{ color: 'green' }}>
-            <pre>
-              {JSON.stringify(getRequestTemplate(), null, 2)}
-            </pre>
-          </Code>
-          <Button
-            onClick={() => {
-              setRequestBody(JSON.stringify(getRequestTemplate(), null, 2));
-              setIsOpened(false);
-            }}
-            style={{ marginTop: '1rem' }}
-          >
-            Copy to Request Body
-          </Button>
-        </Accordion.Panel>
-      </Accordion.Item>
-    </Accordion>
+    // One bordered box around the title and the example, open or closed.
+    <Container border="primary" radius="lg" padding="sm">
+    <Disclosure expanded={isOpened} onExpandedChange={setIsOpened}>
+      <Disclosure.Title>Example Request Payload</Disclosure.Title>
+      {/* Scraps keeps the closed content's padding, so leave it out. */}
+      {isOpened && (
+      <Disclosure.Content>
+        <CodeBlock language="json">
+          {JSON.stringify(getRequestTemplate(), null, 2)}
+        </CodeBlock>
+        <Button
+          onClick={() => {
+            setRequestBody(JSON.stringify(getRequestTemplate(), null, 2));
+            setIsOpened(false);
+          }}
+          style={{ marginTop: '1rem' }}
+        >
+          Copy to Request Body
+        </Button>
+      </Disclosure.Content>
+      )}
+    </Disclosure>
+    </Container>
   );
 };

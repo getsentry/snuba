@@ -1,57 +1,16 @@
-import { createStyles } from '@mantine/core';
+import { css } from '@emotion/css';
+import type { CSSInterpolation } from '@emotion/css/create-instance';
 
-export const useStyles = createStyles((theme) => ({
-  mainAccordion: {
-    '& .mantine-Accordion-control': {
-      backgroundColor: theme.colors.blue[1],
-      color: theme.colors.blue[7],
-      fontSize: theme.fontSizes.xs,
-      padding: '2px 4px',
-      lineHeight: 1.2,
-      borderBottom: `1px solid ${theme.colors.gray[3]}`,
-      cursor: 'pointer',
-      fontWeight: 'bold',
-      '&:hover': {
-        backgroundColor: theme.colors.blue[2],
-      },
-    },
-    '& .mantine-Accordion-item': {
-      borderBottom: `1px solid ${theme.colors.gray[3]}`,
-      '&[data-active]': {
-        backgroundColor: theme.colors.blue[0],
-      },
-    },
-  },
-  traceAccordion: {
-    '& .mantine-Accordion-control': {
-      color: theme.colors.green[7],
-      fontSize: '6px',
-      padding: '1px 2px',
-      lineHeight: 1,
-      borderBottom: `1px solid ${theme.colors.gray[3]}`,
-      cursor: 'pointer',
-      '&:hover': {
-        backgroundColor: theme.colors.green[2],
-      },
-    },
-    '& .mantine-Accordion-item': {
-      borderBottom: `1px solid ${theme.colors.gray[3]}`,
-      '&[data-active]': {
-        backgroundColor: theme.colors.green[0],
-      },
-    },
-    '& .mantine-Accordion-chevron': {
-      color: theme.colors.green[6],
-    },
-  },
+// Colors are Sentry's design tokens; the trace log keeps its dark terminal look.
+const styles: Record<string, CSSInterpolation> = {
   table: {
-    border: `1px solid ${theme.colors.gray[3]}`,
+    border: '1px solid #E6E6E9',
     '& th, & td': {
-      border: `1px solid ${theme.colors.gray[3]}`,
-      padding: theme.spacing.xs,
+      border: '1px solid #E6E6E9',
+      padding: '10px',
     },
     '& th': {
-      backgroundColor: theme.colors.gray[1],
+      backgroundColor: '#F8F8F9',
       fontWeight: 'bold',
     },
     '& td:first-of-type': {
@@ -63,14 +22,14 @@ export const useStyles = createStyles((theme) => ({
     },
   },
   debugCheckbox: {
-    marginBottom: theme.spacing.md,
+    marginBottom: '16px',
   },
   traceLogsContainer: {
     maxHeight: '500px',
     overflowY: 'auto',
-    backgroundColor: theme.colors.dark[9],
-    padding: theme.spacing.md,
-    borderRadius: theme.radius.sm,
+    backgroundColor: '#101113',
+    padding: '16px',
+    borderRadius: '4px',
     fontFamily: '"JetBrains Mono", "Fira Code", "Source Code Pro", "IBM Plex Mono", "Roboto Mono", "Cascadia Code", Consolas, Monaco, "Courier New", monospace',
     whiteSpace: 'pre-wrap',
     fontSize: '16px',
@@ -82,28 +41,35 @@ export const useStyles = createStyles((theme) => ({
     }
   },
   viewToggle: {
-    marginBottom: theme.spacing.sm,
+    marginBottom: '12px',
   },
   scrollableDataContainer: {
     maxHeight: '500px',
     overflowY: 'auto',
     backgroundColor: 'white',
-    padding: theme.spacing.sm,
-    borderRadius: theme.radius.sm,
-    border: `1px solid ${theme.colors.gray[3]}`,
+    padding: '12px',
+    borderRadius: '4px',
+    border: '1px solid #E6E6E9',
   },
   toggleOption: {
-    fontSize: theme.fontSizes.sm,
+    fontSize: '14px',
     transition: 'all 0.2s ease',
 
     '&[data-active="true"]': {
       fontWeight: 700,
-      color: theme.colors.blue[6]
+      color: '#653DE9'
     },
 
     '&[data-active="false"]': {
       fontWeight: 700,
-      color: theme.colors.gray[6]
+      color: '#6A6772'
     }
   }
-}));
+};
+
+// Class names are generated once; the styles don't depend on props.
+const classes = Object.fromEntries(
+  Object.entries(styles).map(([name, style]) => [name, css(style)])
+);
+
+export const useStyles = () => ({ classes });
