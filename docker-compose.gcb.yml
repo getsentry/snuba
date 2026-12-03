@@ -58,6 +58,18 @@ services:
       - "xml:/.artifacts/${TEST_LOCATION:-tests}/${SNUBA_SETTINGS}/coverage.xml"
       - "--junit-xml"
       - "/.artifacts/${TEST_LOCATION:-tests}/${SNUBA_SETTINGS}/pytest.junit.xml"
+  # Temporary: runs the suite STRESS_REPEATS times for the ClickHouse flake.
+  snuba-test-stress:
+    <<: *test-common
+    entrypoint: python
+    command:
+      - "scripts/stress_flaky_tests.py"
+      - "--repeats"
+      - "${STRESS_REPEATS:-1}"
+      - "--workers"
+      - "${SNUBA_TEST_WORKERS:-4}"
+      - "--out"
+      - "/.artifacts/stress"
   snuba-test-migrations:
     <<: *test-common
     entrypoint: python
