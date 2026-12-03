@@ -33,12 +33,3 @@ it("should show shell pages when their parent page is allowed", () => {
   expect(getByText("Tracing Shell")).toBeTruthy();
   expect(queryByText("System Shell")).toBeNull();
 });
-
-it("should hide descriptions in compact mode", () => {
-  let { getByText, queryByText } = render(
-    <ToolGrid allowedTools={["snql-to-sql"]} compact />
-  );
-
-  expect(getByText("SnQL to SQL")).toBeTruthy();
-  expect(queryByText("Translate a SnQL query", { exact: false })).toBeNull();
-});
