@@ -536,7 +536,6 @@ jobs:
       matrix:
         version:
           [
-            "altinity-clickhouse-server:26.3.33.10001.altinitystable",
             "clickhouse-clickhouse-server:26.8.36.3",
           ]
         test_type: [snuba-test, snuba-test-migrations]
