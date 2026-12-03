@@ -130,6 +130,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ${CLICKHOUSE_REMOTE_SERVERS_CONFIG:-./test_distributed_migrations/config/clickhouse/remote_servers.xml}:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./test_distributed_migrations/config/clickhouse/compatibility.xml:/etc/clickhouse-server/users.d/compatibility.xml
     ulimits:
       nofile:
         soft: 262144
@@ -147,6 +148,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ${CLICKHOUSE_REMOTE_SERVERS_CONFIG:-./test_distributed_migrations/config/clickhouse/remote_servers.xml}:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./test_distributed_migrations/config/clickhouse/compatibility.xml:/etc/clickhouse-server/users.d/compatibility.xml
     ulimits:
       nofile:
         soft: 262144
@@ -164,6 +166,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ${CLICKHOUSE_REMOTE_SERVERS_CONFIG:-./test_distributed_migrations/config/clickhouse/remote_servers.xml}:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./test_distributed_migrations/config/clickhouse/compatibility.xml:/etc/clickhouse-server/users.d/compatibility.xml
     ulimits:
       nofile:
         soft: 262144
@@ -181,6 +184,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ${CLICKHOUSE_REMOTE_SERVERS_CONFIG:-./test_distributed_migrations/config/clickhouse/remote_servers.xml}:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./test_distributed_migrations/config/clickhouse/compatibility.xml:/etc/clickhouse-server/users.d/compatibility.xml
     ulimits:
       nofile:
         soft: 262144
@@ -198,6 +202,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ${CLICKHOUSE_REMOTE_SERVERS_CONFIG:-./test_distributed_migrations/config/clickhouse/remote_servers.xml}:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./test_distributed_migrations/config/clickhouse/compatibility.xml:/etc/clickhouse-server/users.d/compatibility.xml
     ulimits:
       nofile:
         soft: 262144

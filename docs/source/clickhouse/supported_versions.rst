@@ -35,3 +35,12 @@ put one shard on a different version. Unset ones fall back to
 Set ``CLICKHOUSE_REMOTE_SERVERS_CONFIG`` to
 ``./test_distributed_migrations/config/clickhouse/remote_servers_single_shard.xml``
 to run with a single storage shard instead of two.
+
+Every node in the multi-node cluster runs with ``compatibility = 25.8``
+(``test_distributed_migrations/config/clickhouse/compatibility.xml``), as
+production does. Among other things this turns off ``optimize_rewrite_has_to_in``,
+which 26.6 added and enables by default. It rewrites ``has(<constant array>, x)``
+to ``x IN <constant array>``, and a 26.x query node then sends ``IN`` to older
+shards that name the prepared set differently, failing the read with
+``NOT_FOUND_COLUMN_IN_BLOCK``. The ``compatibility`` setting does not help with
+the Nested column quoting difference above.
