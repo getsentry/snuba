@@ -344,7 +344,23 @@ function Client(): Client {
       const url = baseUrl + "migrations/groups";
       return fetch(url, {
         headers: { "Content-Type": "application/json" },
-      }).then((resp) => resp.json());
+      }).then((resp) => {
+        if (resp.ok) {
+          return resp.json();
+        }
+        // An error response is a JSON object, not the expected array: reject
+        // so the page shows the message instead of sorting it as groups.
+        return resp.json().then(
+          (err) => {
+            throw new Error(
+              err?.error?.message || err?.error || "Could not load migration groups"
+            );
+          },
+          () => {
+            throw new Error(`Could not load migration groups (${resp.status})`);
+          }
+        );
+      });
     },
 
     runMigration: (req: RunMigrationRequest) => {
