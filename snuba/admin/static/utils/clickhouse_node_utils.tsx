@@ -1,6 +1,9 @@
 import React from "react";
-import { SelectItem, Alert, Group, Text, Collapse as MantineCollapse } from "@mantine/core";
-import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
+import { Alert } from "@sentry/scraps/alert";
+import { Flex } from "@sentry/scraps/layout";
+import { Text } from "@sentry/scraps/text";
+import { SelectItem } from "SnubaAdmin/select";
+import { IconChevron } from "@sentry/icons/chevron";
 import { ClickhouseNodeData } from "SnubaAdmin/clickhouse_queries/types";
 
 /**
@@ -541,14 +544,14 @@ export function getErrorDomElement(
 
     bodyDOM = (
       <div>
-        <Group spacing="xs" onClick={() => setCollapseOpened((o) => !o)} style={{ cursor: 'pointer' }}>
-          {collapseOpened ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
-          <Text weight={500}>Stack Trace</Text>
-        </Group>
+        <Flex gap="xs" align="center" onClick={() => setCollapseOpened((o) => !o)} style={{ cursor: 'pointer' }}>
+          {collapseOpened ? <IconChevron direction="down" size="sm" /> : <IconChevron direction="right" size="sm" />}
+          <Text bold>Stack Trace</Text>
+        </Flex>
 
-        <MantineCollapse in={collapseOpened}>
-          <Text mt="sm">{stackTrace}</Text>
-        </MantineCollapse>
+        {collapseOpened && (
+          <Text as="div" style={{ marginTop: 12 }}>{stackTrace}</Text>
+        )}
       </div>
     );
   } else {
@@ -563,5 +566,10 @@ export function getErrorDomElement(
       ));
   }
 
-  return <Alert title={title} color="red">{bodyDOM}</Alert>;
+  return (
+    <Alert variant="danger">
+      <Text as="div" bold>{title}</Text>
+      {bodyDOM}
+    </Alert>
+  );
 }

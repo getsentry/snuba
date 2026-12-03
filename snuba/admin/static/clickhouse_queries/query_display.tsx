@@ -375,7 +375,7 @@ function QueryDisplay(props: {
       <div data-testid="execute-wrapper">
         <ExecuteButton
           label={query.sudo ? "Execute Sudo Query" : undefined}
-          color={query.sudo ? "red" : undefined}
+          variant={query.sudo ? "danger" : undefined}
           onError={handleQueryError}
           onClick={executeQuery}
           disabled={missing !== null}
