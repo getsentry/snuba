@@ -1,5 +1,9 @@
 import React from "react";
-import { Accordion, Stack, Title, Text, Group, Table } from "@mantine/core";
+import { TextArea } from "@sentry/scraps/textarea";
+import { Disclosure } from "@sentry/scraps/disclosure";
+import { Flex, Stack } from "@sentry/scraps/layout";
+import { Heading, Text } from "@sentry/scraps/text";
+import { Table } from "SnubaAdmin/table";
 
 import Client from "SnubaAdmin/api_client";
 import QueryDisplay from "SnubaAdmin/tracing/query_display";
@@ -43,11 +47,12 @@ function TracingQueries(props: { api: Client }) {
             return (
               <div key={value}>
                 {title}
-                <textarea
+                <TextArea
                   spellCheck={false}
+                  monospace
                   value={value}
                   style={{ width: "100%", height: height }}
-                  disabled
+                  readOnly
                 />
               </div>
             );
@@ -102,7 +107,7 @@ function TracingQueries(props: { api: Client }) {
       <ol style={collapsibleStyle} key={title + "-root"}>
         {profileEventRows.length > 0 && (
           <>
-            <Title order={4}>Profile Events Output</Title>
+            <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Profile Events Output</Heading>
             {profileEventRows.map((line, index) => {
               const node_name = line.split("=>")[0];
               const row = line.split("=>")[1];
@@ -117,7 +122,7 @@ function TracingQueries(props: { api: Client }) {
             <br />
           </>
         )}
-        <Title order={4}>Trace Output</Title>
+        <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Trace Output</Heading>
         {parsedLines.map((line, index) => {
           return (
             <li key={title + index}>
@@ -131,44 +136,44 @@ function TracingQueries(props: { api: Client }) {
 
   function indexSummary(value: IndexSummary): React.JSX.Element {
     return (
-      <Group>
-        <Text fw={600}>{value.table_name}: </Text>
+      <Flex gap="xl" align="center" wrap="wrap">
+        <Text bold>{value.table_name}: </Text>
         <Text>
           Index `{value.index_name}` has dropped {value.dropped_granules}/
           {value.total_granules} granules.
         </Text>
-      </Group>
+      </Flex>
     );
   }
 
   function selectSummary(value: SelectSummary): React.JSX.Element {
     return (
-      <Stack>
-        <Group>
-          <Text fw={600}>{value.table_name}:</Text>
+      <Stack gap="xl">
+        <Flex gap="xl" align="center" wrap="wrap">
+          <Text bold>{value.table_name}:</Text>
           <Text>
             Selected {value.parts_selected_by_partition_key}/{value.total_parts}{" "}
             parts by partition key
           </Text>
-        </Group>
-        <Group>
-          <Text fw={600}>{value.table_name}:</Text>
+        </Flex>
+        <Flex gap="xl" align="center" wrap="wrap">
+          <Text bold>{value.table_name}:</Text>
           <Text>
             Primary Key selected {value.parts_selected_by_primary_key} parts,{" "}
             {value.marks_selected_by_primary_key}/{value.total_marks} marks,{" "}
             {value.marks_to_read_from_ranges} total marks to process
           </Text>
-        </Group>
+        </Flex>
       </Stack>
     );
   }
 
   function streamSummary(value: StreamSummary): React.JSX.Element {
     return (
-      <Group>
-        <Text fw={600}>{value.table_name}:</Text>
+      <Flex gap="xl" align="center" wrap="wrap">
+        <Text bold>{value.table_name}:</Text>
         <Text>Processing granules using {value.streams} threads</Text>
-      </Group>
+      </Flex>
     );
   }
 
@@ -221,26 +226,26 @@ function TracingQueries(props: { api: Client }) {
       : null;
     const show_aggregating = aggregation_summaries || sorting_summaries;
     return (
-      <Accordion.Item key={value.node_name} value={value.node_name}>
-        <Accordion.Control>
-          <Title order={4}>
+      <Disclosure key={value.node_name}>
+        <Disclosure.Title>
+          <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>
             {value.node_name} {dist}: {execute ? execute.seconds : "N/A"} sec.
-          </Title>
-        </Accordion.Control>
-        <Accordion.Panel>
-          <Stack>
-            {show_filtering ? <Title order={4}>Filtering</Title> : null}
+          </Heading>
+        </Disclosure.Title>
+        <Disclosure.Content>
+          <Stack gap="xl">
+            {show_filtering ? <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Filtering</Heading> : null}
             {index_summaries}
             {select_summaries}
             {stream_summaries}
-            {show_aggregating ? <Title order={4}>Aggregating</Title> : null}
+            {show_aggregating ? <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Aggregating</Heading> : null}
             {aggregation_summaries}
             {sorting_summaries}
-            <Title order={4}>Total</Title>
+            <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Total</Heading>
             {value.execute_summaries?.map((e) => executeSummary(e))}
           </Stack>
-        </Accordion.Panel>
-      </Accordion.Item>
+        </Disclosure.Content>
+      </Disclosure>
     );
   }
 
@@ -249,7 +254,7 @@ function TracingQueries(props: { api: Client }) {
     profileEventResults?: ProfileEventsResults
   ): React.JSX.Element | undefined {
     if (!value || !value.query_summaries) {
-      return <Text>No trace data available</Text>;
+      return <Text as="p">No trace data available</Text>;
     }
 
     let dist_node: QuerySummary | undefined;
@@ -269,64 +274,41 @@ function TracingQueries(props: { api: Client }) {
     const hasProfileEvents = Object.keys(profileEvents).length > 0;
 
     return (
-      <Stack>
-        {dist_node && (
-          <Accordion chevronPosition="left">
-            {querySummary(dist_node)}
-          </Accordion>
-        )}
+      <Stack gap="xl">
+        {dist_node && querySummary(dist_node)}
         {nodes.length > 0 && (
-          <Accordion chevronPosition="left">
-            {nodes.map((q: QuerySummary) => querySummary(q))}
-          </Accordion>
+          <Stack>{nodes.map((q: QuerySummary) => querySummary(q))}</Stack>
         )}
         {!dist_node && nodes.length === 0 && (
           <Text>No query summaries available</Text>
         )}
         {hasProfileEvents && (
-          <Accordion chevronPosition="left">
-            <Accordion.Item value="profile-events" key="profile-events">
-              <Accordion.Control>
-                <Title order={4}>Profile Events Output</Title>
-              </Accordion.Control>
-              <Accordion.Panel>
-                {Object.entries(profileEvents).map(([host, event]) => (
-                  <Accordion chevronPosition="left" key={host}>
-                    <Accordion.Item value={host}>
-                      <Accordion.Control>
-                        <Title order={5}>{host}</Title>
-                      </Accordion.Control>
-                      <Accordion.Panel>
-                        <Table>
-                          <thead>
-                            <tr>
-                              <th>Event</th>
-                              <th>Number of Events</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {event.rows &&
-                              event.rows.length > 0 &&
-                              Object.entries(
-                                JSON.parse(event.rows[0]) as Record<
-                                  string,
-                                  number
-                                >
-                              ).map(([key, eventValue], rowIndex) => (
-                                <tr key={rowIndex}>
-                                  <td>{key}</td>
-                                  <td>{eventValue}</td>
-                                </tr>
-                              ))}
-                          </tbody>
-                        </Table>
-                      </Accordion.Panel>
-                    </Accordion.Item>
-                  </Accordion>
-                ))}
-              </Accordion.Panel>
-            </Accordion.Item>
-          </Accordion>
+          <Disclosure>
+            <Disclosure.Title>
+              <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Profile Events Output</Heading>
+            </Disclosure.Title>
+            <Disclosure.Content>
+              {Object.entries(profileEvents).map(([host, event]) => (
+                <Disclosure key={host}>
+                  <Disclosure.Title>
+                    <Heading as="h5" style={{ fontSize: 14, fontWeight: 600 }}>{host}</Heading>
+                  </Disclosure.Title>
+                  <Disclosure.Content>
+                    <Table
+                      headerData={["Event", "Number of Events"]}
+                      rowData={
+                        event.rows && event.rows.length > 0
+                          ? Object.entries(
+                              JSON.parse(event.rows[0]) as Record<string, number>
+                            ).map(([key, eventValue]) => [key, eventValue])
+                          : []
+                      }
+                    />
+                  </Disclosure.Content>
+                </Disclosure>
+              ))}
+            </Disclosure.Content>
+          </Disclosure>
         )}
       </Stack>
     );
