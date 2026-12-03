@@ -57,8 +57,6 @@ class MockAllocationPolicy(AllocationPolicy):
             can_run=True,
             max_threads=1,
             explanation={},
-            is_throttled=False,
-            throttle_threshold=MAX_THRESHOLD,
             rejection_threshold=MAX_THRESHOLD,
             quota_used=0,
             quota_unit=NO_UNITS,
