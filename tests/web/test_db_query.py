@@ -1204,8 +1204,8 @@ def test_idle_pardon_allows_rejected_query() -> None:
         )
     assert stats["quota_allowance"]["summary"]["is_rejected"] is False
     details = stats["quota_allowance"]["details"]["_RejectAllPolicy"]
-    assert details["can_run"] is False
-    assert details["max_threads"] == 0
+    assert details["can_run"] is True
+    assert details["max_threads"] == 10
     assert details["explanation"]["idle_pardon"] == idle.to_dict()
     quota = query_settings.get_resource_quota()
     assert quota is not None
@@ -1275,5 +1275,5 @@ def test_idle_pardon_does_not_short_circuit_remaining_policies() -> None:
         )
     assert second.called
     assert stats["quota_allowance"]["summary"]["is_rejected"] is False
-    assert stats["quota_allowance"]["details"]["_RejectAllPolicy"]["can_run"] is False
+    assert stats["quota_allowance"]["details"]["_RejectAllPolicy"]["can_run"] is True
     assert "_RecordCallPolicy" in stats["quota_allowance"]["details"]

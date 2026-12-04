@@ -4,9 +4,9 @@ import json
 import os
 from abc import ABC
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
-from enum import Enum, IntEnum, StrEnum
-from typing import Any, assert_never, cast
+from dataclasses import asdict, dataclass, replace
+from enum import Enum, StrEnum
+from typing import Any, cast
 
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from sentry_sdk import traces
@@ -57,16 +57,6 @@ class AllocationPolicyConfig(Configuration):
     pass
 
 
-class QuotaAllowanceDecision(IntEnum):
-    REJECTED = 0
-    PARDONED = 1
-    ALLOWED = 2
-
-    @property
-    def is_rejected(self) -> bool:
-        return self is QuotaAllowanceDecision.REJECTED
-
-
 @dataclass(frozen=True)
 class QuotaAllowance:
     can_run: bool
@@ -83,37 +73,6 @@ class QuotaAllowance:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
-
-    def decision(
-        self,
-        policy: AllocationPolicy,
-        load_info: LoadInfo | None,
-    ) -> QuotaAllowanceDecision:
-        if not self.can_run:
-            # Pardon a rejection only when the policy opts in, we have load info,
-            # and the cluster is below all reject ceilings. Empty thresholds never
-            # exceed, so they pardon. Missing load info => keep rejecting.
-            reject_thresholds = policy.thresholds.get("reject") or {}
-            idle_pardon = (
-                policy.is_pardonable and load_info and not load_info.exceeds(reject_thresholds)
-            )
-            return (
-                QuotaAllowanceDecision.PARDONED if idle_pardon else QuotaAllowanceDecision.REJECTED
-            )
-
-        return QuotaAllowanceDecision.ALLOWED
-
-    def threads_for(
-        self,
-        decision: QuotaAllowanceDecision,
-        policy: AllocationPolicy,
-    ) -> int:
-        """Threads this allowance contributes to the combined cap. A pardoned
-        rejection contributes the policy's full budget instead of the rejection's 0,
-        every other decision contributes what the policy asked for."""
-        if decision is QuotaAllowanceDecision.PARDONED:
-            return policy.max_threads
-        return self.max_threads
 
 
 class InvalidTenantsForAllocationPolicy(SerializableException):
@@ -389,26 +348,27 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     raise
                 return self._fail_open_allowance()
 
-            decision = allowance.decision(self, load_info)
             decision_tags = {
                 "referrer": str(tenant_ids.get("referrer", "no_referrer")),
                 "org_id": str(tenant_ids.get("organization_id", "no_org_id")),
                 "project_id": str(tenant_ids.get("project_id", "no_project_id")),
             }
-            match decision:
-                case QuotaAllowanceDecision.PARDONED:
-                    self.metrics.increment("db_request_pardoned", tags=decision_tags)
-                    allowance.explanation["idle_pardon"] = (
-                        load_info.to_dict() if load_info is not None else {}
-                    )
-                case QuotaAllowanceDecision.REJECTED:
-                    self.metrics.increment("db_request_rejected", tags=decision_tags)
-                case QuotaAllowanceDecision.ALLOWED:
-                    pass
-                case unreachable:
-                    assert_never(unreachable)
+            # Pardon a rejection only when the policy opts in, we have load info,
+            # and the cluster is below all reject ceilings. Empty thresholds never
+            # exceed, so they pardon. Missing load info => keep rejecting.
+            if (
+                not allowance.can_run
+                and self.is_pardonable
+                and load_info is not None
+                and not load_info.exceeds(self.thresholds.get("reject") or {})
+            ):
+                self.metrics.increment("db_request_pardoned", tags=decision_tags)
+                allowance = replace(allowance, can_run=True, max_threads=self.max_threads)
+                allowance.explanation["idle_pardon"] = load_info.to_dict()
+            elif not allowance.can_run:
+                self.metrics.increment("db_request_rejected", tags=decision_tags)
 
-            if decision.is_rejected and not self.is_enforced:
+            if not allowance.can_run and not self.is_enforced:
                 allowance = QuotaAllowance(
                     can_run=True,
                     max_threads=self.max_threads,

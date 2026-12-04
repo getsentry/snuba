@@ -16,7 +16,6 @@ from snuba.query.allocation_policies import (
     AllocationPolicy,
     Enforce,
     QueryResultOrError,
-    QuotaAllowanceDecision,
 )
 from snuba.query.allocation_policies.bytes_scanned_policy import (
     TERABYTE,
@@ -279,30 +278,23 @@ def test_missing_progress_bytes_counts_nothing(result: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("enforce", "load_info", "can_run", "decision"),
+    ("enforce", "load_info", "can_run"),
     [
-        pytest.param("always", IDLE, False, QuotaAllowanceDecision.REJECTED, id="always idle"),
-        pytest.param("always", BUSY, False, QuotaAllowanceDecision.REJECTED, id="always busy"),
-        pytest.param("pardon", IDLE, False, QuotaAllowanceDecision.PARDONED, id="pardon idle"),
-        pytest.param("pardon", BUSY, False, QuotaAllowanceDecision.REJECTED, id="pardon busy"),
-        pytest.param("pardon", None, False, QuotaAllowanceDecision.REJECTED, id="pardon no load"),
-        pytest.param("never", BUSY, True, QuotaAllowanceDecision.ALLOWED, id="never busy"),
+        pytest.param("always", IDLE, False, id="always idle"),
+        pytest.param("always", BUSY, False, id="always busy"),
+        pytest.param("pardon", IDLE, True, id="pardon idle"),
+        pytest.param("pardon", BUSY, False, id="pardon busy"),
+        pytest.param("pardon", None, False, id="pardon no load"),
+        pytest.param("never", BUSY, True, id="never busy"),
     ],
 )
 @pytest.mark.redis_db
-def test_enforce_over_limit(
-    enforce: str,
-    load_info: LoadInfo | None,
-    can_run: bool,
-    decision: QuotaAllowanceDecision,
-) -> None:
-    """Callers (db_query, storage routing) re-derive the decision from the
-    allowance, so check what they will see, not just can_run."""
+def test_enforce_over_limit(enforce: str, load_info: LoadInfo | None, can_run: bool) -> None:
     policy = _policy(enforce=enforce, thresholds=THRESHOLDS)
     _scan(policy, TENANT_IDS, LIMIT)
     allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID, load_info)
     assert allowance.can_run is can_run
-    assert allowance.decision(policy, load_info) is decision
+    assert allowance.max_threads == (MAX_THREADS if can_run else 0)
 
 
 def test_resolver_import_registers_bytes_scanned_policies() -> None:
