@@ -190,21 +190,37 @@ def test_rejected_system_query_says_why(sql_query: str, expected: list[str]) -> 
         assert text in message
 
 
+@pytest.mark.parametrize("sudo_mode", [False, True])
+@pytest.mark.parametrize(
+    "sql_query, statement",
+    [
+        pytest.param("DROP DATABASE scratch_db", "DROP", id="drop database"),
+        pytest.param(
+            "ALTER TABLE errors_local DELETE WHERE has(tags.key, ['a'])",
+            "ALTER",
+            id="alter the sudo pattern doesn't match",
+        ),
+    ],
+)
 @pytest.mark.events_db
-def test_disallowed_statement_in_sudo_mode_says_why() -> None:
-    # In sudo mode, validate_query lets the ALTERs that sudo allows through
-    # before this check, so whatever reaches it can't run even with sudo.
+def test_statement_sudo_cannot_run_says_why(
+    sql_query: str, statement: str, sudo_mode: bool
+) -> None:
+    # These writes aren't among the commands sudo mode runs, so the message
+    # must not tell people without sudo to turn it on.
     with pytest.raises(InvalidCustomQuery) as exc_info:
-        is_valid_system_query(
+        validate_query(
             settings.CLUSTERS[0]["host"],
             int(settings.CLUSTERS[0]["port"]),
             "errors",
-            "ALTER TABLE errors_local DELETE WHERE 1 = 0",
+            sql_query,
+            sudo_mode,
             False,
-            True,
         )
-    assert "ALTER" in exc_info.value.message
-    assert "need sudo mode" not in exc_info.value.message
+    message = exc_info.value.message
+    assert statement in message
+    assert "even with sudo" in message
+    assert "need sudo mode" not in message
 
 
 @pytest.mark.parametrize(

@@ -313,11 +313,11 @@ def is_valid_system_query(
         if any(line[0].lstrip().startswith(node) for line in explain_ast_result.results):
             if statement == "INSERT":
                 raise InvalidCustomQuery("System Queries doesn't run INSERT statements.")
-            if sudo_mode:
-                raise InvalidCustomQuery(
-                    f"System Queries can't run this {statement} statement, even with sudo."
-                )
-            raise InvalidCustomQuery(f"{statement} statements need sudo mode in System Queries.")
+            # validate_query has already handled the ALTER and DROP commands
+            # that sudo mode runs, so this one can't run with or without sudo.
+            raise InvalidCustomQuery(
+                f"System Queries can't run this {statement} statement, even with sudo."
+            )
 
     return is_query_using_only_system_tables(
         clickhouse_host, clickhouse_port, storage_name, sql_query, clusterless_mode, sudo_mode
