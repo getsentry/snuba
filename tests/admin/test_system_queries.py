@@ -161,6 +161,16 @@ def test_merge_table_function_is_rejected() -> None:
             ["INSERT"],
             id="insert",
         ),
+        pytest.param(
+            "OPTIMIZE TABLE errors_local FINAL",
+            ["OPTIMIZE", "sudo mode"],
+            id="optimize without sudo",
+        ),
+        pytest.param(
+            "SYSTEM FLUSH LOGS",
+            ["SYSTEM", "sudo mode"],
+            id="system without sudo",
+        ),
     ],
 )
 @pytest.mark.events_db

@@ -409,6 +409,12 @@ def validate_query(
     ):
         return
 
+    # Without sudo, commands like OPTIMIZE and SYSTEM would fail ClickHouse's
+    # EXPLAIN below with a syntax error, so say what they need instead.
+    if _is_command_statement(system_query_sql):
+        statement = system_query_sql.split()[0].upper()
+        raise InvalidCustomQuery(f"{statement} statements need sudo mode in System Queries.")
+
     if is_valid_system_query(
         clickhouse_host,
         clickhouse_port,
