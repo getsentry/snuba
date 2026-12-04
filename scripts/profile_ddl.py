@@ -43,6 +43,25 @@ WHERE path IN ('/', '/clickhouse', '/clickhouse/task_queue')
 ORDER BY path, name
 """
 
+ZK_EVENTS = """
+SELECT event, value
+FROM system.events
+WHERE event LIKE 'ZooKeeper%'
+ORDER BY event
+"""
+
+ZK_METRICS = """
+SELECT metric, value
+FROM system.metrics
+WHERE metric LIKE 'ZooKeeper%'
+ORDER BY metric
+"""
+
+ZK_CONNECTION = """
+SELECT *
+FROM system.zookeeper_connection
+"""
+
 ALTER_TREND = """
 SELECT
     toStartOfMinute(event_time) AS minute,
@@ -66,6 +85,9 @@ def main() -> None:
         ("alter p50 by minute", ALTER_TREND),
         ("by kind", BY_KIND),
         ("top queries", TOP_QUERIES),
+        ("zookeeper events", ZK_EVENTS),
+        ("zookeeper metrics", ZK_METRICS),
+        ("zookeeper connection", ZK_CONNECTION),
     ):
         print(f"== {title}")
         for row in connection.execute(sql).results:
