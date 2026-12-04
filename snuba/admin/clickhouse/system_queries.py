@@ -240,7 +240,8 @@ def is_query_using_only_system_tables(
 ) -> bool:
     """
     Run the EXPLAIN QUERY TREE on the given sql_query and check that the only tables
-    in the query are system tables.
+    in the query are system tables. Raises InvalidCustomQuery naming the table or
+    table function that isn't allowed.
     """
     sql_query = sql_query.strip().rstrip(";") if sql_query.endswith(";") else sql_query
     settings_clause = "" if sudo_mode else " SETTINGS allow_experimental_analyzer = 1"
@@ -262,13 +263,21 @@ def is_query_using_only_system_tables(
             line.startswith("TABLE_FUNCTION")
             and "table_function_name: clusterAllReplicas" not in line
         ):
-            return False
+            function = re.search(r"table_function_name:\s*(\w+)", line)
+            name = f" {function.group(1)}" if function else ""
+            raise InvalidCustomQuery(
+                f"System Queries doesn't allow the table function{name}. "
+                "Only clusterAllReplicas over system tables is allowed."
+            )
         if line.startswith("TABLE"):
             match = re.search(r"table_name:\s*(\S+)", line, re.IGNORECASE)
             if match:
                 table_name = match.group(1)
                 if not table_name.startswith("system."):
-                    return False
+                    raise InvalidCustomQuery(
+                        f"System Queries only reads system tables, but this query reads "
+                        f"{table_name}. To query a data table, use ClickHouse Tracing."
+                    )
 
     return True
 
@@ -283,9 +292,15 @@ def is_valid_system_query(
 ) -> bool:
     """
     Validation based on Query Tree and AST to ensure the query is a valid select query.
+    Raises InvalidCustomQuery saying why when it isn't.
     """
     explain_ast_query = f"EXPLAIN AST {sql_query}"
-    disallowed_ast_nodes = ["AlterQuery", "AlterCommand", "DropQuery", "InsertQuery"]
+    disallowed_ast_nodes = {
+        "AlterQuery": "ALTER",
+        "AlterCommand": "ALTER",
+        "DropQuery": "DROP",
+        "InsertQuery": "INSERT",
+    }
     explain_ast_result = _run_explain_on_host(
         clickhouse_host,
         clickhouse_port,
@@ -294,9 +309,15 @@ def is_valid_system_query(
         clusterless_mode,
     )
 
-    for node in disallowed_ast_nodes:
+    for node, statement in disallowed_ast_nodes.items():
         if any(line[0].lstrip().startswith(node) for line in explain_ast_result.results):
-            return False
+            if statement == "INSERT":
+                raise InvalidCustomQuery("System Queries doesn't run INSERT statements.")
+            if sudo_mode:
+                raise InvalidCustomQuery(
+                    f"System Queries can't run this {statement} statement, even with sudo."
+                )
+            raise InvalidCustomQuery(f"{statement} statements need sudo mode in System Queries.")
 
     return is_query_using_only_system_tables(
         clickhouse_host, clickhouse_port, storage_name, sql_query, clusterless_mode, sudo_mode

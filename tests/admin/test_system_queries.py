@@ -126,15 +126,75 @@ def test_invalid_system_query(sql_query: str) -> None:
 @pytest.mark.events_db
 def test_merge_table_function_is_rejected() -> None:
     # merge() is valid ClickHouse SQL. EXPLAIN succeeds, then
-    # is_query_using_only_system_tables returns False because the analyzer
+    # is_query_using_only_system_tables rejects it because the analyzer
     # does not resolve merge() to system.* tables.
-    assert not is_valid_system_query(
-        settings.CLUSTERS[0]["host"],
-        int(settings.CLUSTERS[0]["port"]),
-        "errors",
-        f"SELECT * FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
-        False,
-    )
+    with pytest.raises(InvalidCustomQuery, match="merge"):
+        is_valid_system_query(
+            settings.CLUSTERS[0]["host"],
+            int(settings.CLUSTERS[0]["port"]),
+            "errors",
+            f"SELECT * FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
+            False,
+        )
+
+
+@pytest.mark.parametrize(
+    "sql_query, expected",
+    [
+        pytest.param(
+            "SELECT count() FROM errors_local",
+            ["errors_local", "ClickHouse Tracing"],
+            id="data table",
+        ),
+        pytest.param(
+            f"SELECT count() FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
+            ["merge"],
+            id="table function",
+        ),
+        pytest.param(
+            "ALTER TABLE errors_local DELETE WHERE 1 = 0",
+            ["ALTER", "sudo"],
+            id="alter without sudo",
+        ),
+        pytest.param(
+            "INSERT INTO errors_local SELECT * FROM errors_local WHERE 0",
+            ["INSERT"],
+            id="insert",
+        ),
+    ],
+)
+@pytest.mark.events_db
+def test_rejected_system_query_says_why(sql_query: str, expected: list[str]) -> None:
+    with pytest.raises(InvalidCustomQuery) as exc_info:
+        validate_query(
+            settings.CLUSTERS[0]["host"],
+            int(settings.CLUSTERS[0]["port"]),
+            "errors",
+            sql_query,
+            False,
+            False,
+        )
+    message = exc_info.value.message
+    assert message != "Query is invalid"
+    for text in expected:
+        assert text in message
+
+
+@pytest.mark.events_db
+def test_disallowed_statement_in_sudo_mode_says_why() -> None:
+    # In sudo mode, validate_query lets the ALTERs that sudo allows through
+    # before this check, so whatever reaches it can't run even with sudo.
+    with pytest.raises(InvalidCustomQuery) as exc_info:
+        is_valid_system_query(
+            settings.CLUSTERS[0]["host"],
+            int(settings.CLUSTERS[0]["port"]),
+            "errors",
+            "ALTER TABLE errors_local DELETE WHERE 1 = 0",
+            False,
+            True,
+        )
+    assert "ALTER" in exc_info.value.message
+    assert "need sudo mode" not in exc_info.value.message
 
 
 @pytest.mark.parametrize(
