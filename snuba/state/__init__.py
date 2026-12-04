@@ -24,14 +24,10 @@ logger = logging.getLogger("snuba.state")
 
 kfk: KafkaProducer | None = None
 
-ratelimit_prefix = "snuba-ratelimit:"
-
 # Rate Limiting and Deduplication
 
 # Window for concurrent query counting
 max_query_duration_s = 60
-# Window for determining query rate
-rate_lookback_s = 60
 
 
 def _kafka_producer() -> KafkaProducer:

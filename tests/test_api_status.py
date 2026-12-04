@@ -9,11 +9,7 @@ import simplejson as json
 from snuba.clickhouse.error_codes import ErrorCodes
 from snuba.clickhouse.errors import ClickhouseError
 from snuba.state.cache.abstract import ExecutionTimeoutError
-from snuba.state.rate_limit import (
-    PROJECT_RATE_LIMIT_NAME,
-    TABLE_RATE_LIMIT_NAME,
-    RateLimitExceeded,
-)
+from snuba.state.rate_limit import TABLE_RATE_LIMIT_NAME, RateLimitExceeded
 from tests.base import BaseApiTest
 from tests.fixtures import get_raw_event
 
@@ -70,7 +66,7 @@ class TestApiCodes(BaseApiTest):
             (
                 RateLimitExceeded(
                     "stuff",
-                    scope=PROJECT_RATE_LIMIT_NAME,
+                    scope="project",
                     name="things",
                 ),
                 "rate-limited",

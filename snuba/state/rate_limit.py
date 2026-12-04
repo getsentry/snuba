@@ -1,31 +1,19 @@
 from __future__ import annotations
 
 import logging
-import sys
 import time
-import uuid
-from collections import ChainMap, namedtuple
-from collections import ChainMap as TypingChainMap
-from collections.abc import Iterator, MutableMapping, Sequence
-from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
-from types import TracebackType
 from typing import Any, cast
 
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from snuba import environment, state
 from snuba.redis import RedisClientKey, get_redis_client
-from snuba.state.sentry_options import get_option
 from snuba.utils.metrics.wrapper import MetricsWrapper
 from snuba.utils.serializable_exception import SerializableException
 
 logger = logging.getLogger("snuba.state.rate_limit")
 
-ORGANIZATION_RATE_LIMIT_NAME = "organization"
-PROJECT_RATE_LIMIT_NAME = "project"
-PROJECT_REFERRER_RATE_LIMIT_NAME = "project_referrer"
-REFERRER_RATE_LIMIT_NAME = "referrer"
 TABLE_RATE_LIMIT_NAME = "table"
 
 metrics = MetricsWrapper(environment.metrics, "api")
@@ -42,6 +30,7 @@ class RateLimitParameters:
 
     rate_limit_name: str
     bucket: str
+    # Ignored: only concurrent queries are counted. Kept so call sites need no change.
     per_second_limit: float | None
     concurrent_limit: int | None
 
@@ -61,42 +50,11 @@ class RateLimitExceeded(SerializableException):
 class RateLimitStats:
     """
     The stats returned after the rate limit is run to tell the caller about the current
-    rate and number of concurrent requests.
+    number of concurrent requests. rate is always 0, or -1 when failing open.
     """
 
     rate: float
     concurrent: int
-
-
-class RateLimitStatsContainer:
-    """
-    A container to collect stats for all the rate limits that have been run.
-    """
-
-    def __init__(self) -> None:
-        self.__stats: MutableMapping[str, RateLimitStats] = {}
-
-    def add_stats(self, rate_limit_name: str, rate_limit_stats: RateLimitStats) -> None:
-        self.__stats[rate_limit_name] = rate_limit_stats
-
-    def get_stats(self, rate_limit_name: str) -> RateLimitStats | None:
-        return self.__stats.get(rate_limit_name)
-
-    def __format_single_dict(self, name: str, stats: RateLimitStats) -> MutableMapping[str, float]:
-        return {
-            f"{name}_rate": stats.rate,
-            f"{name}_concurrent": stats.concurrent,
-        }
-
-    def to_dict(self) -> TypingChainMap[str, float]:
-        """
-        Converts the internal representation into a mapping so that it can be added to
-        the stats that are returned in the response body
-        """
-        grouped_stats = [
-            self.__format_single_dict(name, rate_limit) for name, rate_limit in self.__stats.items()
-        ]
-        return ChainMap(*grouped_stats)
 
 
 def _get_bucket_key(prefix: str, bucket: str, shard_id: int) -> str:
@@ -126,16 +84,14 @@ def rate_limit_start_request(
     params:
         rate_limit_params: RateLimitParameters(rate_limit_name, bucket, per_second_limit, concurrent_limit)
         query_id: str
-        rate_history_sec: int - How many seconds to retain completed queries for the per-second rolling window limit
+        rate_history_sec: int - How many seconds to retain completed queries before they are cleaned up
         rate_limit_shard_factor: int - How many shards to use for the rate limit buckets
         max_query_duration_s: how long we consider a query to be running before it is killed and cleaned up, defaults to state.max_query_duration_s
 
     Usage:
 
         >>> stats = rate_limit_start_request(rate_limit_params, query_id, rate_history_sec, rate_limit_shard_factor)
-        >>> if (
-        >>>    stats.rate > rate_limit_params.per_second_limit or
-        >>>    stats.concurrent > rate_limit_params.concurrent_limit):
+        >>> if stats.concurrent > rate_limit_params.concurrent_limit:
         >>>     # do what you gotta do
 
         >>> # after you're done with the thing you want to rate limit
@@ -143,7 +99,7 @@ def rate_limit_start_request(
         >>>    rate_limit_params, query_id, rate_history_sec, rate_limit_shard_factor, was_rate_limited=False)
 
     Implementation details:
-        It uses one redis sorted set to keep track of both of these limits
+        It uses one redis sorted set to keep track of running queries
         The following mapping is kept in redis:
 
             bucket: SortedSet([(timestamp1, query_id1), (timestamp2, query_id2) ...])
@@ -151,8 +107,7 @@ def rate_limit_start_request(
 
         Queries are thrown ahead in time when they start so we can count them
         as concurrent, and thrown back to their start time once they finish so
-        we can count them towards the historical rate. See the comments for
-        an example.
+        they stop counting. See the comments for an example.
 
                    time >>----->
         +-----------------------------+--------------------------------+
@@ -187,15 +142,12 @@ def rate_limit_start_request(
 
         # now = 100
         # max_query_duration_s = 30
-        # rate_lookback_s = 10
         # sorted_set (timestamps only for clarity) = [91, 94, 97, 103, 105, 130]
 
         # EXPLANATION:
         # ===========
 
         # queries that have finished running
-        # (in this example there are 3 queries in the last 10 seconds
-        #  thus the per second rate is 3/10 = 0.3)
         #      |
         #      v
         #  -----------              v--- the current query, vaulted into the future
@@ -226,12 +178,6 @@ def rate_limit_start_request(
         # * add +1 to account for rounding errors when casting to int
         pipe.expire(query_bucket, int(max_query_duration_s + rate_history_sec + 1))
 
-        if rate_limit_params.per_second_limit is not None:
-            # count queries that have finished for the per-second rate
-            for shard_i in range(rate_limit_shard_factor):
-                bucket = _get_bucket_key(rate_limit_prefix, rate_limit_params.bucket, shard_i)
-                pipe.zcount(bucket, now - state.rate_lookback_s, now)
-
         if rate_limit_params.concurrent_limit is not None:
             # count the amount queries in the "future" which tells us the amount
             # of concurrent queries
@@ -247,11 +193,6 @@ def rate_limit_start_request(
             next(pipe_results)
             next(pipe_results)
             next(pipe_results)
-
-            if rate_limit_params.per_second_limit is not None:
-                historical = sum(next(pipe_results) for _ in range(rate_limit_shard_factor))
-            else:
-                historical = 0
 
             if rate_limit_params.concurrent_limit is not None:
                 concurrent = sum(next(pipe_results) for _ in range(rate_limit_shard_factor))
@@ -271,10 +212,7 @@ def rate_limit_start_request(
             logger.exception(ex)
             return RateLimitStats(rate=-1, concurrent=-1)
 
-    per_second = historical / float(state.rate_lookback_s)
-
-    stats = RateLimitStats(rate=per_second, concurrent=concurrent)
-    return stats
+    return RateLimitStats(rate=0.0, concurrent=concurrent)
 
 
 def rate_limit_finish_request(
@@ -305,159 +243,3 @@ def rate_limit_finish_request(
         raise
     except Exception as ex:
         logger.exception(ex)
-
-
-@contextmanager
-def rate_limit(
-    rate_limit_params: RateLimitParameters,
-) -> Iterator[RateLimitStats | None]:
-    """
-    A context manager for rate limiting that allows for limiting based on:
-        * a rolling-window per-second rate
-        * the number of queries concurrently running.
-
-    usage:
-        with rate_limit(rate_limit_params) as stats:
-            do_something()
-            # will raise RateLimitExceeded if the rate limit is exceeded
-
-    """
-    # bool (0/1) flag to disable rate limits altogether
-    bypass_rate_limit = get_option("bypass_rate_limit", 0)
-    # number of seconds the timestamps are kept
-    rate_history_s = get_option("rate_history_sec", 3600)
-    # number of shards that each redis set is supposed to have. increasing this
-    # value multiplies the number of redis keys by that factor, and (on average)
-    # reduces the size of each redis set
-    rate_limit_shard_factor = get_option("rate_limit_shard_factor", 1)
-    assert rate_limit_shard_factor > 0
-
-    if bypass_rate_limit == 1:
-        yield None
-        return
-
-    query_id_uuid = uuid.uuid4()
-    query_id = str(query_id_uuid)
-
-    rate_limit_stats = rate_limit_start_request(
-        rate_limit_params,
-        query_id,
-        rate_history_s,
-        rate_limit_shard_factor,
-        state.ratelimit_prefix,
-    )
-
-    rate_limit_name = rate_limit_params.rate_limit_name
-
-    Reason = namedtuple("Reason", "scope name val limit")
-    reasons = [
-        Reason(
-            rate_limit_name,
-            "concurrent",
-            rate_limit_stats.concurrent,
-            rate_limit_params.concurrent_limit,
-        ),
-        Reason(
-            rate_limit_name,
-            "per-second",
-            rate_limit_stats.rate,
-            rate_limit_params.per_second_limit,
-        ),
-    ]
-    reason = next((r for r in reasons if r.limit is not None and r.val > r.limit), None)
-    if reason:
-        rate_limit_finish_request(
-            rate_limit_params,
-            query_id,
-            rate_limit_shard_factor,
-            True,
-            state.ratelimit_prefix,
-        )
-
-        raise RateLimitExceeded(
-            f"{reason.scope} {reason.name} of {reason.val:.0f} exceeds limit of {reason.limit:.0f}",
-            scope=reason.scope,
-            name=reason.name,
-        )
-
-    try:
-        yield rate_limit_stats
-        _, err, _ = sys.exc_info()
-        if isinstance(err, RateLimitExceeded):
-            # If another rate limiter throws an exception, it won't be propagated
-            # through this context. So check for the exception explicitly.
-            # If another rate limit was hit, we don't want to count this query
-            # against this limit.
-            rate_limit_finish_request(
-                rate_limit_params,
-                query_id,
-                rate_limit_shard_factor,
-                True,
-                state.ratelimit_prefix,
-            )
-    finally:
-        rate_limit_finish_request(
-            rate_limit_params,
-            query_id,
-            rate_limit_shard_factor,
-            False,
-            state.ratelimit_prefix,
-        )
-
-
-def _record_metrics(exc: RateLimitExceeded, rate_limit_param: RateLimitParameters) -> None:
-    """
-    Record rate limit metrics if needed.
-
-    We only record the metrics for global and table rate limits since
-    those indicate capacity of clickhouse clusters.
-
-    We get the scope and name from the message of RateLimitExceeded
-    exception since we want to know whether we exceeded the concurrent
-    or per second limit.
-    """
-    scope = str(exc.extra_data.get("scope", ""))
-    name = str(exc.extra_data.get("name", ""))
-    if scope == TABLE_RATE_LIMIT_NAME:
-        tags = {"scope": scope, "type": name, "table": rate_limit_param.bucket}
-        metrics.increment("rate-limited", tags=tags)
-
-
-class RateLimitAggregator(AbstractContextManager[RateLimitStatsContainer]):
-    """
-    Runs the rate limits provided by the `rate_limit_params` configuration object.
-
-    It runs the rate limits in the order described by `rate_limit_params`.
-    """
-
-    def __init__(self, rate_limit_params: Sequence[RateLimitParameters]) -> None:
-        self.rate_limit_params = rate_limit_params
-        self.stack = ExitStack()
-
-    def __enter__(self) -> RateLimitStatsContainer:
-        stats = RateLimitStatsContainer()
-
-        for rate_limit_param in self.rate_limit_params:
-            try:
-                child_stats = self.stack.enter_context(rate_limit(rate_limit_param))
-                if child_stats:
-                    stats.add_stats(rate_limit_param.rate_limit_name, child_stats)
-            except RateLimitExceeded as e:
-                # If an exception occurs in one of the rate limiters, the __exit__ callbacks are not
-                # called since the error happened in the __enter__ method and not in the context
-                # block itself. In the case that one of the rate limiters caught a limit, we need
-                # these exit functions to be called so we can roll back any limits that were set
-                # earlier in the stack.
-                self.__exit__(*sys.exc_info())
-                _record_metrics(e, rate_limit_param)
-                raise e
-
-        return stats
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc_val: BaseException | None,
-        exc_tb: TracebackType | None,
-    ) -> None:
-        self.stack.pop_all().close()
