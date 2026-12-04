@@ -12,6 +12,12 @@ it("should only display allowed tools", () => {
   expect(queryByText("System Queries")).toBeNull();
 });
 
+it("should show Copy Tables when System Queries is allowed", () => {
+  let { getByText } = render(<ToolGrid allowedTools={["system-queries"]} />);
+
+  expect(getByText("Copy Tables")).toBeTruthy();
+});
+
 it("should display all tools", () => {
   let { getByText } = render(
     <ToolGrid allowedTools={["snql-to-sql", "all"]} />
