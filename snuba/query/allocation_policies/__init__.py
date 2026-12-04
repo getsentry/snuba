@@ -5,7 +5,7 @@ import os
 from abc import ABC
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
-from enum import Enum, StrEnum
+from enum import StrEnum
 from typing import Any, cast
 
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -13,23 +13,13 @@ from sentry_sdk import traces
 
 from snuba import environment, settings
 from snuba.clusters.load_info import LoadInfo
-from snuba.configs.configuration import (
-    ConfigurableComponent,
-    ConfigurableComponentData,
-    Configuration,
-    ResourceIdentifier,
-    logger,
-)
-from snuba.datasets.storages.storage_key import StorageKey
+from snuba.configs.configuration import ResourceIdentifier, logger
 from snuba.utils.metrics.wrapper import MetricsWrapper
-from snuba.utils.registered_class import import_submodules_in_directory
+from snuba.utils.registered_class import RegisteredClass, import_submodules_in_directory
 from snuba.utils.sentry import SENTRY_OP
 from snuba.utils.serializable_exception import JsonSerializable, SerializableException
 from snuba.web import QueryResult
 
-IS_ENFORCED = "is_enforced"
-IS_PARDONABLE = "is_pardonable"
-MAX_THREADS = "max_threads"
 NO_UNITS = "no_units"
 NO_SUGGESTION = "no_suggestion"
 CROSS_ORG_SUGGESTION = "cross org queries do not have limits"
@@ -50,11 +40,6 @@ class QueryResultOrError:
 
     def __post_init__(self) -> None:
         assert self.query_result is not None or self.error is not None
-
-
-@dataclass()
-class AllocationPolicyConfig(Configuration):
-    pass
 
 
 @dataclass(frozen=True)
@@ -125,22 +110,13 @@ class AllocationPolicyViolations(SerializableException):
         )
 
 
-class PolicyData(ConfigurableComponentData):
-    query_type: str
-
-
-class QueryType(Enum):
-    SELECT = "select"
-    DELETE = "delete"
-
-
 class Enforce(StrEnum):
     ALWAYS = "always"
     PARDON = "pardon"
     NEVER = "never"
 
 
-class AllocationPolicy(ConfigurableComponent, ABC):
+class AllocationPolicy(ABC, metaclass=RegisteredClass):
     """Decides whether a query on a storage may run, and with how many threads.
 
     A policy counts usage per key, built from the tenant fields in ``_key_fields``.
@@ -153,7 +129,8 @@ class AllocationPolicy(ConfigurableComponent, ABC):
     handle cross-org queries, invalid tenants, enforcement, idle pardons, metrics, and
     fail open on errors. Policies are attached to queries, so they must stay pickleable.
 
-    Settings:
+    Policies are configured per resource through the ``allocation_policies``
+    sentry-option (see resolver.py). Settings, passed as constructor arguments:
 
     - limit: usage allowed per key.
     - enforce: always | pardon (runs while load is under thresholds.reject) | never.
@@ -173,6 +150,7 @@ class AllocationPolicy(ConfigurableComponent, ABC):
         enforce: Enforce | str = Enforce.ALWAYS,
         max_threads: int = DEFAULT_MAX_THREADS,
         thresholds: Mapping[str, Mapping[str, float]] | None = None,
+        # Unknown settings are ignored, so a stray key in the option never fails queries.
         **kwargs: Any,
     ) -> None:
         self._resource_identifier = storage_key
@@ -183,35 +161,22 @@ class AllocationPolicy(ConfigurableComponent, ABC):
             action: {k: float(v) for k, v in ceilings.items()}
             for action, ceilings in (thresholds or {}).items()
         }
-        self._default_config_definitions = [
-            AllocationPolicyConfig(
-                name=IS_ENFORCED,
-                description="Toggles whether or not this policy is enforced. If enforced, policy will be able to throttle/reject incoming queries. If not enforced, this policy will not throttle/reject queries if policy is triggered, but all the policy code will still run.",
-                value_type=int,
-                default=kwargs.get(IS_ENFORCED, 1),
-            ),
-            AllocationPolicyConfig(
-                name=IS_PARDONABLE,
-                description="Toggles whether rejections from this policy can be pardoned when the cluster is idle.",
-                value_type=int,
-                default=kwargs.get(IS_PARDONABLE, 1),
-            ),
-            AllocationPolicyConfig(
-                name=MAX_THREADS,
-                description="The max threads Clickhouse can use for the query.",
-                value_type=int,
-                default=max_threads,
-            ),
-        ]
-        self._overridden_additional_config_definitions = (
-            self._get_overridden_additional_config_defaults(kwargs)
-        )
 
     @classmethod
-    def create_minimal_instance(cls, resource_identifier: str) -> ConfigurableComponent:
-        return cls(
-            storage_key=ResourceIdentifier(resource_identifier),
-        )
+    def config_key(cls) -> str:
+        return cls.__name__
+
+    @classmethod
+    def class_name(cls) -> str:
+        return cls.__name__
+
+    @classmethod
+    def get_from_name(cls, name: str) -> type[AllocationPolicy]:
+        return cast(type[AllocationPolicy], cls.class_from_name(name))
+
+    def component_name(self) -> str:
+        # Prefix of every Redis key the policy writes; changing it resets counters.
+        return f"{self._resource_identifier.value}.{self.__class__.__name__}"
 
     @property
     def metrics(self) -> MetricsWrapper:
@@ -283,27 +248,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
             quota_unit=self._quota_unit,
             suggestion=suggestion,
         )
-
-    @classmethod
-    def from_kwargs(
-        cls,
-        *,
-        storage_key: str,
-        **kwargs: Any,
-    ) -> AllocationPolicy:
-        return cls(
-            storage_key=ResourceIdentifier(StorageKey(storage_key)),
-            **kwargs,
-        )
-
-    def additional_config_definitions(self) -> list[Configuration]:
-        return self._overridden_additional_config_definitions
-
-    def _additional_config_definitions(self) -> list[Configuration]:
-        return []
-
-    def _get_default_config_definitions(self) -> list[Configuration]:
-        return cast(list[Configuration], self._default_config_definitions)
 
     def get_quota_allowance(
         self,
@@ -451,14 +395,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
     @property
     def resource_identifier(self) -> ResourceIdentifier:
         return self._resource_identifier
-
-    @property
-    def query_type(self) -> QueryType:
-        return QueryType.SELECT
-
-    def to_dict(self) -> PolicyData:
-        base_data = super().to_dict()
-        return PolicyData(**base_data, query_type=self.query_type.value)
 
 
 class PassthroughPolicy(AllocationPolicy):
