@@ -147,6 +147,11 @@ def test_merge_table_function_is_rejected() -> None:
             id="data table",
         ),
         pytest.param(
+            "SELECT count() FROM errors_local FINAL",
+            ["errors_local. To query a data table", "ClickHouse Tracing"],
+            id="data table with FINAL",
+        ),
+        pytest.param(
             f"SELECT count() FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
             ["merge"],
             id="table function",

@@ -270,7 +270,7 @@ def is_query_using_only_system_tables(
                 "Only clusterAllReplicas over system tables is allowed."
             )
         if line.startswith("TABLE"):
-            match = re.search(r"table_name:\s*(\S+)", line, re.IGNORECASE)
+            match = re.search(r"table_name:\s*([^\s,]+)", line, re.IGNORECASE)
             if match:
                 table_name = match.group(1)
                 if not table_name.startswith("system."):
