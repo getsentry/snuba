@@ -129,24 +129,26 @@ def _histogram(
     point_min_max: tuple[float, float] | None = None,
     server_sample_rate: float = 1.0,
 ) -> bytes:
-    """A histogram point as Relay writes it, with buckets of (lower, upper, count)."""
-    # each bucket's share of the sum is proportional to count * midpoint
-    sum_shares = [count * (lower + upper) / 2 for lower, upper, count in buckets]
-    if total is not None:
-        sum_shares = [share * total / sum(sum_shares) for share in sum_shares]
+    """
+    A histogram point as Relay writes it, with buckets of (lower, upper, count). Without a
+    total, the point has no sum and its value is the average of the bucket midpoints.
+    """
     count = sum(count for _, _, count in buckets)
     attributes = {
         "sentry._internal.bucket_lowers": _array([float(b[0]) for b in buckets]),
         "sentry._internal.bucket_uppers": _array([float(b[1]) for b in buckets]),
         "sentry._internal.bucket_counts": _array([b[2] for b in buckets]),
-        "sentry._internal.bucket_sum_shares": _array(sum_shares),
         "sentry._internal.histogram_count": AnyValue(int_value=count),
-        "sentry._internal.histogram_sum": AnyValue(double_value=sum(sum_shares)),
     }
+    if total is not None:
+        attributes["sentry._internal.histogram_sum"] = AnyValue(double_value=total)
+        value = total / count
+    else:
+        value = sum(c * (lower + upper) / 2 for lower, upper, c in buckets) / count
     if point_min_max is not None:
         attributes["sentry._internal.histogram_min"] = AnyValue(double_value=point_min_max[0])
         attributes["sentry._internal.histogram_max"] = AnyValue(double_value=point_min_max[1])
-    return _row(metric_name, sum(sum_shares) / count, attributes, server_sample_rate)
+    return _row(metric_name, value, attributes, server_sample_rate)
 
 
 def _exemplar(metric_name: str) -> bytes:
@@ -175,6 +177,8 @@ def setup_histograms(eap: None, redis_db: None) -> None:
             _row("plain", 10),
             _row("plain", 20),
             _histogram("sampled", [(0, 10, 3)], server_sample_rate=0.5),
+            # OTLP's sum is optional, the midpoints estimate it as 2 * 5 + 2 * 15 = 40
+            _histogram("no_sum", [(0, 10, 2), (10, 20, 2)]),
         ],
     )
 
@@ -326,6 +330,10 @@ class TestHistogramAggregation(BaseApiTest):
         # sampled rows are weighted by their sample rate
         assert result["sampled"]["FUNCTION_COUNT"] == 6
         assert result["sampled"]["FUNCTION_MAX"] == 10
+        assert result["sampled"]["FUNCTION_SUM"] == pytest.approx(30)
+        # a point without a sum is estimated from its value and count
+        assert result["no_sum"]["FUNCTION_SUM"] == pytest.approx(40)
+        assert result["no_sum"]["FUNCTION_AVG"] == pytest.approx(10)
 
     def test_value_filter_is_rejected(self) -> None:
         # it would apply to the mean of each histogram point
