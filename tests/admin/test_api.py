@@ -229,6 +229,28 @@ def test_predefined_system_queries(admin_api: FlaskClient) -> None:
 
 @pytest.mark.redis_db
 @pytest.mark.events_db
+def test_system_query_on_data_table_says_why(admin_api: FlaskClient) -> None:
+    _, host, port = get_node_for_table(admin_api, "errors")
+    response = admin_api.post(
+        "/run_clickhouse_system_query",
+        headers={"Content-Type": "application/json"},
+        data=json.dumps(
+            {
+                "host": host,
+                "port": port,
+                "storage": "errors_ro",
+                "sql": "SELECT count() FROM errors_local",
+            }
+        ),
+    )
+    assert response.status_code == 400
+    error = json.loads(response.data)["error"]
+    assert "errors_local" in error
+    assert "ClickHouse Tracing" in error
+
+
+@pytest.mark.redis_db
+@pytest.mark.events_db
 def test_sudo_system_query(admin_api: FlaskClient) -> None:
     _, host, port = get_node_for_table(admin_api, "errors")
     response = admin_api.post(
