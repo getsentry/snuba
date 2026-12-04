@@ -17,6 +17,7 @@ from snuba import settings
 from snuba.admin.audit_log.action import AuditLogAction
 from snuba.admin.auth import USER_HEADER_KEY
 from snuba.admin.auth_roles import DEFAULT_ROLES, ROLES
+from snuba.admin.clickhouse.predefined_querylog_queries import QuerylogQuery
 from snuba.admin.user import AdminUser
 from snuba.datasets.factory import get_enabled_dataset_names
 from snuba.datasets.schemas.tables import TableSchema
@@ -411,22 +412,20 @@ def _fill_querylog_inputs(sql: str) -> str:
     return re.sub(r"\{\{(\w+)\}\}", value, sql)
 
 
+@pytest.mark.parametrize(
+    "query",
+    [pytest.param(query, id=query.config_key()) for query in QuerylogQuery.all_classes()],
+)
 @pytest.mark.redis_db
 @pytest.mark.clickhouse_db
-def test_predefined_querylog_queries_run(admin_api: FlaskClient) -> None:
-    response = admin_api.get("/querylog_queries")
-    assert response.status_code == 200
-
-    failures: dict[str, str] = {}
-    for query in json.loads(response.data):
-        result = admin_api.post(
-            "/clickhouse_querylog_query",
-            headers={"Content-Type": "application/json", USER_HEADER_KEY: "test"},
-            data=json.dumps({"sql": _fill_querylog_inputs(query["sql"])}),
-        )
-        if result.status_code != 200:
-            failures[query["name"]] = f"{result.status_code}: {result.get_data(as_text=True)[:200]}"
-    assert failures == {}
+def test_predefined_querylog_query_runs(admin_api: FlaskClient, query: type[QuerylogQuery]) -> None:
+    # to_json() is what /querylog_queries serves to the admin UI.
+    result = admin_api.post(
+        "/clickhouse_querylog_query",
+        headers={"Content-Type": "application/json", USER_HEADER_KEY: "test"},
+        data=json.dumps({"sql": _fill_querylog_inputs(query.to_json()["sql"])}),
+    )
+    assert result.status_code == 200, result.get_data(as_text=True)[:200]
 
 
 @pytest.mark.redis_db
