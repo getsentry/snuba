@@ -5,7 +5,8 @@ Pushes to master test the tip of Sentry's master and record it in the
 `sentry-sha` artifact. PRs test the revision of the newest master run whose
 `sentry` jobs all passed, so a Sentry change that breaks those tests blocks
 the pin from advancing instead of failing every Snuba PR. When no such run is
-found, PRs fall back to the tip of Sentry's master.
+found, or the GitHub API lookup fails, PRs fall back to the tip of Sentry's
+master.
 
 Env: GITHUB_EVENT_NAME, GITHUB_REPOSITORY, GITHUB_TOKEN, GITHUB_OUTPUT,
 SHA_FILE (where pushes write the revision for the artifact).
@@ -19,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Callable
@@ -27,7 +29,7 @@ from typing import Any
 ARTIFACT = "sentry-sha"
 ARTIFACT_FILE = "sentry-sha.txt"
 SENTRY_JOB_PREFIX = "sentry ("
-RUNS_TO_SEARCH = 30
+ARTIFACTS_TO_SEARCH = 20
 SHA_PATTERN = re.compile(r"[0-9a-f]{40}")
 
 Fetch = Callable[[str], bytes]
@@ -55,24 +57,24 @@ def sentry_jobs_passed(jobs: list[dict[str, Any]]) -> bool:
 
 
 def known_good_sha(fetch: Fetch, repo: str) -> str | None:
+    """The revision in the newest master `sentry-sha` artifact whose run's
+    `sentry` jobs all passed. Only pushes to master upload that artifact."""
     api = f"https://api.github.com/repos/{repo}/actions"
-    runs = json.loads(
-        fetch(
-            f"{api}/workflows/ci.yml/runs?branch=master&event=push"
-            f"&status=completed&per_page={RUNS_TO_SEARCH}"
-        )
-    )["workflow_runs"]
-    for run in runs:
+    artifacts = json.loads(
+        fetch(f"{api}/artifacts?name={ARTIFACT}&per_page={ARTIFACTS_TO_SEARCH}")
+    )["artifacts"]
+    for artifact in artifacts:
+        run = artifact["workflow_run"]
+        if (
+            artifact["expired"]
+            or run["head_branch"] != "master"
+            or run["head_repository_id"] != run["repository_id"]
+        ):
+            continue
         jobs = json.loads(fetch(f"{api}/runs/{run['id']}/jobs?per_page=100"))["jobs"]
         if not sentry_jobs_passed(jobs):
             continue
-        artifacts = json.loads(fetch(f"{api}/runs/{run['id']}/artifacts?name={ARTIFACT}"))[
-            "artifacts"
-        ]
-        live = [a for a in artifacts if not a["expired"]]
-        if not live:
-            continue
-        with zipfile.ZipFile(io.BytesIO(fetch(live[0]["archive_download_url"]))) as archive:
+        with zipfile.ZipFile(io.BytesIO(fetch(artifact["archive_download_url"]))) as archive:
             return validated(archive.read(ARTIFACT_FILE).decode().strip())
     return None
 
@@ -82,7 +84,7 @@ def github_fetch(token: str) -> Fetch:
         request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json"})
         # Not sent on to the storage host that artifact downloads redirect to.
         request.add_unredirected_header("Authorization", f"Bearer {token}")
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=10) as response:
             body: bytes = response.read()
             return body
 
@@ -96,9 +98,13 @@ def main() -> int:
             f.write(f"{sha}\n")
     else:
         fetch = github_fetch(os.environ["GITHUB_TOKEN"])
-        pinned = known_good_sha(fetch, os.environ["GITHUB_REPOSITORY"])
+        try:
+            pinned = known_good_sha(fetch, os.environ["GITHUB_REPOSITORY"])
+        except urllib.error.URLError as e:
+            print(f"::warning::Looking up the pinned Sentry revision failed: {e}")
+            pinned = None
         if pinned is None:
-            print("::warning::No master run with passing sentry jobs; using Sentry's master tip.")
+            print("::warning::No pinned Sentry revision; using Sentry's master tip.")
         sha = pinned or sentry_master_tip()
     print(f"getsentry/sentry revision: {sha}")
     with open(os.environ["GITHUB_OUTPUT"], "a") as f:
