@@ -73,10 +73,10 @@ services:
   # from the ClickHouse image, which is multi-arch, so CI can run on arm64.
   # It doesn't follow CLICKHOUSE_IMAGE: keeper.xml uses a 26.8+ setting.
   zookeeper:
-    image: "ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3"
+    image: "${KEEPER_IMAGE:-ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3}"
     entrypoint: ["clickhouse-keeper", "--config-file=/etc/clickhouse-keeper/keeper_config.xml"]
     volumes:
-      - ./config/clickhouse/keeper.xml:/etc/clickhouse-keeper/keeper_config.xml
+      - ${KEEPER_CONFIG:-./config/clickhouse/keeper.xml}:/etc/clickhouse-keeper/keeper_config.xml
   # KRaft mode, like sentry-shared-kafka in devservices. 6.2.0 is amd64-only.
   kafka:
     image: "ghcr.io/getsentry/image-mirror-confluentinc-cp-kafka:7.5.0"
@@ -108,6 +108,7 @@ services:
       - ./config/clickhouse/macros.xml:/etc/clickhouse-server/config.d/macros.xml
       - ./config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ./config/clickhouse/remote_servers.xml:/etc/clickhouse-server/config.d/remote_servers.xml
+      - ${CLICKHOUSE_CONFIG_EXTRA:-./config/clickhouse/config-empty.xml}:/etc/clickhouse-server/config.d/extra.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
       - ./config/clickhouse/async-insert.xml:/etc/clickhouse-server/users.d/async-insert.xml
     ulimits:

@@ -1,0 +1,7 @@
+<clickhouse>
+    <distributed_ddl>
+        <path>/clickhouse/task_queue/ddl</path>
+        <cleanup_delay_period>5</cleanup_delay_period>
+        <max_tasks_in_queue>50</max_tasks_in_queue>
+    </distributed_ddl>
+</clickhouse>
