@@ -109,6 +109,7 @@ services:
       - ./config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ./config/clickhouse/remote_servers.xml:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./config/clickhouse/async-insert.xml:/etc/clickhouse-server/users.d/async-insert.xml
     ulimits:
       nofile:
         soft: 262144
@@ -127,6 +128,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ./test_distributed_migrations/config/clickhouse/remote_servers.xml:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./config/clickhouse/async-insert.xml:/etc/clickhouse-server/users.d/async-insert.xml
     ulimits:
       nofile:
         soft: 262144
@@ -144,6 +146,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ./test_distributed_migrations/config/clickhouse/remote_servers.xml:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./config/clickhouse/async-insert.xml:/etc/clickhouse-server/users.d/async-insert.xml
     ulimits:
       nofile:
         soft: 262144
@@ -161,6 +164,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ./test_distributed_migrations/config/clickhouse/remote_servers.xml:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./config/clickhouse/async-insert.xml:/etc/clickhouse-server/users.d/async-insert.xml
     ulimits:
       nofile:
         soft: 262144
@@ -178,6 +182,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ./test_distributed_migrations/config/clickhouse/remote_servers.xml:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./config/clickhouse/async-insert.xml:/etc/clickhouse-server/users.d/async-insert.xml
     ulimits:
       nofile:
         soft: 262144
@@ -195,6 +200,7 @@ services:
       - ./test_distributed_migrations/config/clickhouse/zookeeper.xml:/etc/clickhouse-server/config.d/zookeeper.xml
       - ./test_distributed_migrations/config/clickhouse/remote_servers.xml:/etc/clickhouse-server/config.d/remote_servers.xml
       - ./config/clickhouse/default-password.xml:/etc/clickhouse-server/users.d/default-password.xml
+      - ./config/clickhouse/async-insert.xml:/etc/clickhouse-server/users.d/async-insert.xml
     ulimits:
       nofile:
         soft: 262144
