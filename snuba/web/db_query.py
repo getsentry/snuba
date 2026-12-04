@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import logging
 import random
 import uuid
@@ -854,15 +853,8 @@ def _apply_allocation_policies_quota(
             allowance = allocation_policy.get_quota_allowance(
                 attribution_info.tenant_ids, query_id, load_info
             )
-            decision = allowance.decision(allocation_policy, load_info)
             quota_allowances[allocation_policy.class_name()] = allowance
-            span.set_attribute(
-                "quota_allowance",
-                json.dumps(
-                    quota_allowances[allocation_policy.class_name()].to_dict(), default=repr
-                ),
-            )
-            if decision.is_rejected:
+            if not allowance.can_run:
                 can_run = False
                 min_threads_across_policies = 0
                 rejection_quota_and_policy = _QuotaAndPolicy(
@@ -870,9 +862,7 @@ def _apply_allocation_policies_quota(
                     policy=allocation_policy,
                 )
                 break
-            min_threads_across_policies = min(
-                min_threads_across_policies, allowance.threads_for(decision, allocation_policy)
-            )
+            min_threads_across_policies = min(min_threads_across_policies, allowance.max_threads)
 
         allowance_dicts = {
             key: quota_allowance.to_dict() for key, quota_allowance in quota_allowances.items()

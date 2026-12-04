@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import os
 from abc import ABC
 from collections.abc import Callable, Iterable
@@ -452,20 +451,16 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
     def _get_combined_allocation_policies_recommendations(
         self,
         recommendations: dict[str, QuotaAllowance],
-        policies: list[AllocationPolicy],
-        load_info: LoadInfo | None,
     ) -> CombinedAllocationPoliciesRecommendations:
         # decides how to combine the recommendations from the allocation policies
         can_run = True
         thread_cap = MAX_THRESHOLD
-        for policy in policies:
-            qa = recommendations[policy.class_name()]
-            decision = qa.decision(policy, load_info)
-            can_run = can_run and not decision.is_rejected
-            if decision.is_rejected:
+        for qa in recommendations.values():
+            can_run = can_run and qa.can_run
+            if not qa.can_run:
                 thread_cap = 0
             else:
-                thread_cap = min(thread_cap, qa.threads_for(decision, policy))
+                thread_cap = min(thread_cap, qa.max_threads)
 
         return CombinedAllocationPoliciesRecommendations(
             can_run=can_run,
@@ -479,21 +474,11 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
     ) -> dict[str, QuotaAllowance]:
         recommendations: dict[str, QuotaAllowance] = {}
         for allocation_policy in policies:
-            allocation_policy_name = allocation_policy.class_name()
-            with traces.start_span(
-                name=allocation_policy_name,
-                attributes={SENTRY_OP: "allocation_policy.get_quota_allowance"},
-            ) as span:
-                recommendations[allocation_policy_name] = allocation_policy.get_quota_allowance(
-                    routing_context.tenant_ids,
-                    routing_context.query_id,
-                    routing_context.cluster_load_info,
-                )
-                # QuotaAllowance isn't a valid attribute value; serialize it.
-                span.set_attribute(
-                    f"{allocation_policy_name}_quota_allowance",
-                    json.dumps(recommendations[allocation_policy_name].to_dict(), default=repr),
-                )
+            recommendations[allocation_policy.class_name()] = allocation_policy.get_quota_allowance(
+                routing_context.tenant_ids,
+                routing_context.query_id,
+                routing_context.cluster_load_info,
+            )
         return recommendations
 
     @final
@@ -516,9 +501,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
                 )
                 combined_allocation_policies_recommendations = (
                     self._get_combined_allocation_policies_recommendations(
-                        routing_context.allocation_policies_recommendations,
-                        policies,
-                        routing_context.cluster_load_info,
+                        routing_context.allocation_policies_recommendations
                     )
                 )
 

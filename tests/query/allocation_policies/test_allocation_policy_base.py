@@ -431,13 +431,12 @@ def test_is_pardonable_overrides_can_run_when_idle() -> None:
         "referrer": "some_referrer",
     }
     idle = LoadInfo(cluster_load=0.0, concurrent_queries=0)
-    # No load info => rejected; idle load within thresholds => pardoned. Pardon is
-    # observable via the idle_pardon explanation + db_request_pardoned metric, not
-    # a flipped can_run (the caller honours the decision).
+    # No load info => rejected; idle load within thresholds => pardoned, which runs
+    # with the policy's full max_threads.
     assert reject_policy.get_quota_allowance(tenant_ids, "deadbeef").can_run is False
     pardoned = reject_policy.get_quota_allowance(tenant_ids, "deadbeef", idle)
-    assert pardoned.can_run is False
-    assert pardoned.max_threads == 0
+    assert pardoned.can_run is True
+    assert pardoned.max_threads == reject_policy.max_threads
     assert pardoned.explanation["idle_pardon"] == idle.to_dict()
 
     pardoned_metrics = get_recorded_metric_calls(
