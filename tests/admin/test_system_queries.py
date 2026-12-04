@@ -158,7 +158,7 @@ def test_merge_table_function_is_rejected() -> None:
         ),
         pytest.param(
             "ALTER TABLE errors_local DELETE WHERE 1 = 0",
-            ["ALTER", "sudo"],
+            ["ALTER", "need sudo mode"],
             id="alter without sudo",
         ),
         pytest.param(
