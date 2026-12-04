@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 from snuba.admin.clickhouse.common import PreDefinedQuery
+from snuba.datasets.schemas.tables import TableSchema
 from snuba.datasets.storages.factory import get_storage
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.utils.registered_class import RegisteredClass
 
 
 def _querylog_table_name() -> str:
-    return get_storage(StorageKey.QUERYLOG).get_schema().get_table_name()
+    schema = get_storage(StorageKey.QUERYLOG).get_schema()
+    assert isinstance(schema, TableSchema)
+    return schema.get_table_name()
 
 
 class QuerylogQuery(PreDefinedQuery, metaclass=RegisteredClass):

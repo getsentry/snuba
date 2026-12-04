@@ -16,7 +16,7 @@ from snuba.configs.configuration import ResourceIdentifier
 from snuba.datasets.deletion_settings import DeletionSettings
 from snuba.datasets.readiness_state import ReadinessState
 from snuba.datasets.schemas import Schema
-from snuba.datasets.schemas.tables import TableSchema, WritableTableSchema, WriteFormat
+from snuba.datasets.schemas.tables import WritableTableSchema, WriteFormat
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.datasets.table_storage import KafkaStreamLoader, TableWriter
 from snuba.query.allocation_policies import AllocationPolicy
@@ -131,7 +131,7 @@ class ReadableTableStorage(ReadableStorage):
         self,
         storage_key: StorageKey,
         storage_set_key: StorageSetKey,
-        schema: TableSchema,
+        schema: Schema,
         readiness_state: ReadinessState,
         query_processors: Sequence[ClickhouseQueryProcessor] | None = None,
         deletion_settings: DeletionSettings | None = None,
@@ -142,7 +142,6 @@ class ReadableTableStorage(ReadableStorage):
         required_time_column: str | None = None,
     ) -> None:
         self.__storage_key = storage_key
-        self.__table_schema = schema
         self.__query_processors = query_processors or []
         self.__deletion_settings = deletion_settings or DeletionSettings(
             is_enabled=0, tables=[], bulk_delete_only=False, allowed_columns=[]
@@ -160,9 +159,6 @@ class ReadableTableStorage(ReadableStorage):
 
     def get_storage_key(self) -> StorageKey:
         return self.__storage_key
-
-    def get_schema(self) -> TableSchema:
-        return self.__table_schema
 
     def get_query_processors(self) -> Sequence[ClickhouseQueryProcessor]:
         return self.__query_processors
@@ -189,7 +185,7 @@ class WritableTableStorage(ReadableTableStorage, WritableStorage):
         storage_key: StorageKey,
         storage_set_key: StorageSetKey,
         readiness_state: ReadinessState,
-        schema: TableSchema,
+        schema: Schema,
         query_processors: Sequence[ClickhouseQueryProcessor],
         stream_loader: KafkaStreamLoader,
         mandatory_condition_checkers: Sequence[ConditionChecker] | None = None,

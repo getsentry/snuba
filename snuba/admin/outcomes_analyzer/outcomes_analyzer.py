@@ -1,3 +1,5 @@
+from typing import cast
+
 from snuba.admin.audit_log.query import audit_log
 from snuba.admin.clickhouse.common import (
     get_ro_query_node_connection,
@@ -5,6 +7,7 @@ from snuba.admin.clickhouse.common import (
 )
 from snuba.clickhouse.pool import ClickhouseResult
 from snuba.clusters.cluster import ClickhouseClientSettings
+from snuba.datasets.schemas.tables import TableSchema
 from snuba.datasets.storages.factory import get_storage
 from snuba.datasets.storages.storage_key import StorageKey
 
@@ -26,7 +29,7 @@ def _stringify_result(result: ClickhouseResult) -> ClickhouseResult:
 def _allowed_tables() -> set[str]:
     tables: set[str] = set()
     for storage_key in _OUTCOMES_STORAGE_KEYS:
-        schema = get_storage(storage_key).get_schema()
+        schema = cast(TableSchema, get_storage(storage_key).get_schema())
         tables.add(schema.get_local_table_name())
         tables.add(schema.get_dist_table_name())
     return tables
