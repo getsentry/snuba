@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 from snuba.admin.clickhouse.common import PreDefinedQuery
 from snuba.datasets.schemas.tables import TableSchema
 from snuba.datasets.storages.factory import get_storage
@@ -8,8 +10,7 @@ from snuba.utils.registered_class import RegisteredClass
 
 
 def _querylog_table_name() -> str:
-    schema = get_storage(StorageKey.QUERYLOG).get_schema()
-    assert isinstance(schema, TableSchema)
+    schema = cast(TableSchema, get_storage(StorageKey.QUERYLOG).get_schema())
     return schema.get_table_name()
 
 
