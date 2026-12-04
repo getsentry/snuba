@@ -275,7 +275,7 @@ jobs:
             docker load --input /tmp/docker-deps/deps.tar
           fi
           images=(
-            "ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable"
+            "ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3"
             "ghcr.io/getsentry/image-mirror-confluentinc-cp-kafka:7.5.0"
             "ghcr.io/getsentry/image-mirror-valkey-valkey:8.0.12"
           )
@@ -346,7 +346,7 @@ jobs:
             docker load --input /tmp/docker-deps/deps.tar
           fi
           images=(
-            "ghcr.io/getsentry/image-mirror-altinity-clickhouse-server:25.8.33.10002.altinitystable"
+            "ghcr.io/getsentry/image-mirror-clickhouse-clickhouse-server:26.8.36.3"
             "ghcr.io/getsentry/image-mirror-confluentinc-cp-kafka:7.5.0"
             "ghcr.io/getsentry/image-mirror-valkey-valkey:8.0.12"
           )
@@ -536,9 +536,6 @@ jobs:
       matrix:
         version:
           [
-            "altinity-clickhouse-server:25.8.16.10001.altinitystable",
-            "altinity-clickhouse-server:25.8.33.10002.altinitystable",
-            "altinity-clickhouse-server:26.3.33.10001.altinitystable",
             "clickhouse-clickhouse-server:26.8.36.3",
           ]
         test_type: [snuba-test, snuba-test-migrations]

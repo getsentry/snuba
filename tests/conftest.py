@@ -511,6 +511,13 @@ def _drop_tables() -> None:
         )
         connection.command(f"DROP DATABASE IF EXISTS {database_name};")
         connection.command(f"CREATE DATABASE {database_name};")
+        # On ClickHouse 26.8, ALTERs that run a mutation get slower the longer
+        # one Keeper session lives through tables being dropped and recreated.
+        # A fresh session is fast again, so give each test that rebuilds the
+        # tables its own. Reconnecting drops the session under every query on
+        # the server, so skip it when other pytest-xdist workers share it.
+        if "PYTEST_XDIST_WORKER" not in os.environ and _node_has_keeper(connection, node):
+            connection.command("SYSTEM RECONNECT ZOOKEEPER")
 
 
 @pytest.fixture

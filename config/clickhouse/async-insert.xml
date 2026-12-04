@@ -1,0 +1,12 @@
+<!--
+  ClickHouse 26.2 turned async_insert on by default. Every migration status
+  write then waits for an async flush, which slows the migration tests. Keep
+  the old synchronous default for the CI servers in docker-compose.gcb.yml.
+-->
+<clickhouse>
+    <profiles>
+        <default>
+            <async_insert>0</async_insert>
+        </default>
+    </profiles>
+</clickhouse>
