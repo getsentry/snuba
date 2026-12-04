@@ -1,0 +1,14 @@
+<clickhouse>
+  <!--
+    Production runs with compatibility = 25.8. Among other defaults this turns off
+    optimize_rewrite_has_to_in (new and on by default in 26.6), which rewrites
+    has(<constant array>, x) to x IN <constant array>. With it on, a 26.8 query node
+    sends IN to 25.8 shards, the two versions name the prepared set differently, and
+    distributed reads fail with NOT_FOUND_COLUMN_IN_BLOCK.
+  -->
+  <profiles>
+    <default>
+      <compatibility>25.8</compatibility>
+    </default>
+  </profiles>
+</clickhouse>

@@ -1,14 +1,20 @@
 import importlib
 import json
+import os
 import time
+from unittest import mock
 
 import pytest
 
 from snuba import settings
+from snuba.clickhouse.pool import ClickhousePool
 from snuba.clusters import cluster
 from snuba.clusters.cluster import ClickhouseClientSettings, ClickhouseCluster
+from snuba.clusters.storage_sets import StorageSetKey
+from snuba.core.initialize import initialize_snuba
 from snuba.environment import setup_sentry
 from snuba.migrations import runner
+from snuba.migrations.migration_utilities import ClickhouseVersion
 from snuba.settings import settings_test_distributed_migrations
 
 
@@ -28,6 +34,13 @@ def pytest_configure() -> None:
 
     importlib.reload(cluster)
     importlib.reload(runner)
+
+    # The RPC tests import modules that need the entity keys registered and
+    # sentry-options pointed at the in-repo schemas, as tests/conftest.py does.
+    os.environ["SENTRY_OPTIONS_DIR"] = os.path.join(
+        os.path.dirname(__file__), os.pardir, "sentry-options"
+    )
+    initialize_snuba()
 
     print(
         "\nclusters:\n",
@@ -66,8 +79,47 @@ def pytest_configure() -> None:
     run_setup_migrations()
 
 
+def _lowest_clickhouse_version(
+    storage_set: StorageSetKey, clickhouse: ClickhousePool | None
+) -> ClickhouseVersion:
+    """
+    Stand-in for get_clickhouse_version_for_storage_set that tolerates storage
+    nodes on different versions. The mid-rollout cell of the
+    clickhouse-mixed-versions CI job has one shard on each version, and the
+    real helper refuses to pick one. Use the oldest version, so a
+    version-gated migration emits DDL that every node accepts.
+    """
+    if clickhouse is not None:
+        connections = [clickhouse]
+    else:
+        storage_cluster = cluster.get_cluster(storage_set)
+        connections = [
+            storage_cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
+            for node in storage_cluster.get_local_nodes()
+        ]
+    versions = []
+    for connection in connections:
+        major, minor, *_ = str(connection.execute("SELECT version()").results[0][0]).split(".")
+        versions.append((int(major), int(minor)))
+    return min(versions)
+
+
 def run_setup_migrations() -> None:
     from snuba.migrations.runner import Runner
 
     print("running setup migrations for distributed tests")
-    Runner().run_all(force=True)
+    # 0053 imports the helper by name, so patch it there too. Its module name
+    # starts with a digit, which mock.patch's dotted-path lookup rejects.
+    eap_0053 = importlib.import_module(
+        "snuba.snuba_migrations.events_analytics_platform.0053_alter_deletes_workload_max_threads"
+    )
+    with (
+        mock.patch(
+            "snuba.migrations.migration_utilities.get_clickhouse_version_for_storage_set",
+            _lowest_clickhouse_version,
+        ),
+        mock.patch.object(
+            eap_0053, "get_clickhouse_version_for_storage_set", _lowest_clickhouse_version
+        ),
+    ):
+        Runner().run_all(force=True)
