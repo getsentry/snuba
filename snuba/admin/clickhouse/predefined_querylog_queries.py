@@ -6,11 +6,6 @@ from snuba.datasets.storages.factory import get_storage
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.utils.registered_class import RegisteredClass
 
-# The queries below say FROM QUERYLOG_TABLE instead of naming a table. The
-# querylog table is querylog_dist on a distributed cluster and querylog_local
-# on a single node, and regions differ, so to_json() puts in this region's name.
-_TABLE_PLACEHOLDER = "QUERYLOG_TABLE"
-
 
 def _querylog_table_name() -> str:
     schema = get_storage(StorageKey.QUERYLOG).get_schema()
@@ -26,7 +21,10 @@ class QuerylogQuery(PreDefinedQuery, metaclass=RegisteredClass):
     @classmethod
     def to_json(cls) -> dict[str, str]:
         payload = super().to_json()
-        payload["sql"] = payload["sql"].replace(_TABLE_PLACEHOLDER, _querylog_table_name())
+        # The queries below say FROM QUERYLOG_TABLE instead of naming a table. The
+        # querylog table is querylog_dist on a distributed cluster and querylog_local
+        # on a single node, and regions differ, so put in this region's name.
+        payload["sql"] = payload["sql"].replace("QUERYLOG_TABLE", _querylog_table_name())
         return payload
 
 
