@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest import mock
@@ -16,8 +17,12 @@ from snuba import settings
 from snuba.admin.audit_log.action import AuditLogAction
 from snuba.admin.auth import USER_HEADER_KEY
 from snuba.admin.auth_roles import DEFAULT_ROLES, ROLES
+from snuba.admin.clickhouse.predefined_querylog_queries import QuerylogQuery
 from snuba.admin.user import AdminUser
 from snuba.datasets.factory import get_enabled_dataset_names
+from snuba.datasets.schemas.tables import TableSchema
+from snuba.datasets.storages.factory import get_storage
+from snuba.datasets.storages.storage_key import StorageKey
 from snuba.web.rpc import RPCEndpoint
 
 BASE_TIME = datetime.utcnow().replace(
@@ -348,6 +353,79 @@ def test_predefined_querylog_queries(admin_api: FlaskClient) -> None:
     assert len(data) > 1
     assert data[0]["description"] == "Find a query by its ID"
     assert data[0]["name"] == "QueryByID"
+
+
+@pytest.mark.redis_db
+def test_predefined_querylog_queries_read_the_querylog_table(
+    admin_api: FlaskClient,
+) -> None:
+    # The querylog table is querylog_local on a single node and querylog_dist
+    # on a distributed cluster. The predefined queries must read whichever one
+    # this deployment has.
+    schema = get_storage(StorageKey.QUERYLOG).get_schema()
+    assert isinstance(schema, TableSchema)
+    table = schema.get_table_name()
+
+    response = admin_api.get("/querylog_queries")
+    assert response.status_code == 200
+    for query in json.loads(response.data):
+        from_tables = set(re.findall(r"\bFROM\s+(\w+)", query["sql"], re.IGNORECASE))
+        assert from_tables == {table}, query["name"]
+
+
+# A value for each {{input}} in the predefined querylog queries, so a test can
+# fill them in the way a person does in the admin UI.
+_QUERYLOG_INPUTS = {
+    "UUID": "00000000-0000-0000-0000-000000000000",
+    "fields": "request_id",
+    "referrer": "test_referrer",
+    "dataset": "events",
+    "org": "1",
+    "org_id": "1",
+    "n": "10",
+    "duration": "3600",
+    "delta_t": "3600",
+    "from": "now() - 3600",
+    "to": "now()",
+    "t0": "now() - 7200",
+    "t1": "now() - 3600",
+    "time": "2026-01-01 00:00:00",
+    "start_timestamp": "2026-01-01 00:00:00",
+    "end_timestamp": "2026-01-02 00:00:00",
+    "after_duration_start": "2026-01-01 00:00:00",
+    "after_duration_end": "2026-01-02 00:00:00",
+    "before_duartion_start": "2025-12-31 00:00:00",
+    "before_duartion_end": "2026-01-01 00:00:00",
+    "after_scanned_duration_start": "2026-01-01 00:00:00",
+    "after_scanned_duration_end": "2026-01-02 00:00:00",
+    "before_scanned_duration_start": "2025-12-31 00:00:00",
+    "before_scanned_duration_end": "2026-01-01 00:00:00",
+}
+
+
+def _fill_querylog_inputs(sql: str) -> str:
+    def value(match: re.Match[str]) -> str:
+        name = match.group(1)
+        assert name in _QUERYLOG_INPUTS, f"Add a test value for {{{{{name}}}}}"
+        return _QUERYLOG_INPUTS[name]
+
+    return re.sub(r"\{\{(\w+)\}\}", value, sql)
+
+
+@pytest.mark.parametrize(
+    "query",
+    [pytest.param(query, id=query.config_key()) for query in QuerylogQuery.all_classes()],
+)
+@pytest.mark.redis_db
+@pytest.mark.clickhouse_db
+def test_predefined_querylog_query_runs(admin_api: FlaskClient, query: type[QuerylogQuery]) -> None:
+    # to_json() is what /querylog_queries serves to the admin UI.
+    result = admin_api.post(
+        "/clickhouse_querylog_query",
+        headers={"Content-Type": "application/json", USER_HEADER_KEY: "test"},
+        data=json.dumps({"sql": _fill_querylog_inputs(query.to_json()["sql"])}),
+    )
+    assert result.status_code == 200, result.get_data(as_text=True)[:200]
 
 
 @pytest.mark.redis_db
