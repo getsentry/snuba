@@ -29,7 +29,6 @@ from snuba.datasets.storages.storage_key import StorageKey
 from snuba.lw_deletions.batching import BatchStepCustom, NoBatchStep, ValuesBatch
 from snuba.lw_deletions.formatters import Formatter
 from snuba.lw_deletions.types import ConditionsBag
-from snuba.query.allocation_policies import AllocationPolicyViolations
 from snuba.query.conditions import combine_and_conditions
 from snuba.query.dsl import column, equals, literal
 from snuba.query.expressions import Expression, FunctionCall
@@ -153,9 +152,6 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
             raise MessageRejected from None
         except QueryException as err:
             cause = err.__cause__
-            if isinstance(cause, AllocationPolicyViolations):
-                self.__metrics.increment("allocation_policy_violation")
-                raise MessageRejected from None
             if (
                 isinstance(cause, ClickhouseError)
                 and cause.code in LW_DELETE_RETRYABLE_CLICKHOUSE_ERROR_CODES
@@ -179,7 +175,6 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
     def _get_attribute_info(self) -> AttributionInfo:
         return AttributionInfo(
             app_id=AppID("lw-deletes"),
-            # concurrent allocation policies requires project or org id
             tenant_ids={"project_id": 1},
             referrer="lw-deletes",
             team=None,

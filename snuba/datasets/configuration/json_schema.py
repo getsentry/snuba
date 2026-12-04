@@ -411,11 +411,6 @@ STORAGE_MANDATORY_CONDITION_CHECKERS_SCHEMA = registered_class_array_schema(
     "ConditionChecker",
     "Name of ConditionChecker class config key. Responsible for running final checks on a query to ensure that transformations haven't impacted/removed conditions required for security reasons.",
 )
-STORAGE_ALLOCATION_POLICIES_SCHEMA = registered_class_array_schema(
-    "name",
-    "AllocationPolicy",
-    "Name of the AllocationPolicy used for allocating read resources per query on this storage.",
-)
 STORAGE_REPLACER_PROCESSOR_SCHEMA = registered_class_schema(
     "processor",
     "ReplacerProcessor",
@@ -655,8 +650,6 @@ V1_READABLE_STORAGE_SCHEMA = {
         "deletion_settings": DELETION_SETTINGS_SCHEMA,
         "deletion_processors": DELETION_PROCESSORS_SCHEMA,
         "mandatory_condition_checkers": STORAGE_MANDATORY_CONDITION_CHECKERS_SCHEMA,
-        "allocation_policies": STORAGE_ALLOCATION_POLICIES_SCHEMA,
-        "delete_allocation_policies": STORAGE_ALLOCATION_POLICIES_SCHEMA,
         "required_time_column": {
             "type": ["string", "null"],
             "description": "The name of the required time column specifed in schema",
@@ -688,8 +681,6 @@ V1_WRITABLE_STORAGE_SCHEMA = {
         "deletion_settings": DELETION_SETTINGS_SCHEMA,
         "deletion_processors": DELETION_PROCESSORS_SCHEMA,
         "mandatory_condition_checkers": STORAGE_MANDATORY_CONDITION_CHECKERS_SCHEMA,
-        "allocation_policies": STORAGE_ALLOCATION_POLICIES_SCHEMA,
-        "delete_allocation_policies": STORAGE_ALLOCATION_POLICIES_SCHEMA,
         "replacer_processor": STORAGE_REPLACER_PROCESSOR_SCHEMA,
         "writer_options": {
             "type": "object",
@@ -730,7 +721,6 @@ V1_CDC_STORAGE_SCHEMA = {
         "row_processor": CDC_STORAGE_ROW_PROCESSOR_SCHEMA,
         "query_processors": STORAGE_QUERY_PROCESSORS_SCHEMA,
         "mandatory_condition_checkers": STORAGE_MANDATORY_CONDITION_CHECKERS_SCHEMA,
-        "allocation_policies": STORAGE_ALLOCATION_POLICIES_SCHEMA,
         "replacer_processor": STORAGE_REPLACER_PROCESSOR_SCHEMA,
         "writer_options": {
             "type": "object",

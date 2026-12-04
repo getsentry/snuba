@@ -61,12 +61,6 @@ query_processors:
         max_rows_to_group_by: 1000000
         group_by_overflow_mode: any
 
-allocation_policies:
-  -
-    name: PassthroughPolicy
-  -
-    name: ConcurrentQueriesPerOrgPolicy
-
 deletion_settings:
   is_enabled: 0
   tables: ["some_table", "another_table"]
@@ -76,10 +70,6 @@ deletion_processors:
     processor: ColumnFilterProcessor
     args:
       column_filters: ["some_column"]
-
-delete_allocation_policies:
-  -
-    name: PassthroughPolicy
 """
         with tempfile.TemporaryDirectory() as tmpdirname:
             filename = os.path.join(tmpdirname, "file.yaml")
@@ -107,13 +97,6 @@ delete_allocation_policies:
                 == "any"
             )
             assert storage.required_time_column == "timestamp"
-            assert len(policies := storage.get_allocation_policies()) == 2
-            assert {p.class_name() for p in policies} == {
-                "ConcurrentQueriesPerOrgPolicy",
-                "PassthroughPolicy",
-            }
-            passthru = next(p for p in policies if p.class_name() == "PassthroughPolicy")
-            assert passthru.component_name() == "test-storage.PassthroughPolicy"
 
             assert storage.get_deletion_settings().is_enabled == 0
             assert storage.get_deletion_settings().tables == [
@@ -124,11 +107,6 @@ delete_allocation_policies:
             assert len(storage.get_deletion_processors()) == 1
             column_filter_processor = storage.get_deletion_processors()[0]
             assert column_filter_processor._ColumnFilterProcessor__column_filters == {"some_column"}
-
-            assert len(delete_policies := storage.get_delete_allocation_policies()) == 1
-            assert {p.class_name() for p in delete_policies} == {
-                "PassthroughPolicy",
-            }
 
     def test_column_parser(self) -> None:
         serialized_columns: list[dict[str, Any]] = [
