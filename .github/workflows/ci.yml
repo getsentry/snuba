@@ -596,31 +596,25 @@ jobs:
     needs: [linting, snuba-image]
     name: DDL profile (${{ matrix.name }})
     runs-on: ubuntu-26.04-arm
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: 25.8
-            server: altinity-clickhouse-server:25.8.33.10002.altinitystable
-            keeper: altinity-clickhouse-server:25.8.33.10002.altinitystable
-            keeper_config: ./config/clickhouse/keeper-legacy.xml
-            config_extra: ./config/clickhouse/config-empty.xml
-          - name: 26.8
-            server: clickhouse-clickhouse-server:26.8.36.3
-            keeper: clickhouse-clickhouse-server:26.8.36.3
+          - name: restart keeper between rounds
             keeper_config: ./config/clickhouse/keeper.xml
-            config_extra: ./config/clickhouse/config-empty.xml
-          - name: 26.8, small DDL queue
-            server: clickhouse-clickhouse-server:26.8.36.3
-            keeper: clickhouse-clickhouse-server:26.8.36.3
+            restart: zookeeper
+          - name: restart server between rounds
             keeper_config: ./config/clickhouse/keeper.xml
-            config_extra: ./config/clickhouse/ddl-queue-small.xml
+            restart: clickhouse
+          - name: keeper old dispatcher
+            keeper_config: ./config/clickhouse/keeper-old-dispatcher.xml
+            restart: none
+          - name: keeper dispatcher without backoff
+            keeper_config: ./config/clickhouse/keeper-no-backoff.xml
+            restart: none
     env:
-      CLICKHOUSE_IMAGE: ghcr.io/getsentry/image-mirror-${{ matrix.server }}
-      KEEPER_IMAGE: ghcr.io/getsentry/image-mirror-${{ matrix.keeper }}
       KEEPER_CONFIG: ${{ matrix.keeper_config }}
-      CLICKHOUSE_CONFIG_EXTRA: ${{ matrix.config_extra }}
       SNUBA_IMAGE: ghcr.io/getsentry/snuba-ci:${{ github.event.pull_request.head.sha || github.sha }}
       SNUBA_SETTINGS: test_distributed
 
@@ -643,16 +637,29 @@ jobs:
       - name: Run the slowest test, round 1
         run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-migrations -m pytest -q --durations=3 tests/migrations/test_runner.py::test_run_and_reverse_all
 
+      - name: Print the query log profile, round 1
+        if: always()
+        run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-migrations scripts/profile_ddl.py
+
+      - name: Restart ${{ matrix.restart }} after round 1
+        if: matrix.restart != 'none'
+        run: docker compose -f docker-compose.gcb.yml restart ${{ matrix.restart }}
+
       - name: Run the slowest test, round 2
         run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-migrations -m pytest -q --durations=3 tests/migrations/test_runner.py::test_run_and_reverse_all
+
+      - name: Print the query log profile, round 2
+        if: always()
+        run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-migrations scripts/profile_ddl.py
+
+      - name: Restart ${{ matrix.restart }} after round 2
+        if: matrix.restart != 'none'
+        run: docker compose -f docker-compose.gcb.yml restart ${{ matrix.restart }}
 
       - name: Run the slowest test, round 3
         run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-migrations -m pytest -q --durations=3 tests/migrations/test_runner.py::test_run_and_reverse_all
 
-      - name: Run the slowest test, round 4
-        run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-migrations -m pytest -q --durations=3 tests/migrations/test_runner.py::test_run_and_reverse_all
-
-      - name: Print the query log profile
+      - name: Print the query log profile, round 3
         if: always()
         run: docker compose -f docker-compose.gcb.yml run --rm snuba-test-migrations scripts/profile_ddl.py
 
