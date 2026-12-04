@@ -516,6 +516,51 @@ def test_outcomes_based_routing_metrics_sampled_too_low() -> None:
 
 
 @pytest.mark.redis_db
+def test_allocation_policies_resolved_once_per_request() -> None:
+    checked: list[AllocationPolicy] = []
+    updated: list[AllocationPolicy] = []
+
+    class SpyPolicy(PassthroughPolicy):
+        def _get_quota_allowance(
+            self, tenant_ids: dict[str, str | int], query_id: str
+        ) -> QuotaAllowance:
+            checked.append(self)
+            return super()._get_quota_allowance(tenant_ids, query_id)
+
+        def _update_quota_balance(
+            self,
+            tenant_ids: dict[str, str | int],
+            query_id: str,
+            result_or_error: QueryResultOrError,
+        ) -> None:
+            updated.append(self)
+
+    with (
+        mock.patch(
+            "snuba.web.rpc.storage_routing.routing_strategies.storage_routing.get_active_allocation_policies",
+            # New instances on every call, like the real resolver.
+            side_effect=lambda *_: [SpyPolicy(ResourceIdentifier("EAP"))],
+        ) as resolve,
+        mock.patch("snuba.web.rpc.storage_routing.routing_strategies.storage_routing.record_query"),
+        mock.patch(
+            "snuba.web.rpc.storage_routing.routing_strategy_selector.RoutingStrategySelector.select_routing_strategy",
+            return_value=RoutingStrategySelectsTier8(),
+        ),
+        mock.patch(
+            "snuba.web.rpc.v1.endpoint_time_series.run_query",
+            return_value=get_query_result(),
+        ),
+    ):
+        EndpointTimeSeries().execute(_get_in_msg())
+
+    resolve.assert_called_once()
+    assert len(checked) == 1
+    assert len(updated) == 1
+    # The policy that took the slot is the one that releases it.
+    assert updated[0] is checked[0]
+
+
+@pytest.mark.redis_db
 def test_routing_strategy_with_rejecting_allocation_policy() -> None:
     update_called = False
 

@@ -110,6 +110,9 @@ class RoutingContext:
     extra_info: dict[str, Any] = field(default_factory=dict)
     allocation_policies_recommendations: dict[str, QuotaAllowance] = field(default_factory=dict)
     cluster_load_info: LoadInfo | None = field(default=None)
+    # Resolved once per request, so the policies that took a concurrency slot
+    # are the same ones that release it. None until routing resolves them.
+    allocation_policies: list[AllocationPolicy] | None = field(default=None)
 
     @property
     def tenant_ids(self) -> dict[str, str | int]:
@@ -484,9 +487,10 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
     def _get_recommendations_from_allocation_policies(
         self,
         routing_context: RoutingContext,
+        policies: list[AllocationPolicy],
     ) -> dict[str, QuotaAllowance]:
         recommendations: dict[str, QuotaAllowance] = {}
-        for allocation_policy in self.get_allocation_policies(routing_context.tenant_ids):
+        for allocation_policy in policies:
             allocation_policy_name = allocation_policy.class_name()
             with traces.start_span(
                 name=allocation_policy_name,
@@ -516,14 +520,16 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
             try:
                 routing_context.timer.mark(_START_ESTIMATION_MARK)
 
+                policies = self.get_allocation_policies(routing_context.tenant_ids)
+                routing_context.allocation_policies = policies
                 routing_context.cluster_load_info = get_cluster_loadinfo()
                 routing_context.allocation_policies_recommendations = (
-                    self._get_recommendations_from_allocation_policies(routing_context)
+                    self._get_recommendations_from_allocation_policies(routing_context, policies)
                 )
                 combined_allocation_policies_recommendations = (
                     self._get_combined_allocation_policies_recommendations(
                         routing_context.allocation_policies_recommendations,
-                        self.get_allocation_policies(routing_context.tenant_ids),
+                        policies,
                         routing_context.cluster_load_info,
                     )
                 )
@@ -541,7 +547,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
 
                 mode = extract_message_meta(routing_context.in_msg).downsampled_storage_config.mode
                 cluster_over_downsample = load_exceeds_any_downsample_threshold(
-                    self.get_allocation_policies(routing_context.tenant_ids),
+                    policies,
                     routing_context.cluster_load_info,
                 )
                 if allows_downsample(mode) and cluster_over_downsample:
@@ -662,9 +668,11 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
             query_result_or_error = QueryResultOrError(
                 query_result=routing_decision.routing_context.query_result, error=error
             )
-            for allocation_policy in self.get_allocation_policies(
-                routing_decision.routing_context.tenant_ids
-            ):
+            policies = routing_decision.routing_context.allocation_policies
+            if policies is None:
+                # Routing failed before it resolved the policies.
+                policies = self.get_allocation_policies(routing_decision.routing_context.tenant_ids)
+            for allocation_policy in policies:
                 allocation_policy.update_quota_balance(
                     tenant_ids=routing_decision.routing_context.tenant_ids,
                     query_id=routing_decision.routing_context.query_id,
