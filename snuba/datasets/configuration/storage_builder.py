@@ -6,7 +6,6 @@ from arroyo.backends.kafka import KafkaPayload
 
 from snuba.clickhouse.columns import ColumnSet
 from snuba.clusters.storage_sets import StorageSetKey
-from snuba.configs.configuration import ResourceIdentifier
 from snuba.datasets.cdc.cdcstorage import CdcStorage
 from snuba.datasets.cdc.row_processors import CdcRowProcessor
 from snuba.datasets.configuration.json_schema import STORAGE_VALIDATORS
@@ -27,7 +26,6 @@ from snuba.datasets.table_storage import (
     KafkaStreamLoader,
     build_kafka_stream_loader_from_settings,
 )
-from snuba.query.allocation_policies import AllocationPolicy
 from snuba.query.conditions import ConditionFunctions, binary_condition
 from snuba.query.expressions import Column, Literal
 from snuba.replacers.replacer_processor import ReplacerProcessor
@@ -53,8 +51,6 @@ WRITER_OPTIONS = "writer_options"
 SUBCRIPTION_SCHEDULER_MODE = "subscription_scheduler_mode"
 DLQ_POLICY = "dlq_policy"
 REPLACER_PROCESSOR = "replacer_processor"
-ALLOCATION_POLICIES = "allocation_policies"
-DELETE_ALLOCATION_POLICIES = "delete_allocation_policies"
 REQUIRED_TIME_COLUMN = "required_time_column"
 
 
@@ -89,26 +85,6 @@ def __build_readable_storage_kwargs(config: dict[str, Any]) -> dict[str, Any]:
         DELETION_PROCESSORS: get_query_processors(config.get(DELETION_PROCESSORS, [])),
         MANDATORY_CONDITION_CHECKERS: get_mandatory_condition_checkers(
             config.get(MANDATORY_CONDITION_CHECKERS, [])
-        ),
-        ALLOCATION_POLICIES: (
-            [
-                AllocationPolicy.get_from_name(policy["name"])(
-                    ResourceIdentifier(storage_key), **policy.get("args", {})
-                )
-                for policy in config[ALLOCATION_POLICIES]
-            ]
-            if ALLOCATION_POLICIES in config
-            else []
-        ),
-        DELETE_ALLOCATION_POLICIES: (
-            [
-                AllocationPolicy.get_from_name(policy["name"])(
-                    ResourceIdentifier(storage_key), **policy.get("args", {})
-                )
-                for policy in config[DELETE_ALLOCATION_POLICIES]
-            ]
-            if DELETE_ALLOCATION_POLICIES in config
-            else []
         ),
         REQUIRED_TIME_COLUMN: config.get(REQUIRED_TIME_COLUMN),
     }

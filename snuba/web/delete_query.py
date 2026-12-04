@@ -21,11 +21,6 @@ from snuba.datasets.storages.storage_key import StorageKey
 from snuba.lw_deletions.types import ConditionsBag, ConditionsType
 from snuba.protos.common import attribute_key_to_expression
 from snuba.query import SelectedExpression
-from snuba.query.allocation_policies import (
-    AllocationPolicy,
-    AllocationPolicyViolations,
-    QueryResultOrError,
-)
 from snuba.query.conditions import combine_and_conditions
 from snuba.query.data_source.simple import Table
 from snuba.query.dsl import column, equals, in_cond, literal, literals_tuple
@@ -41,8 +36,7 @@ from snuba.state.sentry_options import get_option
 from snuba.utils.metrics.util import with_span
 from snuba.utils.metrics.wrapper import MetricsWrapper
 from snuba.utils.schemas import ColumnValidator, InvalidColumnType
-from snuba.web import QueryException, QueryExtraData, QueryResult
-from snuba.web.db_query import _apply_allocation_policies_quota
+from snuba.web import QueryException
 
 metrics = MetricsWrapper(environment.metrics, "delete")
 
@@ -322,13 +316,6 @@ def _get_attribution_info(attribution_info: Mapping[str, Any]) -> AttributionInf
     return AttributionInfo(**info)
 
 
-def _get_delete_allocation_policies(
-    storage: WritableTableStorage,
-) -> list[AllocationPolicy]:
-    """mostly here to be able to stub easily in tests"""
-    return storage.get_delete_allocation_policies()
-
-
 def _execute_query(
     query: Query,
     storage: WritableTableStorage,
@@ -338,12 +325,10 @@ def _execute_query(
     query_settings: HTTPQuerySettings,
 ) -> Result:
     """
-    Formats and executes the delete query, taking into account
-    the delete allocation policies as well.
+    Formats and executes the delete query.
     """
 
     formatted_query = format_query(query)
-    allocation_policies = _get_delete_allocation_policies(storage)
     query_id = uuid.uuid4().hex
     query_settings.push_clickhouse_setting("query_id", query_id)
     result = None
@@ -356,30 +341,11 @@ def _execute_query(
     }
 
     try:
-        _apply_allocation_policies_quota(
-            query_settings,
-            attribution_info,
-            formatted_query,
-            stats,
-            allocation_policies,
-            query_id,
-        )
         result = (
             storage.get_cluster()
             .get_deleter()
             .execute(formatted_query, query_settings.get_clickhouse_settings())
         )
-    except AllocationPolicyViolations as e:
-        error = QueryException.from_args(
-            AllocationPolicyViolations.__name__,
-            "Query cannot be run due to allocation policies",
-            extra={
-                "stats": stats,
-                "sql": "no sql run",
-                "experiments": {},
-            },
-        )
-        error.__cause__ = e
     except QueryException as e:
         error = e
     except Exception as e:
@@ -395,25 +361,9 @@ def _execute_query(
             },
         )
         error.__cause__ = e
-    finally:
-        query_result = (
-            QueryResult(
-                result=result,
-                extra=QueryExtraData(stats=stats, sql=formatted_query.get_sql(), experiments={}),
-            )
-            if result
-            else None
-        )
-        result_or_error = QueryResultOrError(query_result=query_result, error=error)
-        for allocation_policy in allocation_policies:
-            allocation_policy.update_quota_balance(
-                tenant_ids=attribution_info.tenant_ids,
-                query_id=query_id,
-                result_or_error=result_or_error,
-            )
-        if result:
-            return result  # noqa: B012 quota balance must run before returning/raising
-        raise error or Exception("No error or result when running query, this should never happen")
+    if result:
+        return result
+    raise error or Exception("No error or result when running query, this should never happen")
 
 
 def _construct_condition(

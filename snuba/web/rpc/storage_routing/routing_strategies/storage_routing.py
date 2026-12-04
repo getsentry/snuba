@@ -385,9 +385,6 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
         # resource (EAP). The list is configured via allocation_policies.
         return get_active_allocation_policies(ResourceIdentifier("EAP"), tenant_ids)
 
-    def get_delete_allocation_policies(self) -> list[AllocationPolicy]:
-        return []
-
     def merge_clickhouse_settings(
         self,
         routing_decision: RoutingDecision,
