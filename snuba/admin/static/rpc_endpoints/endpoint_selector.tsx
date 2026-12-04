@@ -1,5 +1,6 @@
 import React from 'react';
-import { Select } from '@mantine/core';
+import { Select } from '@sentry/scraps/select';
+import { Text } from '@sentry/scraps/text';
 import { EndpointSelectorProps } from 'SnubaAdmin/rpc_endpoints/types';
 
 export const EndpointSelector = ({
@@ -9,17 +10,20 @@ export const EndpointSelector = ({
   handleEndpointSelect
 }: EndpointSelectorProps) => (
   <>
-    <h2>RPC Endpoints</h2>
-    <Select
-      label="Select an endpoint"
-      placeholder="Choose an endpoint"
-      data={endpoints.map(endpoint => ({
-        value: `${endpoint.name}_${endpoint.version}`,
-        label: `${endpoint.name} (${endpoint.version})`
-      }))}
-      value={selectedEndpoint + "_" + selectedVersion}
-      onChange={handleEndpointSelect}
-      style={{ width: '100%', marginBottom: '1rem' }}
-    />
+    <div style={{ width: '100%', marginBottom: '1rem' }}>
+      <Text as="label" htmlFor="rpc-endpoint-select" size="md" bold>
+        Select an endpoint
+      </Text>
+      <Select
+        id="rpc-endpoint-select"
+        placeholder="Choose an endpoint"
+        options={endpoints.map(endpoint => ({
+          value: `${endpoint.name}_${endpoint.version}`,
+          label: `${endpoint.name} (${endpoint.version})`
+        }))}
+        value={selectedEndpoint + "_" + selectedVersion}
+        onChange={(option) => handleEndpointSelect(option.value)}
+      />
+    </div>
   </>
 );

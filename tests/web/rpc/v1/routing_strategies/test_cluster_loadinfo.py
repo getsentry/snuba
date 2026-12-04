@@ -4,12 +4,16 @@ from unittest.mock import Mock, patch
 import pytest
 from sentry_options.testing import override_options
 
+from snuba.clickhouse.error_codes import ErrorCodes
+from snuba.clickhouse.errors import ClickhouseError
 from snuba.clusters.load_info import (
+    LOAD_QUERY_MAX_EXECUTION_TIME_SECS,
     LoadInfo,
     _cluster_load_query_25_8,
     _cluster_load_query_26_8,
     get_cluster_loadinfo,
 )
+from snuba.utils.metrics.backends.testing import get_recorded_metric_calls
 
 
 @pytest.fixture(autouse=True)
@@ -34,6 +38,14 @@ def _assert_probe_failed(load_info: LoadInfo) -> None:
     assert load_info is not None
     for field in _FIELDS:
         assert getattr(load_info, field) == -1, field
+
+
+_DURATION_METRIC = "clusters.load_info.get_cluster_loadinfo.duration"
+
+
+def _duration_statuses() -> list[str]:
+    calls = get_recorded_metric_calls("timing", _DURATION_METRIC) or []
+    return [str(call.tags["status"]) for call in calls]
 
 
 def test_from_dict_old_cache_shape() -> None:
@@ -76,6 +88,12 @@ def test_get_cluster_load_from_cache() -> None:
         assert second_load_info is not None
         assert load_info.to_dict() == second_load_info.to_dict()
 
+    assert _duration_statuses() == ["uncached", "cached"]
+    calls = get_recorded_metric_calls("timing", _DURATION_METRIC) or []
+    assert {str(call.tags["storage_set_key"]) for call in calls} == {
+        "StorageSetKey.EVENTS_ANALYTICS_PLATFORM"
+    }
+
 
 @pytest.mark.redis_db
 @pytest.mark.clickhouse_db
@@ -97,6 +115,26 @@ def test_get_cluster_load_error_handling() -> None:
         load_info = get_cluster_loadinfo()
         assert load_info is not None
         _assert_probe_failed(load_info)
+    assert _duration_statuses() == ["failed"]
+
+
+@pytest.mark.redis_db
+@pytest.mark.clickhouse_db
+def test_get_cluster_load_timeout() -> None:
+    def execute(query: str, **kwargs: object) -> Mock:
+        if query == "SELECT version()":
+            return Mock(results=[["26.8.1.1"]])
+        raise ClickhouseError("Timeout exceeded", code=ErrorCodes.TIMEOUT_EXCEEDED)
+
+    with patch("snuba.clickhouse.connect.ClickhouseConnectPool.execute") as mock_execute:
+        mock_execute.side_effect = execute
+        load_info = get_cluster_loadinfo()
+
+    assert load_info == LoadInfo(cluster_load=10000)
+    assert mock_execute.call_args.kwargs["settings"] == {
+        "max_execution_time": LOAD_QUERY_MAX_EXECUTION_TIME_SECS
+    }
+    assert _duration_statuses() == ["failed_timeout"]
 
 
 def test_exceeds_true_when_any_field_over_ceiling() -> None:

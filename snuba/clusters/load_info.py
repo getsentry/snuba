@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 from functools import wraps
@@ -11,6 +12,7 @@ from typing import Any
 import sentry_sdk
 
 from snuba import environment
+from snuba.clickhouse.error_codes import ErrorCodes
 from snuba.clickhouse.errors import ClickhouseError
 from snuba.clusters.cluster import ClickhouseClientSettings, get_cluster
 from snuba.clusters.storage_sets import StorageSetKey
@@ -22,6 +24,18 @@ metrics = MetricsWrapper(
     environment.metrics,
     "clusters.load_info",
 )
+
+# Server-side cap on the load probe. Requests wait on it on every cache miss.
+LOAD_QUERY_MAX_EXECUTION_TIME_SECS = 0.5
+_TIMEOUT_ERROR_CODES = {ErrorCodes.TIMEOUT_EXCEEDED, ErrorCodes.TOO_SLOW}
+
+
+def _record_duration(status: str, start: float, tags: dict[str, str]) -> None:
+    metrics.timing(
+        "get_cluster_loadinfo.duration",
+        (time.perf_counter() - start) * 1000,
+        tags={**tags, "status": status},
+    )
 
 
 @dataclass(kw_only=True, slots=True, frozen=True)
@@ -59,6 +73,7 @@ def cache(
         @wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> LoadInfo:
             result = None
+            start = time.perf_counter()
             try:
                 bound_args = inspect.signature(func).bind(*args, **kwargs)
                 bound_args.apply_defaults()
@@ -73,7 +88,13 @@ def cache(
 
                 cached_result = redis_client.get(cache_key)
                 if cached_result:
-                    return LoadInfo.from_dict(json.loads(cached_result))
+                    load_info = LoadInfo.from_dict(json.loads(cached_result))
+                    _record_duration(
+                        "cached",
+                        start,
+                        {name: str(value) for name, value in bound_args.arguments.items()},
+                    )
+                    return load_info
 
                 # it is expected that func has error handling, so we don't need to handle it here
                 result = func(*args, **kwargs)
@@ -195,6 +216,8 @@ def _get_cluster_loadinfo(
     storage_set_key: StorageSetKey = StorageSetKey.EVENTS_ANALYTICS_PLATFORM,
 ) -> LoadInfo:
     cluster_name = None
+    start = time.perf_counter()
+    duration_tags = {"storage_set_key": str(storage_set_key)}
     try:
         cluster = get_cluster(storage_set_key)
         cluster_name = str(cluster.get_clickhouse_cluster_name())
@@ -205,7 +228,10 @@ def _get_cluster_loadinfo(
         else:
             cluster_load_query = _cluster_load_query_25_8(cluster_name, cluster.is_single_node())
 
-        row = conn.execute(cluster_load_query).results[0]
+        row = conn.execute(
+            cluster_load_query,
+            settings={"max_execution_time": LOAD_QUERY_MAX_EXECUTION_TIME_SECS},
+        ).results[0]
         load_info = LoadInfo.from_dict(
             {
                 "cluster_load": row[0],
@@ -216,15 +242,22 @@ def _get_cluster_loadinfo(
         tags = {"cluster_name": cluster_name}
         for name, value in load_info.to_dict().items():
             metrics.gauge(name, value, tags=tags)
+        _record_duration("uncached", start, duration_tags)
         return load_info
 
     except ClickhouseError as e:
+        _record_duration(
+            "failed_timeout" if e.code in _TIMEOUT_ERROR_CODES else "failed",
+            start,
+            duration_tags,
+        )
         metrics.increment(
             "get_cluster_loadinfo_failure",
             tags={"cluster_name": cluster_name or "unknown", "cause": f"Clickhouse: {e.code}"},
         )
         return LoadInfo(cluster_load=10000)
     except Exception as e:
+        _record_duration("failed", start, duration_tags)
         metrics.increment(
             "get_cluster_loadinfo_failure",
             tags={"cluster_name": cluster_name or "unknown", "cause": e.__class__.__name__},

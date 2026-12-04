@@ -1,22 +1,16 @@
 import React, { useState } from "react";
-import {
-  Accordion,
-  Badge,
-  Checkbox,
-  Code,
-  Group,
-  NumberInput,
-  SimpleGrid,
-  Space,
-  Stack,
-  Table,
-  Text,
-  TextInput,
-  Title,
-  Paper,
-  Progress,
-  Tooltip,
-} from "@mantine/core";
+import { Badge } from "@sentry/scraps/badge";
+import { COLORS } from "SnubaAdmin/theme";
+import { Checkbox } from "@sentry/scraps/checkbox";
+import { InlineCode } from "@sentry/scraps/code";
+import { CodeBlock } from "@sentry/scraps/codeBlock";
+import { Disclosure } from "@sentry/scraps/disclosure";
+import { Container, Flex, Grid, Stack } from "@sentry/scraps/layout";
+import { Input } from "@sentry/scraps/input";
+import { Heading, Text } from "@sentry/scraps/text";
+import { Tooltip } from "@sentry/scraps/tooltip";
+import { Table } from "SnubaAdmin/table";
+import NumberField from "SnubaAdmin/utils/number_field";
 import Client from "SnubaAdmin/api_client";
 import ExecuteButton from "SnubaAdmin/utils/execute_button";
 import {
@@ -83,15 +77,15 @@ function ResourceCard({
   sub?: string;
 }) {
   return (
-    <Paper withBorder p="md" radius="md">
-      <Text size="xs" c="dimmed" tt="uppercase" fw={600}>
+    <Paper>
+      <Text as="div" size="sm" variant="muted" uppercase bold>
         {label}
       </Text>
-      <Text size="xl" fw={700}>
+      <Text as="div" size="xl" bold>
         {value}
       </Text>
       {sub ? (
-        <Text size="xs" c="dimmed">
+        <Text as="div" size="sm" variant="muted">
           {sub}
         </Text>
       ) : null}
@@ -99,19 +93,55 @@ function ResourceCard({
   );
 }
 
-function coverageColor(pct: number): string {
-  if (pct >= 80) return "teal";
-  if (pct >= 50) return "yellow";
-  if (pct > 0) return "orange";
-  return "red";
+type Coverage = "success" | "warning" | "danger";
+
+function coverageVariant(pct: number): Coverage {
+  if (pct >= 80) return "success";
+  if (pct >= 50) return "warning";
+  return "danger";
 }
+
+// Sentry's graphics tokens for coverage levels and the breakdown bars.
+const BAR_COLORS = {
+  success: COLORS.CHART_SUCCESS,
+  warning: COLORS.CHART_WARNING,
+  danger: COLORS.CHART_DANGER,
+  blue: COLORS.CHART_ACCENT,
+  violet: COLORS.CHART_PROMOTION,
+};
+
+function Paper(props: { children: React.ReactNode; style?: React.CSSProperties }) {
+  return (
+    <Container border="primary" radius="md" padding="xl" style={props.style}>
+      {props.children}
+    </Container>
+  );
+}
+
+function ProgressBar({ value, color, height }: { value: number; color: string; height: number }) {
+  return (
+    <div
+      role="progressbar"
+      aria-valuenow={value}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      style={{ height, borderRadius: height, backgroundColor: COLORS.BG_GRAY_LIGHT, overflow: "hidden" }}
+    >
+      <div style={{ width: `${value}%`, height: "100%", backgroundColor: color }} />
+    </div>
+  );
+}
+
+// As many columns as fit, so the cards reflow on narrow screens.
+const THREE_COLUMNS = "repeat(auto-fill, minmax(min(100%, 380px), 1fr))";
+const FOUR_COLUMNS = "repeat(auto-fill, minmax(min(100%, 280px), 1fr))";
 
 function ProfileCoveragePanel({ coverage }: { coverage: ProfileCoverage }) {
   if (!coverage?.enabled) {
     return (
-      <Paper withBorder p="md" radius="md">
-        <Title order={4}>Profile coverage</Title>
-        <Text c="dimmed" size="sm">
+      <Paper>
+        <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Profile coverage</Heading>
+        <Text as="p" variant="muted" size="md">
           ProfileEvents enrichment is off. CPU / memory / IO / network totals are unavailable.
         </Text>
       </Paper>
@@ -119,27 +149,21 @@ function ProfileCoveragePanel({ coverage }: { coverage: ProfileCoverage }) {
   }
 
   return (
-    <Paper withBorder p="md" radius="md">
-      <Group position="apart" mb="sm">
+    <Paper>
+      <Flex justify="between" align="center" gap="xl" marginBottom="lg">
         <div>
-          <Title order={4}>Profile coverage</Title>
-          <Text size="sm" c="dimmed">
+          <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Profile coverage</Heading>
+          <Text as="p" size="md" variant="muted">
             Share of this sample backed by ClickHouse ProfileEvents. Prefer
             bytes-weighted coverage when judging whether CPU/mem/IO/network
             aggregates are representative.
           </Text>
         </div>
         {coverage.query_ids_capped ? (
-          <Badge color="orange">query_id lookup capped</Badge>
+          <Badge variant="warning">query_id lookup capped</Badge>
         ) : null}
-      </Group>
-      <SimpleGrid
-        cols={3}
-        breakpoints={[
-          { maxWidth: "md", cols: 2 },
-          { maxWidth: "sm", cols: 1 },
-        ]}
-      >
+      </Flex>
+      <Grid columns={THREE_COLUMNS} gap="xl">
         <ResourceCard
           label="% queries profiled"
           value={formatPct(coverage.pct_queries_profiled)}
@@ -182,15 +206,15 @@ function ProfileCoveragePanel({ coverage }: { coverage: ProfileCoverage }) {
               : "all unique ids looked up"
           }
         />
-      </SimpleGrid>
-      <Space h="sm" />
-      <Text size="xs" c="dimmed" mb={4}>
+      </Grid>
+      <div style={{ height: 12 }} />
+      <Text as="div" size="sm" variant="muted" style={{ marginBottom: 4 }}>
         Bytes-weighted coverage
       </Text>
-      <Progress
+      <ProgressBar
         value={Math.min(100, coverage.pct_bytes_profiled || 0)}
-        size="lg"
-        color={coverageColor(coverage.pct_bytes_profiled || 0)}
+        height={16}
+        color={BAR_COLORS[coverageVariant(coverage.pct_bytes_profiled || 0)]}
       />
     </Paper>
   );
@@ -208,30 +232,24 @@ function TotalsPanel({
   const coverage = result.profile_coverage;
 
   return (
-    <Stack spacing="sm">
-      <Group spacing="xs">
-        <Title order={3}>Sample summary</Title>
-        <Badge color="blue">{formatCount(result.rows_scanned)} rows</Badge>
-        <Badge color="green">{formatCount(result.rows_categorized)} categorized</Badge>
+    <Stack gap="lg">
+      <Flex gap="lg" align="center" wrap="wrap">
+        <Heading as="h3" style={{ fontSize: 16, fontWeight: 600 }}>Sample summary</Heading>
+        <Badge variant="info">{formatCount(result.rows_scanned)} rows</Badge>
+        <Badge variant="success">{formatCount(result.rows_categorized)} categorized</Badge>
         {result.rows_failed > 0 ? (
-          <Badge color="yellow">{formatCount(result.rows_failed)} uncategorized</Badge>
+          <Badge variant="warning">{formatCount(result.rows_failed)} uncategorized</Badge>
         ) : null}
         {coverage?.enabled ? (
-          <Badge color={coverageColor(coverage.pct_bytes_profiled || 0)}>
+          <Badge variant={coverageVariant(coverage.pct_bytes_profiled || 0)}>
             {formatPct(coverage.pct_bytes_profiled)} bytes profiled
           </Badge>
         ) : (
-          <Badge color="gray">ProfileEvents off</Badge>
+          <Badge variant="muted">ProfileEvents off</Badge>
         )}
-      </Group>
+      </Flex>
       <ProfileCoveragePanel coverage={coverage} />
-      <SimpleGrid
-        cols={4}
-        breakpoints={[
-          { maxWidth: "md", cols: 2 },
-          { maxWidth: "sm", cols: 1 },
-        ]}
-      >
+      <Grid columns={FOUR_COLUMNS} gap="xl">
         <ResourceCard
           label="Bytes scanned"
           value={formatBytes(r.bytes_scanned)}
@@ -280,24 +298,24 @@ function TotalsPanel({
           label="Realtime (CH)"
           value={formatCpuUs(r.realtime_us)}
         />
-      </SimpleGrid>
+      </Grid>
     </Stack>
   );
 }
 
 function PctBar({ value, color }: { value: number; color?: string }) {
   return (
-    <Tooltip label={formatPct(value)}>
-      <Progress value={Math.min(100, value)} size="sm" color={color || "blue"} />
+    <Tooltip title={formatPct(value)} containerDisplayMode="block">
+      <ProgressBar value={Math.min(100, value)} height={8} color={color || BAR_COLORS.blue} />
     </Tooltip>
   );
 }
 
 function BreakdownMap({ data }: { data: Record<string, number> }) {
   const entries = Object.entries(data || {});
-  if (!entries.length) return <Text c="dimmed">—</Text>;
+  if (!entries.length) return <Text variant="muted">—</Text>;
   return (
-    <Text size="sm">
+    <Text size="md">
       {entries
         .map(([k, v]) => `${k}: ${v.toLocaleString()}`)
         .join(" · ")}
@@ -307,53 +325,53 @@ function BreakdownMap({ data }: { data: Record<string, number> }) {
 
 function QueryTypeTable({ buckets }: { buckets: QueryTypeBucket[] }) {
   if (!buckets.length) {
-    return <Text c="dimmed">No categorized rows in this sample.</Text>;
+    return <Text as="p" variant="muted">No categorized rows in this sample.</Text>;
   }
 
   return (
-    <Accordion variant="separated" chevronPosition="left">
+    <Stack gap="md">
       {buckets.map((b) => {
         const r = b.resources;
         const cpu = cpuTotalUs(r);
         const io = r.io_selected_bytes + r.io_read_compressed_bytes;
         const net = r.network_receive_bytes + r.network_send_bytes;
         return (
-          <Accordion.Item value={b.query_type} key={b.query_type}>
-            <Accordion.Control>
-              <Group position="apart" noWrap style={{ width: "100%", paddingRight: 12 }}>
+          <Disclosure variant="outline" key={b.query_type}>
+            <Disclosure.Title className="disclosure-title-fill">
+              <Flex justify="between" align="center" gap="xl" wrap="nowrap" style={{ flex: 1, paddingRight: 12 }}>
                 <div style={{ minWidth: 180 }}>
-                  <Text fw={700}>{b.query_type}</Text>
-                  <Text size="xs" c="dimmed">
+                  <Text as="div" bold>{b.query_type}</Text>
+                  <Text as="div" size="sm" variant="muted">
                     {formatCount(b.query_count)} queries · {formatPct(b.pct_of_queries)} of sample
                   </Text>
                 </div>
                 <div style={{ flex: 1, maxWidth: 220 }}>
-                  <Text size="xs" c="dimmed">
+                  <Text as="div" size="sm" variant="muted">
                     Bytes {formatPct(b.pct_of_bytes)}
                   </Text>
-                  <PctBar value={b.pct_of_bytes} color="blue" />
+                  <PctBar value={b.pct_of_bytes} color={BAR_COLORS.blue} />
                 </div>
                 <div style={{ flex: 1, maxWidth: 220 }}>
-                  <Text size="xs" c="dimmed">
+                  <Text as="div" size="sm" variant="muted">
                     CPU {formatPct(b.pct_of_cpu)}
                   </Text>
-                  <PctBar value={b.pct_of_cpu} color="violet" />
+                  <PctBar value={b.pct_of_cpu} color={BAR_COLORS.violet} />
                 </div>
                 <div style={{ minWidth: 180, textAlign: "right" }}>
-                  <Text size="sm" fw={600}>
+                  <Text as="div" size="md" bold>
                     {formatBytes(r.bytes_scanned)}
                   </Text>
-                  <Text size="xs" c="dimmed">
+                  <Text as="div" size="sm" variant="muted">
                     {formatCpuUs(cpu)} CPU · {formatBytes(r.memory_peak_bytes)} peak mem
                   </Text>
-                  <Text size="xs" c="dimmed">
+                  <Text as="div" size="sm" variant="muted">
                     profiled {formatPct(b.pct_bytes_profiled)} bytes · {formatPct(b.pct_queries_profiled)} queries
                   </Text>
                 </div>
-              </Group>
-            </Accordion.Control>
-            <Accordion.Panel>
-              <SimpleGrid cols={4} breakpoints={[{ maxWidth: "md", cols: 2 }]}>
+              </Flex>
+            </Disclosure.Title>
+            <Disclosure.Content>
+              <Grid columns={FOUR_COLUMNS} gap="xl">
                 <ResourceCard label="Bytes scanned" value={formatBytes(r.bytes_scanned)} sub={`avg ${formatBytes(b.avg_bytes_scanned)}`} />
                 <ResourceCard label="Duration" value={formatDurationMs(r.duration_ms)} sub={`avg ${formatDurationMs(b.avg_duration_ms)}`} />
                 <ResourceCard label="CPU" value={formatCpuUs(cpu)} sub={`${formatPct(b.pct_of_cpu)} of total`} />
@@ -362,84 +380,52 @@ function QueryTypeTable({ buckets }: { buckets: QueryTypeBucket[] }) {
                 <ResourceCard label="Network" value={formatBytes(net)} sub={`${formatPct(b.pct_of_network)} of total`} />
                 <ResourceCard label="Selected rows" value={formatCount(r.io_selected_rows)} />
                 <ResourceCard label="ProfileEvents matched" value={formatCount(r.profile_events_matched)} />
-              </SimpleGrid>
-              <Space h="md" />
-              <Title order={5}>Breakdowns</Title>
-              <Table striped fontSize="sm" withBorder>
+              </Grid>
+              <div style={{ height: 16 }} />
+              <Heading as="h5" style={{ fontSize: 14, fontWeight: 600 }}>Breakdowns</Heading>
+              <table style={breakdownTableStyle}>
                 <tbody>
-                  <tr>
-                    <td style={{ width: 160 }}>
-                      <Text fw={600}>Trace item type</Text>
-                    </td>
-                    <td>
-                      <BreakdownMap data={b.by_trace_item_type} />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <Text fw={600}>Filter profile</Text>
-                    </td>
-                    <td>
-                      <BreakdownMap data={b.by_filter_profile} />
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <Text fw={600}>Top referrers</Text>
-                    </td>
-                    <td>
-                      <BreakdownMap data={b.by_referrer} />
-                    </td>
-                  </tr>
+                  {[
+                    ["Trace item type", b.by_trace_item_type],
+                    ["Filter profile", b.by_filter_profile],
+                    ["Top referrers", b.by_referrer],
+                  ].map(([name, data], idx) => (
+                    <tr key={idx} style={idx % 2 === 0 ? stripedRowStyle : undefined}>
+                      <td style={{ ...breakdownCellStyle, width: 160 }}>
+                        <Text bold>{name as string}</Text>
+                      </td>
+                      <td style={breakdownCellStyle}>
+                        <BreakdownMap data={data as Record<string, number>} />
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
-              </Table>
+              </table>
               {b.examples?.length ? (
                 <>
-                  <Space h="md" />
-                  <Title order={5}>Example queries</Title>
-                  <Table striped fontSize="xs" withBorder>
-                    <thead>
-                      <tr>
-                        <th>Time</th>
-                        <th>Referrer</th>
-                        <th>Org</th>
-                        <th>Bytes</th>
-                        <th>Duration</th>
-                        <th>CPU</th>
-                        <th>Mem peak</th>
-                        <th>Filter</th>
-                        <th>Request ID</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {b.examples.map((ex, idx) => (
-                        <tr key={idx}>
-                          <td>{ex.timestamp}</td>
-                          <td>
-                            <Code>{ex.referrer || "—"}</Code>
-                          </td>
-                          <td>{ex.organization ?? "—"}</td>
-                          <td>{formatBytes(ex.bytes_scanned || 0)}</td>
-                          <td>{formatDurationMs(ex.duration_ms || 0)}</td>
-                          <td>{formatCpuUs(ex.cpu_us || 0)}</td>
-                          <td>{formatBytes(ex.memory_peak_bytes || 0)}</td>
-                          <td>
-                            <Code>{ex.query_info?.filter_profile || "—"}</Code>
-                          </td>
-                          <td>
-                            <Code>{ex.request_id}</Code>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </Table>
+                  <div style={{ height: 16 }} />
+                  <Heading as="h5" style={{ fontSize: 14, fontWeight: 600 }}>Example queries</Heading>
+                  <Table
+                    headerData={["Time", "Referrer", "Org", "Bytes", "Duration", "CPU", "Mem peak", "Filter", "Request ID"]}
+                    rowData={b.examples.map((ex) => [
+                      ex.timestamp,
+                      <InlineCode variant="neutral">{ex.referrer || "—"}</InlineCode>,
+                      ex.organization ?? "—",
+                      formatBytes(ex.bytes_scanned || 0),
+                      formatDurationMs(ex.duration_ms || 0),
+                      formatCpuUs(ex.cpu_us || 0),
+                      formatBytes(ex.memory_peak_bytes || 0),
+                      <InlineCode variant="neutral">{ex.query_info?.filter_profile || "—"}</InlineCode>,
+                      <InlineCode variant="neutral">{ex.request_id}</InlineCode>,
+                    ])}
+                  />
                 </>
               ) : null}
-            </Accordion.Panel>
-          </Accordion.Item>
+            </Disclosure.Content>
+          </Disclosure>
         );
       })}
-    </Accordion>
+    </Stack>
   );
 }
 
@@ -451,43 +437,28 @@ function DimensionTable({
   rows: DimensionRow[];
 }) {
   return (
-    <Stack spacing="xs">
-      <Title order={4}>{title}</Title>
+    <Stack gap="md">
+      <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>{title}</Heading>
       {!rows.length ? (
-        <Text c="dimmed">No data</Text>
+        <Text as="p" variant="muted">No data</Text>
       ) : (
-        <Table striped withBorder fontSize="sm">
-          <thead>
-            <tr>
-              <th>{title}</th>
-              <th>Queries</th>
-              <th>Bytes scanned</th>
-              <th>% bytes</th>
-              <th>CPU</th>
-              <th>% CPU</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.key}>
-                <td>
-                  <Code>{row.key}</Code>
-                </td>
-                <td>{formatCount(row.query_count)}</td>
-                <td>{formatBytes(row.total_bytes_scanned)}</td>
-                <td style={{ minWidth: 120 }}>
-                  <Text size="xs">{formatPct(row.pct_of_bytes)}</Text>
-                  <PctBar value={row.pct_of_bytes} />
-                </td>
-                <td>{formatCpuUs(row.total_cpu_us)}</td>
-                <td style={{ minWidth: 120 }}>
-                  <Text size="xs">{formatPct(row.pct_of_cpu)}</Text>
-                  <PctBar value={row.pct_of_cpu} color="violet" />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
+        <Table
+          headerData={[title, "Queries", "Bytes scanned", "% bytes", "CPU", "% CPU"]}
+          rowData={rows.map((row) => [
+            <InlineCode variant="neutral">{row.key}</InlineCode>,
+            formatCount(row.query_count),
+            formatBytes(row.total_bytes_scanned),
+            <div style={{ minWidth: 120 }}>
+              <Text as="div" size="sm">{formatPct(row.pct_of_bytes)}</Text>
+              <PctBar value={row.pct_of_bytes} />
+            </div>,
+            formatCpuUs(row.total_cpu_us),
+            <div style={{ minWidth: 120 }}>
+              <Text as="div" size="sm">{formatPct(row.pct_of_cpu)}</Text>
+              <PctBar value={row.pct_of_cpu} color={BAR_COLORS.violet} />
+            </div>,
+          ])}
+        />
       )}
     </Stack>
   );
@@ -529,110 +500,135 @@ function EapStats(props: { api: Client }) {
   }
 
   return (
-    <div style={{ padding: 8, maxWidth: 1400 }}>
-      <Title order={2}>EAP Stats</Title>
-      <Text c="dimmed" maw={900}>
+    <div style={{ maxWidth: 1400 }}>
+      <Text as="p" variant="muted" style={{ maxWidth: 900 }}>
         Sample recent EAP rows from the Snuba querylog, categorize each request by
         query shape, and aggregate resource cost (bytes scanned, duration, and
         ClickHouse ProfileEvents for CPU / memory / IO / network). Queries run with
         max_threads=0 so whole-dataset scans can use all ClickHouse cores. Check
         profile coverage % before trusting CPU/mem/IO/network totals.
       </Text>
-      <Space h="md" />
+      <div style={{ height: 16 }} />
 
-      <Paper withBorder p="md" radius="md">
-        <SimpleGrid
-          cols={3}
-          breakpoints={[
-            { maxWidth: "md", cols: 2 },
-            { maxWidth: "sm", cols: 1 },
-          ]}
-        >
-          <NumberInput
-            label="Lookback hours"
-            description="Max 168 (7 days)"
-            min={1}
-            max={168}
-            value={hours}
-            onChange={setHours}
-          />
-          <NumberInput
-            label="Max rows"
-            description="Sample size (max 500000). Uses max_threads=0."
-            min={1}
-            max={500000}
-            step={1000}
-            value={maxRows}
-            onChange={setMaxRows}
-          />
-          <NumberInput
-            label="Organization ID"
-            description="Optional filter"
-            value={organizationId}
-            onChange={setOrganizationId}
-            min={1}
-          />
-          <TextInput
-            label="Referrer equals"
-            description="Exact match"
-            value={referrer}
-            onChange={(e) => setReferrer(e.currentTarget.value)}
-            placeholder="api.organization_events"
-          />
-          <TextInput
-            label="Referrer contains"
-            description="Substring match"
-            value={referrerContains}
-            onChange={(e) => setReferrerContains(e.currentTarget.value)}
-            placeholder="eap"
-          />
-          <div style={{ display: "flex", alignItems: "end", paddingBottom: 4 }}>
+      <Paper>
+        <Grid columns={THREE_COLUMNS} gap="xl">
+          <Field label="Lookback hours" description="Max 168 (7 days)">
+            <NumberField
+              min={1}
+              max={168}
+              value={String(hours)}
+              onChange={(text) => setHours(toNumber(text))}
+            />
+          </Field>
+          <Field label="Max rows" description="Sample size (max 500000). Uses max_threads=0.">
+            <NumberField
+              min={1}
+              max={500000}
+              step={1000}
+              value={String(maxRows)}
+              onChange={(text) => setMaxRows(toNumber(text))}
+            />
+          </Field>
+          <Field label="Organization ID" description="Optional filter">
+            <NumberField
+              min={1}
+              value={String(organizationId)}
+              onChange={(text) => setOrganizationId(toNumber(text))}
+            />
+          </Field>
+          <Field label="Referrer equals" description="Exact match">
+            <Input
+              value={referrer}
+              onChange={(e) => setReferrer(e.currentTarget.value)}
+              placeholder="api.organization_events"
+            />
+          </Field>
+          <Field label="Referrer contains" description="Substring match">
+            <Input
+              value={referrerContains}
+              onChange={(e) => setReferrerContains(e.currentTarget.value)}
+              placeholder="eap"
+            />
+          </Field>
+          <Flex as="label" gap="md" align="end" style={{ paddingBottom: 4 }}>
             <Checkbox
-              label="Enrich with ClickHouse ProfileEvents (CPU / mem / IO / network)"
               checked={includeProfileEvents}
               onChange={(e) => setIncludeProfileEvents(e.currentTarget.checked)}
             />
-          </div>
-        </SimpleGrid>
-        <Space h="md" />
-        <Group>
-          <ExecuteButton onClick={execute} disabled={false} />
-        </Group>
+            <Text size="md">
+              Enrich with ClickHouse ProfileEvents (CPU / mem / IO / network)
+            </Text>
+          </Flex>
+        </Grid>
+        <div style={{ height: 16 }} />
+        <ExecuteButton onClick={execute} disabled={false} />
       </Paper>
 
       {error ? (
         <>
-          <Space h="md" />
-          <Paper withBorder p="md" style={{ borderColor: "#fa5252" }}>
-            <Text c="red" fw={600}>
+          <div style={{ height: 16 }} />
+          <Paper style={{ borderColor: COLORS.DANGER }}>
+            <Text as="div" variant="danger" bold>
               Error
             </Text>
-            <Code block>{error}</Code>
+            <CodeBlock>{error}</CodeBlock>
           </Paper>
         </>
       ) : null}
 
       {result ? (
         <>
-          <Space h="lg" />
+          <div style={{ height: 20 }} />
           <TotalsPanel result={result} />
-          <Space h="lg" />
-          <Title order={3}>By query type</Title>
-          <Text size="sm" c="dimmed" mb="sm">
+          <div style={{ height: 20 }} />
+          <Heading as="h3" style={{ fontSize: 16, fontWeight: 600 }}>By query type</Heading>
+          <Text as="p" size="md" variant="muted" style={{ marginBottom: 12 }}>
             Expand a row for full resource breakdown, filter/item-type mix, and
             example request ids.
           </Text>
           <QueryTypeTable buckets={result.by_query_type} />
-          <Space h="lg" />
-          <SimpleGrid cols={1}>
+          <div style={{ height: 20 }} />
+          <Stack gap="xl">
             <DimensionTable title="Filter profile" rows={result.by_filter_profile} />
             <DimensionTable title="Trace item type" rows={result.by_trace_item_type} />
             <DimensionTable title="Referrer" rows={result.by_referrer} />
-          </SimpleGrid>
+          </Stack>
         </>
       ) : null}
     </div>
   );
 }
+
+// An empty input is "", like the number inputs this replaced.
+function toNumber(value: string): number | "" {
+  return value === "" ? "" : Number(value);
+}
+
+// A labelled form field with a hint under the label.
+function Field(props: { label: string; description: string; children: React.ReactNode }) {
+  return (
+    <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <Text size="md" bold>{props.label}</Text>
+      <Text size="sm" variant="muted">{props.description}</Text>
+      {props.children}
+    </label>
+  );
+}
+
+const breakdownTableStyle = {
+  width: "100%",
+  borderCollapse: "collapse" as const,
+  border: `1px solid ${COLORS.BORDER_GRAY_LIGHT}`,
+  fontSize: 14,
+};
+
+const breakdownCellStyle = {
+  padding: "7px 10px",
+  borderBottom: `1px solid ${COLORS.BORDER_GRAY_LIGHT}`,
+};
+
+const stripedRowStyle = {
+  backgroundColor: COLORS.BG_GRAY_LIGHTER,
+};
 
 export default EapStats;
