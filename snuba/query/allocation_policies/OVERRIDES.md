@@ -1,54 +1,24 @@
-# Setting allocation-policy config overrides
+# Configuring allocation policies
 
-Allocation-policy (and other `ConfigurableComponent`) config values are read from
-**sentry-options** and managed centrally in **sentry-options-automator**. When an
-override is absent the code default applies; the legacy Redis runtime config is no
-longer consulted for reads.
+Which allocation policies run on a resource, and their settings, are set only in
+the `allocation_policies` sentry-option, managed centrally in
+**sentry-options-automator**. Policies do not read `configurable_component_overrides`.
 
-The policies themselves are unchanged — only *where* a config value comes from has
-moved (Redis runtime config → sentry-options). Keys, parameters, and semantics are
-exactly as before.
-
-All configs live in a single option, a flat `{key: number}` map:
-
-| Option | Value shape |
-| --- | --- |
-| `configurable_component_overrides` | `{ "<key>": number }` |
-
-## The key
-
-```
-{resource}.{ClassName}.{config}
-{resource}.{ClassName}.{config}|{param}:{value}|...   # parameterized config
-```
-
-- **resource** — the storage/strategy the component is attached to, e.g. `errors`, `eap_items`.
-- **ClassName** — the concrete class, e.g. `ConcurrentQueriesPerOrgPolicy`.
-- **config** — the config name, e.g. `is_enforced`, `max_threads`, `concurrent_limit`.
-- **params** — for a parameterized config, its declared params appended as a
-  sorted, `|`-delimited `param:value` suffix, e.g.
-  `|organization_id:123` or `|organization_id:123|referrer:api.foo`.
-
-The lookup is an **exact match** on this key (the same key the policy has always
-built); there is no fallback/precedence walk in the base — a policy reads exactly
-the key it asks for, or the code default. A config's parameters are whatever it
-declares in `param_types`.
-
-## Example
-
-Which allocation policies run on a storage, and their settings, are set in the
-`allocation_policies` option. Each storage maps to a list of blocks. A block
-applies when, for every `match` key, the query's tenant id is one of the listed
-values (`match: {}` always applies). Blocks apply in order: `remove` drops policies by name, then
-`policies` adds or replaces them by name.
+Each resource (a storage key, or `EAP` for the RPC routing strategies) maps to a
+list of blocks. A block applies when, for every `match` key, the query's tenant id
+is one of the listed values (`match: {}` always applies). Blocks apply in order:
+`remove` drops policies by name, then `policies` adds or replaces them by name.
+An absent or empty result falls back to a `PassthroughPolicy`.
 
 ```yaml
 allocation_policies:
   errors:
     - match: {}
+      thresholds:
+        reject: {cluster_load: 90, concurrent_queries: 100}
       policies:
         - name: ConcurrentQueriesPerOrgPolicy
-          enforce: always
+          enforce: pardon
           limit: 25
           max_threads: 16
     - match:
@@ -63,17 +33,36 @@ allocation_policies:
       remove: [ConcurrentQueriesPerOrgPolicy]
 ```
 
-## Notes
+## Policy settings
 
-- The value is cast to the config's declared `int`/`float` type on read.
-- Values must be numeric — all current `ConfigurableComponent` configs are.
-- Parameterized (optional) configs are keyed exactly as the policy builds them;
-  snuba-admin's Capacity Management view lists the live configs and their params.
+Every key on a policy item other than `name` is passed to the policy's constructor.
+Unknown keys are ignored.
 
-## Finding the exact names
+- `limit` — usage allowed per key (bytes for `BytesScanned*`, running queries for
+  `ConcurrentQueries*`).
+- `enforce` — `always` (default), `pardon` (a rejection runs anyway while cluster
+  load is under `thresholds.reject`), or `never` (record usage, never reject).
+- `max_threads` — ClickHouse threads granted when the query runs (default 10).
+- `time_window_minutes`, `timeout_penalty` — `BytesScanned*` only.
 
-- **resource** — the `StorageKey`/resource value the component is registered on.
-- **ClassName** — the class name.
-- **config** — the `Configuration` entries in the component's
-  `_additional_config_definitions` (plus the base `is_active` / `is_enforced` /
-  `max_threads`), with their `param_types` giving the params.
+Block-level `thresholds` (`reject` and `downsample`, keyed by `LoadInfo` field) are
+copied onto every policy in the block.
+
+## Routing strategy config overrides
+
+Routing strategies are still `ConfigurableComponent`s and read config values from
+the `configurable_component_overrides` option, a flat `{key: number}` map:
+
+```
+{resource}.{ClassName}.{config}
+{resource}.{ClassName}.{config}|{param}:{value}|...   # parameterized config
+```
+
+- **resource** — the resource the component is attached to, `eap_items` for routing strategies.
+- **ClassName** — the concrete class, e.g. `OutcomesBasedRoutingStrategy`.
+- **config** — a `Configuration` from the component's config definitions.
+- **params** — for a parameterized config, its declared `param_types` appended as a
+  sorted, `|`-delimited `param:value` suffix, e.g. `|organization_id:123`.
+
+The lookup is an exact match on this key, or the code default when it is absent.
+The value is cast to the config's declared `int`/`float` type on read.

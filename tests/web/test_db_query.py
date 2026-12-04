@@ -13,7 +13,7 @@ from snuba.attribution.attribution_info import AttributionInfo
 from snuba.clickhouse.formatter.query import format_query
 from snuba.clickhouse.query import Query as ClickhouseQuery
 from snuba.clusters.load_info import LoadInfo
-from snuba.configs.configuration import Configuration, ResourceIdentifier
+from snuba.configs.configuration import ResourceIdentifier
 from snuba.datasets.schemas.tables import TableSource
 from snuba.datasets.storage import Storage
 from snuba.datasets.storages.factory import get_storage
@@ -662,9 +662,6 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
     update_called = False
 
     class RejectAllocationPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -774,9 +771,6 @@ def test_allocation_policy_threads_applied_to_query() -> None:
     POLICY_THREADS = 4
 
     class ThreadLimitPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -854,9 +848,6 @@ def test_allocation_policy_updates_quota() -> None:
     queries_run = 0
 
     class CountQueryPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -887,9 +878,6 @@ def test_allocation_policy_updates_quota() -> None:
     queries_run_duplicate = 0
 
     class CountQueryPolicyDuplicate(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -1118,9 +1106,6 @@ def test_cache_metrics_with_simple_readthrough() -> None:
 
 
 class _RejectAllPolicy(AllocationPolicy):
-    def _additional_config_definitions(self) -> list[Configuration]:
-        return []
-
     def _get_quota_allowance(
         self, tenant_ids: dict[str, str | int], query_id: str
     ) -> QuotaAllowance:
@@ -1147,9 +1132,6 @@ class _RecordCallPolicy(AllocationPolicy):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.called = False
-
-    def _additional_config_definitions(self) -> list[Configuration]:
-        return []
 
     def _get_quota_allowance(
         self, tenant_ids: dict[str, str | int], query_id: str

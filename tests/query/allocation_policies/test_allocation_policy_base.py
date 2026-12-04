@@ -1,28 +1,22 @@
 from __future__ import annotations
 
-from unittest import TestCase, mock
+from unittest import mock
 
 import pytest
 
 from snuba.clusters.load_info import LoadInfo
-from snuba.configs.configuration import Configuration, InvalidConfig
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.query.allocation_policies import (
     MAX_THRESHOLD,
     NO_SUGGESTION,
     NO_UNITS,
     AllocationPolicy,
-    AllocationPolicyConfig,
     InvalidTenantsForAllocationPolicy,
     PassthroughPolicy,
     QueryResultOrError,
     QuotaAllowance,
 )
 from snuba.utils.metrics.backends.testing import get_recorded_metric_calls
-from tests.configs.component_config import (
-    delete_component_config,
-    set_component_config,
-)
 
 
 def test_eq() -> None:
@@ -132,144 +126,6 @@ def test_passes_through_on_error() -> None:
         )
 
 
-@pytest.mark.redis_db
-def test_bad_config_keys() -> None:
-    policy = PassthroughPolicy(StorageKey("something"))
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(policy, "bad_config", 1)
-    assert str(err.value) == "'bad_config' is not a valid config for PassthroughPolicy!"
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(policy, "is_enforced", "bad_value")
-    assert (
-        str(err.value)
-        == "'is_enforced' value needs to be of type int (not str) for PassthroughPolicy!"
-    )
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(policy, "max_threads", "bad_value")
-    assert (
-        str(err.value)
-        == "'max_threads' value needs to be of type int (not str) for PassthroughPolicy!"
-    )
-
-    with pytest.raises(InvalidConfig) as err:
-        policy.get_config_value("does_not_exist")
-    assert str(err.value) == "'does_not_exist' is not a valid config for PassthroughPolicy!"
-
-
-class SomeParametrizedConfigPolicy(AllocationPolicy):
-    def _additional_config_definitions(self) -> list[Configuration]:
-        return [
-            Configuration(name="my_config", description="", value_type=int, default=10),
-            AllocationPolicyConfig(
-                name="my_param_config",
-                description="",
-                value_type=int,
-                default=-1,
-                param_types={"org": int, "ref": str},
-            ),
-        ]
-
-    def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
-    ) -> QuotaAllowance:
-        raise
-
-    def _update_quota_balance(
-        self, tenant_ids: dict[str, str | int], result_or_error: QueryResultOrError
-    ) -> None:
-        pass
-
-
-class TestAllocationPolicyLogs(TestCase):
-    @pytest.mark.redis_db
-    def test_bad_config_key_in_option(self) -> None:
-        from tests.configs.component_config import set_raw_component_overrides
-
-        policy = SomeParametrizedConfigPolicy(StorageKey("something"))
-        base = policy.component_name()
-        bad_keys = [
-            f"{base}.my_bad_config|org:10|ref:ref",
-            f"{base}.my_param_config|org:10",
-            f"{base}.my_param_config|org:10|ref:ref|yeet:yeet",
-        ]
-        set_raw_component_overrides(dict.fromkeys(bad_keys, 10))
-
-        with self.assertLogs() as captured:
-            configs = policy.get_current_configs()
-
-        # the bad configs are not returned
-        assert len(configs) == 4
-
-        # the bad configs are logged
-        assert len(captured.records) == 3
-        logs = {record.getMessage() for record in captured.records}
-        assert logs == {f"AllocationPolicy could not deserialize a key: {key}" for key in bad_keys}
-
-
-@pytest.fixture(scope="function")
-def policy() -> AllocationPolicy:
-    policy = SomeParametrizedConfigPolicy(StorageKey("something"))
-    return policy
-
-
-@pytest.mark.redis_db
-def test_config_validation(policy: AllocationPolicy) -> None:
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(policy, config_key="my_config", value=10, params={"bad_param": 10})
-    assert str(err.value) == "'my_config' takes no params for SomeParametrizedConfigPolicy!"
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(policy, config_key="my_config", value="lol")
-    assert (
-        str(err.value)
-        == "'my_config' value needs to be of type int (not str) for SomeParametrizedConfigPolicy!"
-    )
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(policy, config_key="my_param_config", value=10)
-    assert (
-        str(err.value)
-        == "'my_param_config' missing required parameters: {'org': 'int', 'ref': 'str'} for SomeParametrizedConfigPolicy!"
-    )
-
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(
-            policy, config_key="my_param_config", value=10, params={"org": "lol", "ref": "test"}
-        )
-    assert (
-        str(err.value)
-        == "'my_param_config' parameter 'org' needs to be of type int (not str) for SomeParametrizedConfigPolicy!"
-    )
-
-    # strings should convert into ints if expected type is int
-    set_component_config(
-        policy, config_key="my_param_config", value=10, params={"org": "10", "ref": "test"}
-    )
-    assert policy.get_config_value("my_param_config", {"org": 10, "ref": "test"}) == 10
-
-
-@pytest.mark.redis_db
-def test_add_delete_config_value(policy: AllocationPolicy) -> None:
-    """Test adding + resetting a simple config"""
-    config_key = "my_config"
-
-    set_component_config(policy, config_key=config_key, value=100)
-    assert policy.get_config_value(config_key=config_key) == 100
-
-    delete_component_config(policy, config_key=config_key)
-    # back to default
-    assert policy.get_config_value(config_key=config_key) == 10
-
-    """Test adding + deleting an optional config"""
-    config_key = "my_param_config"
-    params = {"org": 10, "ref": "test"}
-
-    set_component_config(policy, config_key=config_key, value=100, params=params)
-    assert policy.get_config_value(config_key=config_key, params=params) == 100
-
-    delete_component_config(policy, config_key=config_key, params=params)
-    # back to default
-    assert policy.get_config_value(config_key=config_key, params=params) == -1
-
-
 @pytest.mark.parametrize(
     "enforce, is_enforced, is_pardonable",
     [
@@ -292,100 +148,6 @@ def test_enforce_and_max_threads_defaults() -> None:
     assert policy.is_enforced is True
     assert policy.is_pardonable is False
     assert policy.max_threads == 10
-
-
-@pytest.mark.redis_db
-def test_get_current_configs(policy: AllocationPolicy) -> None:
-    assert len(policy_configs := policy.get_current_configs()) == 4
-    assert all(
-        config in policy_configs
-        for config in [
-            {
-                "name": "my_config",
-                "type": "int",
-                "default": 10,
-                "description": "",
-                "value": 10,
-                "params": {},
-            },
-            {
-                "name": "is_enforced",
-                "type": "int",
-                "default": 1,
-                "description": "Toggles whether or not this policy is enforced. If enforced, policy will be able to throttle/reject incoming queries. If not enforced, this policy will not throttle/reject queries if policy is triggered, but all the policy code will still run.",
-                "value": 1,
-                "params": {},
-            },
-            {
-                "name": "is_pardonable",
-                "type": "int",
-                "default": 1,
-                "description": "Toggles whether rejections from this policy can be pardoned when the cluster is idle.",
-                "value": 1,
-                "params": {},
-            },
-            {
-                "name": "max_threads",
-                "type": "int",
-                "default": 10,
-                "description": "The max threads Clickhouse can use for the query.",
-                "value": 10,
-                "params": {},
-            },
-        ]
-    )
-
-    # add an instance of an optional config
-    set_component_config(
-        policy, config_key="my_param_config", value=100, params={"org": 10, "ref": "test"}
-    )
-    set_component_config(policy, config_key="is_enforced", value=0)
-    set_component_config(policy, config_key="max_threads", value=4)
-    assert len(policy_configs := policy.get_current_configs()) == 5
-    assert {
-        "name": "my_param_config",
-        "type": "int",
-        "default": -1,
-        "description": "",
-        "value": 100,
-        "params": {"org": 10, "ref": "test"},
-    } in policy_configs
-    assert {
-        "name": "is_enforced",
-        "type": "int",
-        "default": 1,
-        "description": "Toggles whether or not this policy is enforced. If enforced, policy will be able to throttle/reject incoming queries. If not enforced, this policy will not throttle/reject queries if policy is triggered, but all the policy code will still run.",
-        "value": 0,
-        "params": {},
-    } in policy_configs
-    assert {
-        "name": "max_threads",
-        "type": "int",
-        "default": 10,
-        "description": "The max threads Clickhouse can use for the query.",
-        "value": 4,
-        "params": {},
-    } in policy_configs
-
-
-@pytest.mark.redis_db
-def test_default_config_override() -> None:
-    policy = SomeParametrizedConfigPolicy(
-        StorageKey("some_storage"), my_param_config=420, is_enforced=0
-    )
-    assert (
-        policy.get_config_value("my_param_config", params={"org": 1, "ref": "a"}, validate=True)
-        == 420
-    )
-    assert policy.get_config_value("is_enforced") == 0
-
-
-@pytest.mark.redis_db
-def test_bad_defaults() -> None:
-    with pytest.raises(ValueError):
-        SomeParametrizedConfigPolicy(StorageKey("some_storage"), is_enforced="0")
-    with pytest.raises(ValueError):
-        SomeParametrizedConfigPolicy(StorageKey("some_storage"), my_param_config=False)
 
 
 @pytest.mark.redis_db

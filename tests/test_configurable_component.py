@@ -9,13 +9,14 @@ from snuba.configs.configuration import (
     ResourceIdentifier,
 )
 from snuba.datasets.storages.storage_key import StorageKey
-from snuba.query.allocation_policies import AllocationPolicy
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
+    BaseRoutingStrategy,
     RoutingStrategyConfig,
 )
 from tests.configs.component_config import (
     delete_component_config,
     set_component_config,
+    set_raw_component_overrides,
 )
 
 
@@ -179,6 +180,24 @@ class TestConfigurableComponentBasic:
             "value": 100,
         } in configs
 
+    def test_get_current_configs_skips_and_logs_bad_keys(
+        self, test_component: SomeConfigurableComponent, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        base = test_component.component_name()
+        bad_keys = [
+            f"{base}.my_bad_config",
+            f"{base}.override_config_for_org_id",
+            f"{base}.override_config_for_org_id|organization_id:10|yeet:yeet",
+        ]
+        set_raw_component_overrides(dict.fromkeys(bad_keys, 10))
+
+        # Only the two required configs, at their defaults.
+        assert len(test_component.get_current_configs()) == 2
+        logged = {m for r in caplog.records if "could not deserialize" in (m := r.getMessage())}
+        assert logged == {
+            f"SomeConfigurableComponent could not deserialize a key: {key}" for key in bad_keys
+        }
+
     def test_invalid_default_value_type(self) -> None:
         """Test that Configuration with invalid default value type raises ValueError."""
         with pytest.raises(
@@ -336,16 +355,16 @@ class TestConfigurableComponentNamespaces:
             namespace = name.split(".")[0]
             namespaces.add(namespace)
 
-        # Should have multiple namespaces because as of 9/9/25, we have 2 namespaces: BaseRoutingStrategy and AllocationPolicy
+        # BaseRoutingStrategy plus the test components in this module
         assert len(namespaces) > 1
 
     def test_subclass_all_names_filters_by_namespace(self) -> None:
         """Test that any subclass all_names() returns only classes in its namespace."""
-        for name in AllocationPolicy.all_names():
-            # ensures that the class name is valid within the AllocationPolicy namespace
-            AllocationPolicy.get_from_name(name)
+        for name in BaseRoutingStrategy.all_names():
+            # ensures that the class name is valid within the BaseRoutingStrategy namespace
+            BaseRoutingStrategy.get_from_name(name)
             # Should not include the base class itself
             assert (
                 name
-                != f"{AllocationPolicy.component_namespace()}.{AllocationPolicy.component_namespace()}"
+                != f"{BaseRoutingStrategy.component_namespace()}.{BaseRoutingStrategy.component_namespace()}"
             )

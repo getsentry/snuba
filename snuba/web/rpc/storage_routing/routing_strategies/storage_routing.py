@@ -28,7 +28,6 @@ from snuba import environment, settings
 from snuba.clusters.load_info import LoadInfo, get_cluster_loadinfo
 from snuba.configs.configuration import (
     ConfigurableComponent,
-    ConfigurableComponentData,
     Configuration,
     ResourceIdentifier,
 )
@@ -37,7 +36,6 @@ from snuba.downsampled_storage_tiers import Tier
 from snuba.query.allocation_policies import (
     MAX_THRESHOLD,
     AllocationPolicy,
-    PolicyData,
     QueryResultOrError,
     QuotaAllowance,
 )
@@ -293,10 +291,6 @@ def _construct_hacky_querylog_payload(
 @dataclass()
 class RoutingStrategyConfig(Configuration):
     pass
-
-
-class StrategyData(ConfigurableComponentData):
-    policies_data: list[PolicyData]
 
 
 class BaseRoutingStrategy(ConfigurableComponent, ABC):
@@ -736,11 +730,6 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
                         "tier": routing_decision.tier.name,
                     },
                 )
-
-    def to_dict(self) -> StrategyData:
-        base_data = super().to_dict()
-        policies = self.get_allocation_policies() + self.get_delete_allocation_policies()
-        return StrategyData(**base_data, policies_data=[policy.to_dict() for policy in policies])
 
 
 import_submodules_in_directory(

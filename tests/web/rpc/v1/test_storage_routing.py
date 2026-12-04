@@ -561,9 +561,6 @@ def test_routing_strategy_with_rejecting_allocation_policy() -> None:
     update_called = False
 
     class RejectionPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -602,9 +599,6 @@ def test_routing_strategy_with_rejecting_allocation_policy() -> None:
 @pytest.mark.redis_db
 def test_routing_strategy_idle_pardon_allows_rejected_query() -> None:
     class IdlePardonRejectionPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -666,9 +660,6 @@ def test_routing_strategy_uses_lowest_policy_max_threads() -> None:
     POLICY_THREADS = 4
 
     class FewThreadsPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -722,9 +713,6 @@ def test_allocation_policy_updates_quota() -> None:
     queries_run = 0
 
     class QueryCountPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:
@@ -755,9 +743,6 @@ def test_allocation_policy_updates_quota() -> None:
     queries_run_duplicate = 0
 
     class QueryCountPolicyDuplicate(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
         def _get_quota_allowance(
             self, tenant_ids: dict[str, str | int], query_id: str
         ) -> QuotaAllowance:

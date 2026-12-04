@@ -82,11 +82,10 @@ def test_defaults() -> None:
     assert policy.is_pardonable is False
     assert policy._time_window_minutes == 10
     assert policy._quota("org:1").window_seconds == 600
-    assert policy.additional_config_definitions() == []
 
 
 def test_unknown_key_is_ignored() -> None:
-    policy = BytesScannedPerOrgPolicy.from_kwargs(storage_key="errors", is_enforced=0)
+    policy = BytesScannedPerOrgPolicy(ResourceIdentifier(StorageKey("errors")), is_enforced=0)
     assert policy._limit == int(4 * TERABYTE)
 
 

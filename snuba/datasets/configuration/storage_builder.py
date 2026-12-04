@@ -6,6 +6,7 @@ from arroyo.backends.kafka import KafkaPayload
 
 from snuba.clickhouse.columns import ColumnSet
 from snuba.clusters.storage_sets import StorageSetKey
+from snuba.configs.configuration import ResourceIdentifier
 from snuba.datasets.cdc.cdcstorage import CdcStorage
 from snuba.datasets.cdc.row_processors import CdcRowProcessor
 from snuba.datasets.configuration.json_schema import STORAGE_VALIDATORS
@@ -91,11 +92,8 @@ def __build_readable_storage_kwargs(config: dict[str, Any]) -> dict[str, Any]:
         ),
         ALLOCATION_POLICIES: (
             [
-                AllocationPolicy.get_from_name(policy["name"]).from_kwargs(
-                    **{
-                        **policy.get("args", {}),
-                        "storage_key": storage_key.value,
-                    }
+                AllocationPolicy.get_from_name(policy["name"])(
+                    ResourceIdentifier(storage_key), **policy.get("args", {})
                 )
                 for policy in config[ALLOCATION_POLICIES]
             ]
@@ -104,11 +102,8 @@ def __build_readable_storage_kwargs(config: dict[str, Any]) -> dict[str, Any]:
         ),
         DELETE_ALLOCATION_POLICIES: (
             [
-                AllocationPolicy.get_from_name(policy["name"]).from_kwargs(
-                    **{
-                        **policy.get("args", {}),
-                        "storage_key": storage_key.value,
-                    }
+                AllocationPolicy.get_from_name(policy["name"])(
+                    ResourceIdentifier(storage_key), **policy.get("args", {})
                 )
                 for policy in config[DELETE_ALLOCATION_POLICIES]
             ]
