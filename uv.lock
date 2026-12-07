@@ -1076,7 +1076,7 @@ wheels = [
 
 [[package]]
 name = "sentry-kafka-schemas"
-version = "2.1.39"
+version = "3.0.3"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 dependencies = [
     { name = "fastjsonschema" },
@@ -1087,7 +1087,7 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_kafka_schemas-2.1.39-py2.py3-none-any.whl", hash = "sha256:3df75126b16b092523c313cd43de9e0416434e9e231c5018c721eaa1e2476ade" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_kafka_schemas-3.0.3-py2.py3-none-any.whl", hash = "sha256:67d49ad82672278966dc4065448614304eb3f104b973b767acfb6365d1fa53b2" },
 ]
 
 [[package]]
@@ -1310,7 +1310,7 @@ requires-dist = [
     { name = "rust-snuba", editable = "rust_snuba" },
     { name = "sentry-arroyo", specifier = ">=2.46.0" },
     { name = "sentry-conventions", specifier = ">=0.37.0" },
-    { name = "sentry-kafka-schemas", specifier = ">=2.1.39" },
+    { name = "sentry-kafka-schemas", specifier = ">=3.0.3" },
     { name = "sentry-options", specifier = ">=1.2.1" },
     { name = "sentry-protos", specifier = ">=0.130.0" },
     { name = "sentry-redis-tools", specifier = ">=0.5.1" },
