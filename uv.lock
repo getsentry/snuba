@@ -1056,10 +1056,10 @@ wheels = [
 
 [[package]]
 name = "sentry-conventions"
-version = "0.37.0"
+version = "0.38.0"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_conventions-0.37.0-py3-none-any.whl", hash = "sha256:300318b05326d7a2f58650f164c4f50cdcd31c6eacc1c66cfe80abc68636eaf2" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_conventions-0.38.0-py3-none-any.whl", hash = "sha256:dedcfe19cbefbfa2bb9e2431221a420cd13054839b1662a4125f60353248b7c0" },
 ]
 
 [[package]]
@@ -1309,7 +1309,7 @@ requires-dist = [
     { name = "redis", specifier = ">=4.5.4" },
     { name = "rust-snuba", editable = "rust_snuba" },
     { name = "sentry-arroyo", specifier = ">=2.46.0" },
-    { name = "sentry-conventions", specifier = ">=0.37.0" },
+    { name = "sentry-conventions", specifier = ">=0.38.0" },
     { name = "sentry-kafka-schemas", specifier = ">=2.1.39" },
     { name = "sentry-options", specifier = ">=1.2.1" },
     { name = "sentry-protos", specifier = ">=0.130.0" },
