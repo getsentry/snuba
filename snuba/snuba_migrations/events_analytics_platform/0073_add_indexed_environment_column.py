@@ -11,6 +11,7 @@ ro_storage_set = StorageSetKey.EVENTS_ANALYTICS_PLATFORM_RO
 
 column = Column("indexed_environment", String(Modifiers(codecs=["ZSTD(1)"])))
 after = "indexed_name"
+index_name = "bf_indexed_environment"
 
 TABLE_PREFIXES = [
     f"{generation}{tier}"
@@ -37,10 +38,29 @@ class Migration(migration.ClickhouseNodeMigration):
                 target=target,
             )
             for table_name, target, table_storage_set in TABLES
+        ] + [
+            operations.AddIndex(
+                storage_set=storage_set,
+                table_name=f"{p}_local",
+                index_name=index_name,
+                index_expression=column.name,
+                index_type="bloom_filter",
+                granularity=1,
+                target=OperationTarget.LOCAL,
+            )
+            for p in TABLE_PREFIXES
         ]
 
     def backwards_ops(self) -> Sequence[SqlOperation]:
         return [
+            operations.DropIndex(
+                storage_set=storage_set,
+                table_name=f"{p}_local",
+                index_name=index_name,
+                target=OperationTarget.LOCAL,
+            )
+            for p in TABLE_PREFIXES
+        ] + [
             operations.DropColumn(
                 storage_set=table_storage_set,
                 table_name=table_name,
