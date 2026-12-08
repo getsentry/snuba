@@ -11,6 +11,8 @@ from snuba.query.allocation_policies import (
 from snuba.state.sentry_options import get_mapped_option
 from snuba.utils.registered_class import InvalidConfigKeyError
 
+DEFAULT_MAX_THREADS = 10
+
 
 def _block_matches(match: Mapping[str, Any], tenant_ids: Mapping[str, str | int]) -> bool:
     return all(key in tenant_ids and tenant_ids[key] in expected for key, expected in match.items())
@@ -115,3 +117,27 @@ def get_active_allocation_policies(
     if not policies:
         policies = [PassthroughPolicy(ResourceIdentifier(StorageKey(resource)))]
     return policies
+
+
+def get_max_threads(
+    resource_identifier: ResourceIdentifier,
+    tenant_ids: Mapping[str, str | int] | None = None,
+) -> int:
+    """ClickHouse ``max_threads`` for a query against ``resource_identifier``.
+
+    Read from the same ``allocation_policies`` match blocks as the policies:
+    the last matching block that sets ``max_threads`` wins.
+    """
+    max_threads = DEFAULT_MAX_THREADS
+    blocks: list[Any] = get_mapped_option(ALLOCATION_POLICY_KEY, resource_identifier.value, [])
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        match = block.get("match", {})
+        if not isinstance(match, dict) or not _block_matches(match, tenant_ids or {}):
+            continue
+        value = block.get("max_threads")
+        # bool is an int subclass; True is not a thread count
+        if isinstance(value, int) and not isinstance(value, bool):
+            max_threads = value
+    return max_threads
