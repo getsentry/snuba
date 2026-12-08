@@ -1,6 +1,6 @@
 import React from "react";
-import { it, expect, describe, afterEach } from "@jest/globals";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { it, expect, describe, afterEach, jest } from "@jest/globals";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CustomSelect } from "SnubaAdmin/select";
 import {
@@ -79,21 +79,35 @@ describe("CustomSelect", () => {
     ]);
   });
 
-  it("selects the current value on focus, so typing replaces it", async () => {
-    const input = renderSelect(options[0].value) as HTMLInputElement;
-    fireEvent.focus(input);
-    expect(input.selectionStart).toBe(0);
-    expect(input.selectionEnd).toBe(input.value.length);
-    expect(input.value).toBe(options[0].label);
+  it("typing replaces the current value", async () => {
+    const onChange = jest.fn();
+    render(
+      <CustomSelect
+        value={options[0].value}
+        onChange={onChange}
+        options={options}
+        filter={(search, item) => nodeMatchesSearch(search, item.value)}
+      />
+    );
+    const input = screen.getByTestId("select");
+    // The selected item is shown, but the search box starts empty.
+    expect(screen.getByText(options[0].label!)).toBeTruthy();
+    await act(async () => userEvent.type(input, "gen"));
+    expect(screen.getAllByTestId("select-option")).toHaveLength(1);
+    await act(async () => userEvent.keyboard("{Enter}"));
+    expect(onChange).toHaveBeenCalledWith(
+      options.find((option) => option.value.includes("generic"))!.value
+    );
+  });
 
-    // The mouseup that ends the focusing click keeps the selection.
-    const mouseUp = new MouseEvent("mouseup", { bubbles: true, cancelable: true });
-    input.dispatchEvent(mouseUp);
-    expect(mouseUp.defaultPrevented).toBe(true);
-    // Later clicks place the caret as usual.
-    const nextMouseUp = new MouseEvent("mouseup", { bubbles: true, cancelable: true });
-    input.dispatchEvent(nextMouseUp);
-    expect(nextMouseUp.defaultPrevented).toBe(false);
+  it("Tab picks the highlighted option", async () => {
+    const onChange = jest.fn();
+    render(<CustomSelect value="" onChange={onChange} options={options} />);
+    await act(async () => userEvent.type(screen.getByTestId("select"), "gen"));
+    await act(async () => userEvent.tab());
+    expect(onChange).toHaveBeenCalledWith(
+      options.find((option) => option.value.includes("generic"))!.value
+    );
   });
 
   it("marks nothing while the box shows the selected item", async () => {

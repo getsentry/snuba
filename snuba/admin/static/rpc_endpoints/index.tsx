@@ -1,5 +1,4 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Space } from '@mantine/core';
 import useApi from 'SnubaAdmin/api_client';
 import { EndpointSelector } from 'SnubaAdmin/rpc_endpoints/endpoint_selector';
 import { RequestInput } from 'SnubaAdmin/rpc_endpoints/request_input';
@@ -132,7 +131,7 @@ function RpcEndpoints() {
         selectedVersion={selectedVersion}
         handleEndpointSelect={handleEndpointSelect}
       />
-      <Space h="md" />
+      <div style={{ height: 16 }} />
       <RequestInput
         selectedEndpoint={selectedEndpoint}
         selectedVersion={selectedVersion}

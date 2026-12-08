@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import Client from "SnubaAdmin/api_client";
-import { Table } from "SnubaAdmin/table";
 import QueryDisplay from "SnubaAdmin/querylog/query_display";
-import { stickyTableHeaderStyles } from "SnubaAdmin/editor_panel";
+import { ResultTable } from "SnubaAdmin/result_table";
 import { parseQuerylogPrefill } from "SnubaAdmin/querylog/prefill";
 import { QuerylogResult, PredefinedQuery } from "./types";
 
@@ -35,10 +34,9 @@ function QuerylogQueries(props: { api: Client }) {
 
   function tablePopulator(queryResult: QuerylogResult) {
     return (
-      <Table
-        headerData={queryResult.column_names}
-        rowData={queryResult.rows}
-        customStyles={stickyTableHeaderStyles}
+      <ResultTable
+        columnNames={queryResult.column_names}
+        rows={queryResult.rows}
       />
     );
   }

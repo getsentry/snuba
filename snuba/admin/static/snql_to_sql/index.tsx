@@ -1,3 +1,7 @@
+import {
+  EditorPanelLayout,
+  resultsHeadingStyle,
+} from "SnubaAdmin/editor_panel";
 import React, { useEffect, useState } from "react";
 import Client from "SnubaAdmin/api_client";
 import { Table } from "SnubaAdmin/table";
@@ -17,6 +21,7 @@ import {
 const HISTORY_KEY = "snql_to_sql";
 function SnQLToSQL(props: { api: Client }) {
   const [datasets, setDatasets] = useState<SnubaDatasetName[]>([]);
+  const [editorOpen, setEditorOpen] = useState(true);
   const [snql_query, setQuery] = useState<SnQLQueryState>({dataset: getParamFromStorage("dataset")});
   const [queryResultHistory, setQueryResultHistory] = useState<SnQLResult[]>(
     getRecentHistory(HISTORY_KEY)
@@ -60,9 +65,13 @@ function SnQLToSQL(props: { api: Client }) {
   }
 
   return (
-    <div>
-      <form>
-        <h2>Construct a SnQL Query</h2>
+    <EditorPanelLayout
+      title="Construct a SnQL Query"
+      open={editorOpen}
+      onOpenChange={setEditorOpen}
+      summary={<code>{snql_query.query || "(no query)"}</code>}
+      editor={
+        <>
         <div>
           <TextArea value={snql_query.query || ""} onChange={updateQuerySql} />
         </div>
@@ -85,9 +94,11 @@ function SnQLToSQL(props: { api: Client }) {
             />
           </div>
         </div>
-      </form>
+        </>
+      }
+    >
       <div>
-        <h2>Query results</h2>
+        <h2 style={resultsHeadingStyle}>Query results</h2>
         <Table
           headerData={["SnQL", "Generated SQL"]}
           rowData={queryResultHistory.map((queryResult) => [
@@ -97,7 +108,7 @@ function SnQLToSQL(props: { api: Client }) {
           columnWidths={[2, 5]}
         />
       </div>
-    </div>
+    </EditorPanelLayout>
   );
 }
 

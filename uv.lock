@@ -248,6 +248,14 @@ wheels = [
 ]
 
 [[package]]
+name = "execnet"
+version = "2.1.2"
+source = { registry = "https://pypi.devinfra.sentry.io/simple" }
+wheels = [
+    { url = "https://pypi.devinfra.sentry.io/wheels/execnet-2.1.2-py3-none-any.whl", hash = "sha256:67fba928dd5a544b783f6056f449e5e3931a5c378b128bc18501f7ea79e296ec" },
+]
+
+[[package]]
 name = "fastjsonschema"
 version = "2.16.2"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
@@ -879,6 +887,18 @@ wheels = [
 ]
 
 [[package]]
+name = "pytest-xdist"
+version = "3.8.0"
+source = { registry = "https://pypi.devinfra.sentry.io/simple" }
+dependencies = [
+    { name = "execnet" },
+    { name = "pytest" },
+]
+wheels = [
+    { url = "https://pypi.devinfra.sentry.io/wheels/pytest_xdist-3.8.0-py3-none-any.whl", hash = "sha256:202ca578cfeb7370784a8c33d6d05bc6e13b4f25b5053c30a152269fd10f0b88" },
+]
+
+[[package]]
 name = "python-dateutil"
 version = "2.8.2"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
@@ -1036,10 +1056,10 @@ wheels = [
 
 [[package]]
 name = "sentry-conventions"
-version = "0.35.0"
+version = "0.38.0"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_conventions-0.35.0-py3-none-any.whl", hash = "sha256:93c488fd97899c282ba653ad1208fe5b406aaea823f242f90513430fc0edb511" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_conventions-0.38.0-py3-none-any.whl", hash = "sha256:dedcfe19cbefbfa2bb9e2431221a420cd13054839b1662a4125f60353248b7c0" },
 ]
 
 [[package]]
@@ -1056,7 +1076,7 @@ wheels = [
 
 [[package]]
 name = "sentry-kafka-schemas"
-version = "2.1.39"
+version = "3.0.3"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 dependencies = [
     { name = "fastjsonschema" },
@@ -1067,7 +1087,7 @@ dependencies = [
     { name = "typing-extensions" },
 ]
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_kafka_schemas-2.1.39-py2.py3-none-any.whl", hash = "sha256:3df75126b16b092523c313cd43de9e0416434e9e231c5018c721eaa1e2476ade" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_kafka_schemas-3.0.3-py2.py3-none-any.whl", hash = "sha256:67d49ad82672278966dc4065448614304eb3f104b973b767acfb6365d1fa53b2" },
 ]
 
 [[package]]
@@ -1239,6 +1259,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-watch" },
+    { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "sentry-devenv" },
     { name = "time-machine" },
@@ -1288,8 +1309,8 @@ requires-dist = [
     { name = "redis", specifier = ">=4.5.4" },
     { name = "rust-snuba", editable = "rust_snuba" },
     { name = "sentry-arroyo", specifier = ">=2.46.0" },
-    { name = "sentry-conventions", specifier = ">=0.35.0" },
-    { name = "sentry-kafka-schemas", specifier = ">=2.1.39" },
+    { name = "sentry-conventions", specifier = ">=0.38.0" },
+    { name = "sentry-kafka-schemas", specifier = ">=3.0.3" },
     { name = "sentry-options", specifier = ">=1.2.1" },
     { name = "sentry-protos", specifier = ">=0.130.0" },
     { name = "sentry-redis-tools", specifier = ">=0.5.1" },
@@ -1315,6 +1336,7 @@ dev = [
     { name = "pytest", specifier = ">=9.0.3" },
     { name = "pytest-cov", specifier = ">=4.1.0" },
     { name = "pytest-watch", specifier = ">=4.2.0" },
+    { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.14.0" },
     { name = "sentry-devenv", specifier = ">=1.28.0" },
     { name = "time-machine", specifier = ">=2.13.0" },

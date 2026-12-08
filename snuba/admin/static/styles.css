@@ -1,56 +1,55 @@
-html, body, #root {margin: 0; height: 100%}
-body {
-  font-family: -apple-system,BlinkMacSystemFont,sans-serif;
-  -webkit-font-smoothing: antialiased;
-}
-
-fieldset {
-  border: none;
-  padding: 0;
-  margin: 0 0 10px 0;
-}
-
-/* Hack since we can't put hover/active pseudo selectors in inline styles */
+/* Hover states can't go in inline styles. Colors are Sentry's design tokens. */
 .tool-tile {
-  background-color: #ffffff;
-  border: 1px solid #d4d4d4;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  transition: transform 150ms ease, box-shadow 150ms ease,
-    border-color 150ms ease, background-color 150ms ease;
+  background-color: var(--snuba-panel-bg);
+  border: 1px solid var(--snuba-border-gray);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 .tool-tile:hover {
-  transform: translateY(-3px);
-  background-color: #ffffff;
-  border-color: #1f6feb;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12),
-    0 0 0 1px rgba(31, 111, 235, 0.35);
-}
-.tool-tile:active {
-  transform: translateY(-1px);
+  text-decoration: none;
+  border-color: var(--snuba-accent-border);
+  box-shadow: 0 2px 12px rgba(43, 34, 51, 0.1);
 }
 
-.danger-button {
-  background-color: #ffffff;
-  transition: background-color 150ms ease;
-}
-.danger-button:hover {
-  background-color: #fbeceb;
-}
-
-.page-menu-trigger {
-  transition: background-color 150ms ease, border-color 150ms ease;
-}
-.page-menu-trigger:hover,
-.page-menu-trigger[aria-expanded="true"] {
-  background-color: #f2f2f2;
-  border-color: #b5b5b5;
+.sidebar-link:hover {
+  text-decoration: none;
+  background-color: var(--snuba-hover-bg);
 }
 
 .region-button {
-  transition: transform 150ms ease, filter 150ms ease, box-shadow 150ms ease;
+  transition: filter 150ms ease;
 }
 .region-button:hover {
-  transform: translateY(-2px);
-  filter: brightness(1.08);
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.18);
+  text-decoration: none;
+  filter: brightness(0.95);
+}
+
+.editor-closed-bar:hover {
+  background-color: var(--snuba-hover-bg) !important;
+}
+
+/* Lets a Disclosure title's content span the whole row, like Mantine's accordion did. */
+.disclosure-title-fill > span {
+  flex: 1;
+}
+
+/* Room for Prism's line-numbers gutter in Scraps code blocks (Snubsplain's Final SQL). */
+pre.line-numbers {
+  position: relative;
+  padding-left: 3.8em !important;
+  counter-reset: linenumber;
+}
+
+/* Buttons in result tables use the page font, not the cells' monospace, as Mantine's did. */
+td button {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+/* NumberField draws its own steppers, like Mantine's NumberInput. */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
 }

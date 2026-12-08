@@ -23,6 +23,7 @@ from snuba.query.dsl import NestedColumn, column, equals, literal
 from snuba.query.processors.physical import ClickhouseQueryProcessor
 from snuba.query.query_settings import HTTPQuerySettings, QuerySettings
 from snuba.utils.metrics.timer import Timer
+from tests.helpers import restore_module
 
 tags = NestedColumn("tags")
 
@@ -52,12 +53,14 @@ def mock_storage() -> Generator[ReadableTableStorage]:
     # add it to the global storages and cluster
     get_config_built_storages()[mock_storage.get_storage_key()] = mock_storage
     assert len(settings.CLUSTERS) == 1
-    settings.CLUSTERS[0]["storage_sets"].add("mockstorageset")
-    importlib.reload(cluster)
-    yield mock_storage
-    # teardown
-    importlib.reload(settings)
-    importlib.reload(cluster)
+    storage_sets = settings.CLUSTERS[0]["storage_sets"]
+    with restore_module(cluster):
+        storage_sets.add("mockstorageset")
+        importlib.reload(cluster)
+        yield mock_storage
+        # teardown
+        storage_sets.discard("mockstorageset")
+        importlib.reload(settings)
     importlib.reload(factory)
 
 

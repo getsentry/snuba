@@ -1,5 +1,11 @@
 import React from 'react';
-import { Space, Switch, Accordion, Text, Code, Group } from '@mantine/core';
+import { CodeBlock } from '@sentry/scraps/codeBlock';
+import { Disclosure } from '@sentry/scraps/disclosure';
+import { Flex } from '@sentry/scraps/layout';
+import { Switch } from '@sentry/scraps/switch';
+import { Text } from '@sentry/scraps/text';
+// Loaded up front: the bundle can't lazy-load Prism grammars from a package.
+import 'prismjs/components/prism-json';
 import { TraceLog } from 'SnubaAdmin/rpc_endpoints/trace_formatter';
 import SummarizedTraceDisplay from 'SnubaAdmin/rpc_endpoints/summarized_trace';
 import { ProfileEventsTable } from 'SnubaAdmin/rpc_endpoints/profile_events_table';
@@ -15,6 +21,7 @@ const ToggleOption = ({ active, children }: { active: boolean; children: React.R
     <Text
       className={classes.toggleOption}
       data-active={active}
+      size="md"
     >
       {children}
     </Text>
@@ -34,10 +41,10 @@ export const ResponseDisplay = ({
   classes
 }: ResponseDisplayProps) => (
   <>
-    <Space h="md" />
+    <div style={{ height: 16 }} />
     <h3>Response:</h3>
     <h4>Response Metadata:</h4>
-    <Group position="left" spacing="xl">
+    <Flex gap="2xl" align="center">
       <ToggleOption active={!showTraceLogs}>Query Metadata</ToggleOption>
       <Switch
         className={classes.viewToggle}
@@ -45,22 +52,21 @@ export const ResponseDisplay = ({
         onChange={(event) => setShowTraceLogs(event.currentTarget.checked)}
       />
       <ToggleOption active={showTraceLogs}>Trace Logs</ToggleOption>
-    </Group>
-    <Accordion classNames={{ item: classes.mainAccordion }}>
-      <Accordion.Item value="query-info">
-        <Accordion.Control>
-          <Text fw={700}>
-            {showTraceLogs ? "Trace Information" : "Query Information"}
-          </Text>
-        </Accordion.Control>
-        <Accordion.Panel>
+    </Flex>
+    <Disclosure variant="outline">
+      <Disclosure.Title>
+        <Text bold>
+          {showTraceLogs ? "Trace Information" : "Query Information"}
+        </Text>
+      </Disclosure.Title>
+      <Disclosure.Content>
           {response.meta?.queryInfo ? (
             response.meta.queryInfo.map((queryInfo: QueryInfo, index: number) => (
               <div key={index}>
                 {showTraceLogs ? (
                   <>
                     <h4>Trace Logs</h4>
-                    <Group position="left" spacing="xl">
+                    <Flex gap="2xl" align="center">
                       <ToggleOption active={!showSummarizedView}>Raw Logs</ToggleOption>
                       <Switch
                         className={classes.viewToggle}
@@ -68,7 +74,7 @@ export const ResponseDisplay = ({
                         onChange={(event) => setShowSummarizedView(event.currentTarget.checked)}
                       />
                       <ToggleOption active={showSummarizedView}>Summarized</ToggleOption>
-                    </Group>
+                    </Flex>
                     {queryInfo.traceLogs ? (
                       showSummarizedView ? (
                         summarizedTraceOutput ? (
@@ -85,7 +91,7 @@ export const ResponseDisplay = ({
                   </>
                 ) : (
                   <>
-                    <Group position="left" spacing="xl">
+                    <Flex gap="2xl" align="center">
                       <ToggleOption active={!showProfileEvents}>Query Stats</ToggleOption>
                       <Switch
                         className={classes.viewToggle}
@@ -93,7 +99,7 @@ export const ResponseDisplay = ({
                         onChange={(event) => setShowProfileEvents(event.currentTarget.checked)}
                       />
                       <ToggleOption active={showProfileEvents}>ClickHouse Profile Events</ToggleOption>
-                    </Group>
+                    </Flex>
                     {showProfileEvents ? (
                       profileEvents ? (
                         <ProfileEventsTable profileEvents={profileEvents} classes={classes} />
@@ -110,21 +116,18 @@ export const ResponseDisplay = ({
           ) : (
             <Text>No query info available</Text>
           )}
-        </Accordion.Panel>
-      </Accordion.Item>
-    </Accordion>
-    <Space h="md" />
+      </Disclosure.Content>
+    </Disclosure>
+    <div style={{ height: 16 }} />
     <h4>Response Data:</h4>
     <div className={classes.scrollableDataContainer}>
-      <Code block>
-        <pre>
-          {JSON.stringify(
-            (({ meta, ...rest }) => rest)(response),
-            null,
-            2
-          )}
-        </pre>
-      </Code>
+      <CodeBlock language="json">
+        {JSON.stringify(
+          (({ meta, ...rest }) => rest)(response),
+          null,
+          2
+        )}
+      </CodeBlock>
     </div>
   </>
 );

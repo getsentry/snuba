@@ -48,7 +48,7 @@ it("shows only cluster name, distinct versions, storage sets, and tables", async
   expect(getByText("transactions", { exact: true })).toBeTruthy();
 
   expect(queryByText("errors_local")).toBeNull();
-  fireEvent.click(container.querySelectorAll("a")[0]);
+  fireEvent.click(container.querySelectorAll("button[aria-expanded]")[0]);
   expect(getByText("errors_local")).toBeTruthy();
   expect(getByText("transactions_local")).toBeTruthy();
 });
@@ -103,7 +103,7 @@ it("keeps version and table lookup errors in their own columns", async () => {
   expect(getByText("versions unavailable", { exact: true })).toBeTruthy();
   // A tables-only failure must not also paint the versions column, and vice versa.
   expect(queryByText("not reported")).toBeNull();
-  fireEvent.click(container.querySelectorAll("a")[0]);
+  fireEvent.click(container.querySelectorAll("button[aria-expanded]")[0]);
   expect(getByText("errors_local", { exact: true })).toBeTruthy();
 });
 

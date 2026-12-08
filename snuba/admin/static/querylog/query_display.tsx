@@ -1,6 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Button, Drawer, Text, TextInput, Tooltip } from "@mantine/core";
-import { IconTable } from "@tabler/icons-react";
+import { Button } from "@sentry/scraps/button";
+import { DrawerBody, DrawerHeader, DrawerPanel } from "@sentry/scraps/drawer";
+import { Input } from "@sentry/scraps/input";
+import { Text } from "@sentry/scraps/text";
+import { Tooltip } from "@sentry/scraps/tooltip";
+import { IconTable } from "@sentry/icons/table";
 import Client from "SnubaAdmin/api_client";
 import QueryEditor from "SnubaAdmin/query_editor";
 import { getRecentHistory, setRecentHistory } from "SnubaAdmin/query_history";
@@ -30,7 +34,7 @@ const MISSING_QUERY_HINT = "Write or pick a query to run.";
 
 function QueryDisplay(props: {
   api: Client;
-  resultDataPopulator: (queryResult: QuerylogResult) => JSX.Element;
+  resultDataPopulator: (queryResult: QuerylogResult) => React.JSX.Element;
   predefinedQueryOptions: Array<PredefinedQuery>;
 }) {
   // A link may pre-fill the query (see prefill.tsx).
@@ -112,10 +116,10 @@ function QueryDisplay(props: {
 
   function renderSchema() {
     if (schemaError) {
-      return <Text color="red">An error occurred: {schemaError}</Text>;
+      return <Text as="p" variant="danger">An error occurred: {schemaError}</Text>;
     }
     if (!schema) {
-      return <Text color="dimmed">Loading…</Text>;
+      return <Text as="p" variant="muted">Loading…</Text>;
     }
     const columnIndexes = SCHEMA_COLUMNS.map((name) =>
       schema.column_names.indexOf(name)
@@ -128,12 +132,12 @@ function QueryDisplay(props: {
       .map((row) => columnIndexes.map((idx) => row[idx]));
     return (
       <>
-        <TextInput
+        <Input
           placeholder="Filter columns…"
           aria-label="Filter columns"
           value={schemaFilter}
           onChange={(evt) => setSchemaFilter(evt.currentTarget.value)}
-          mb="sm"
+          style={{ marginBottom: 12 }}
         />
         <Table
           headerData={columnIndexes.map((idx) => schema.column_names[idx])}
@@ -163,8 +167,7 @@ function QueryDisplay(props: {
       titleActions={
         <Button
           size="xs"
-          variant="default"
-          leftIcon={<IconTable size={14} />}
+          icon={<IconTable size="xs" />}
           onClick={openSchema}
         >
           Querylog schema
@@ -184,11 +187,7 @@ function QueryDisplay(props: {
           <div style={{ ...blockStyle, ...executeActionsStyle }}>
             {/* A disabled button gets no hover events, so the tooltip hangs
                 off a wrapper. */}
-            <Tooltip
-              label={MISSING_QUERY_HINT}
-              disabled={!!query.sql}
-              withArrow
-            >
+            <Tooltip title={MISSING_QUERY_HINT} disabled={!!query.sql}>
               <div data-testid="execute-wrapper">
                 <ExecuteButton
                   onError={setQueryError}
@@ -201,23 +200,23 @@ function QueryDisplay(props: {
         </>
       }
     >
-      <Drawer
-        opened={schemaOpen}
-        onClose={() => setSchemaOpen(false)}
-        title={<Text fw={700}>Querylog schema</Text>}
-        position="right"
-        size="lg"
-        // Leaves the editor usable while the schema is open.
-        withOverlay={false}
-        lockScroll={false}
-        // Starts below the page header, so the header stays in view.
-        styles={{
-          inner: { top: HEADER_HEIGHT_PX, height: `calc(100% - ${HEADER_HEIGHT_PX}px)` },
-          content: { borderLeft: `1px solid ${COLORS.BORDER_GRAY}` },
-        }}
-      >
-        {renderSchema()}
-      </Drawer>
+      {schemaOpen && (
+        <DrawerPanel
+          // Passive leaves the editor usable while the schema is open.
+          mode="passive"
+          ariaLabel="Querylog schema"
+          onClose={() => setSchemaOpen(false)}
+          drawerKey="querylog-schema"
+          drawerWidth="620px"
+          // Starts below the page header, so the header stays in view.
+          topOffset={HEADER_HEIGHT_PX}
+        >
+          <DrawerHeader>
+            <Text bold>Querylog schema</Text>
+          </DrawerHeader>
+          <DrawerBody>{renderSchema()}</DrawerBody>
+        </DrawerPanel>
+      )}
       <div>
         {getErrorDomElement(queryError, collapseOpened, setCollapseOpened)}
       </div>

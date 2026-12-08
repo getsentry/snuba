@@ -58,11 +58,17 @@ commit_codec = CommitCodec()
 
 
 @pytest.mark.redis_db
-def test_scheduler_consumer(tmpdir: Path) -> None:
-    settings.KAFKA_TOPIC_MAP = {
-        "events": "events-scheduler-consumer-test",
-        "snuba-commit-log": "snuba-commit-log-test",
-    }
+def test_scheduler_consumer(
+    tmpdir: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    monkeypatch.setattr(
+        settings,
+        "KAFKA_TOPIC_MAP",
+        {
+            "events": "events-scheduler-consumer-test",
+            "snuba-commit-log": "snuba-commit-log-test",
+        },
+    )
     importlib.reload(scheduler_consumer)
 
     admin_client = AdminClient(get_default_kafka_configuration())
@@ -76,6 +82,11 @@ def test_scheduler_consumer(tmpdir: Path) -> None:
     storage = entity.get_writable_storage()
     assert storage is not None
     stream_loader = storage.get_table_writer().get_stream_loader()
+    # The storage, and the partition count it caches, outlive the test. Drop a
+    # count an earlier test cached for the unmapped events topic, and this one.
+    topic_spec = stream_loader.get_default_topic_spec()
+    vars(topic_spec).pop("partitions_number", None)
+    request.addfinalizer(lambda: vars(topic_spec).pop("partitions_number", None))
 
     commit_log_topic = Topic("snuba-commit-log-test")
 
@@ -164,9 +175,6 @@ def test_scheduler_consumer(tmpdir: Path) -> None:
 
     assert (tmpdir / "health.txt").exists()
     assert mock_scheduler_producer.produce.call_count == 2
-
-    settings.KAFKA_TOPIC_MAP = {}
-    del stream_loader.get_default_topic_spec().partitions_number
 
 
 @mock.patch(

@@ -10,7 +10,6 @@ import {
   act,
   waitFor,
 } from "@testing-library/react";
-import selectEvent from "react-select-event";
 import { ClickhouseNodeData } from "../../clickhouse_queries/types";
 
 import default_response from "./fixture";
@@ -37,14 +36,14 @@ it("select executor rows should appear", async () => {
       ]),
   };
 
-  let { getByText, getByRole, queryByText } = render(
+  let { getByTestId, queryByText } = render(
     <TracingQueries api={mockClient} />,
   );
   await waitFor(() => expect(mockClient.getClickhouseNodes).toBeCalledTimes(1));
 
   expect(queryByText("Copy to clipboard", { exact: false })).toBeNull();
 
-  fireEvent.change(getByRole("textbox"), {
+  fireEvent.change(getByTestId("SQLEditor"), {
     target: { value: "Foo" },
   });
 
