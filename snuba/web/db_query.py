@@ -796,54 +796,32 @@ class _QuotaAndPolicy:
     policy: AllocationPolicy
 
 
-def _add_quota_info(
-    summary: dict[str, Any],
-    action: str,
-    quota_and_policy: _QuotaAndPolicy | None = None,
-) -> None:
-    quota_info: dict[str, Any] = {}
-    summary[action] = quota_info
-
-    if quota_and_policy is not None:
-        quota_info["policy"] = quota_and_policy.policy.class_name()
-        quota_allowance = quota_and_policy.quota_allowance
-        quota_info["quota_used"] = quota_allowance.quota_used
-        quota_info["quota_unit"] = quota_allowance.quota_unit
-        quota_info["suggestion"] = quota_allowance.suggestion
-        quota_info["storage_key"] = quota_and_policy.policy.resource_identifier.value
-
-        if action == _REJECTED_BY:
-            quota_info["rejection_threshold"] = quota_allowance.rejection_threshold
-        else:
-            quota_info["throttle_threshold"] = quota_allowance.throttle_threshold
-
-
 def _populate_query_status(
     summary: dict[str, Any],
-    rejection_quota_and_policy: _QuotaAndPolicy | None,
-    throttle_quota_and_policy: _QuotaAndPolicy | None,
+    rejection: _QuotaAndPolicy | None,
 ) -> None:
-    is_successful = "is_successful"
-    is_rejected = "is_rejected"
-    is_throttled = "is_throttled"
-    summary[is_successful] = True
-    summary[is_rejected] = False
-    summary[is_throttled] = False
+    # Key order is part of the rejection error message, which prints this dict.
+    summary["is_successful"] = rejection is None
+    summary["is_rejected"] = rejection is not None
+    # Queries are no longer throttled. Throttle keys kept for querylog readers.
+    summary["is_throttled"] = False
+    summary["rejection_storage_key"] = None
+    summary["throttle_storage_key"] = None
+    summary[_REJECTED_BY] = {}
+    summary[_THROTTLED_BY] = {}
 
-    rejection_storage_key = "rejection_storage_key"
-    throttle_storage_key = "throttle_storage_key"
-    summary[rejection_storage_key] = None
-    summary[throttle_storage_key] = None
-
-    if rejection_quota_and_policy:
-        summary[is_successful] = False
-        summary[is_rejected] = True
-        summary[rejection_storage_key] = rejection_quota_and_policy.policy.resource_identifier.value
-
-    if throttle_quota_and_policy:
-        summary[is_successful] = False
-        summary[is_throttled] = True
-        summary[throttle_storage_key] = throttle_quota_and_policy.policy.resource_identifier.value
+    if rejection is not None:
+        storage_key = rejection.policy.resource_identifier.value
+        quota_allowance = rejection.quota_allowance
+        summary["rejection_storage_key"] = storage_key
+        summary[_REJECTED_BY] = {
+            "policy": rejection.policy.class_name(),
+            "quota_used": quota_allowance.quota_used,
+            "quota_unit": quota_allowance.quota_unit,
+            "suggestion": quota_allowance.suggestion,
+            "storage_key": storage_key,
+            "rejection_threshold": quota_allowance.rejection_threshold,
+        }
 
 
 def _apply_allocation_policies_quota(
@@ -923,9 +901,7 @@ def _apply_allocation_policies_quota(
             # Track that max_bytes_to_read was set by allocation policy
             stats["max_bytes_to_read_set_by_policy"] = True
 
-        _populate_query_status(summary, rejection_quota_and_policy, None)
-        _add_quota_info(summary, _REJECTED_BY, rejection_quota_and_policy)
-        _add_quota_info(summary, _THROTTLED_BY, None)
+        _populate_query_status(summary, rejection_quota_and_policy)
         stats["quota_allowance"]["summary"] = summary
 
         if not can_run:
