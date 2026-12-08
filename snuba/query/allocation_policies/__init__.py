@@ -28,7 +28,6 @@ from snuba.web import QueryResult
 
 IS_ENFORCED = "is_enforced"
 IS_PARDONABLE = "is_pardonable"
-MAX_THREADS = "max_threads"
 NO_UNITS = "no_units"
 NO_SUGGESTION = "no_suggestion"
 CROSS_ORG_SUGGESTION = "cross org queries do not have limits"
@@ -60,7 +59,6 @@ class QuotaAllowanceDecision(IntEnum):
     REJECTED = 0
     PARDONED = 1
     ALLOWED = 2
-    THROTTLED = 3
 
     @property
     def is_rejected(self) -> bool:
@@ -70,7 +68,6 @@ class QuotaAllowanceDecision(IntEnum):
 @dataclass(frozen=True)
 class QuotaAllowance:
     can_run: bool
-    max_threads: int
     # if any limiting action was taken by the allocation
     # policy, this dictionary should contain some information
     # about what caused that action. Not currently well typed
@@ -108,30 +105,13 @@ class QuotaAllowance:
                 QuotaAllowanceDecision.PARDONED if idle_pardon else QuotaAllowanceDecision.REJECTED
             )
 
-        if self.max_threads < policy.max_threads:
-            return QuotaAllowanceDecision.THROTTLED
-
         return QuotaAllowanceDecision.ALLOWED
-
-    def threads_for(
-        self,
-        decision: QuotaAllowanceDecision,
-        policy: AllocationPolicy,
-    ) -> int:
-        """Threads this allowance contributes to the combined cap. A pardoned
-        rejection contributes the policy's full budget instead of the rejection's 0,
-        every other decision contributes what the policy asked for (which is how
-        throttling reduces threads)."""
-        if decision is QuotaAllowanceDecision.PARDONED:
-            return policy.max_threads
-        return self.max_threads
 
     def __eq__(self, other: Any) -> bool:
         if not isinstance(other, QuotaAllowance):
             return False
         return (
             self.can_run == other.can_run
-            and self.max_threads == other.max_threads
             and self.max_bytes_to_read == other.max_bytes_to_read
             and self.explanation == other.explanation
             and self.is_throttled == other.is_throttled
@@ -210,7 +190,10 @@ class AllocationPolicy(ConfigurableComponent, ABC):
     Examples of policy decisions include:
 
     * An organization_id may only scan this many bytes in an hour
-    * A a referrer that has scanned this many bytes has this many max_threads to run their query
+    * A referrer may only run this many queries at once
+
+    A policy only decides whether a query may run. How many threads it runs with is
+    configured next to the policies, see `resolver.get_max_threads`.
 
     To make your own allocation policy:
     ===================================
@@ -363,7 +346,7 @@ class AllocationPolicy(ConfigurableComponent, ABC):
     - Use the `self.get_config_value()` methods on the policy itself for policy-specific config. Global
         toggles live as sentry-options under the ``snuba`` namespace.
     - If for some reason you find yourself needing a new global option, consider adding it as a property to
-        this base class since it should be universally useful across policies. An example of this is the `max_threads` property.
+        this base class since it should be universally useful across policies. An example of this is the `is_enforced` property.
 
 
     **GOTCHAS**
@@ -403,12 +386,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                 value_type=int,
                 default=kwargs.get(IS_PARDONABLE, 1),
             ),
-            AllocationPolicyConfig(
-                name=MAX_THREADS,
-                description="The max threads Clickhouse can use for the query.",
-                value_type=int,
-                default=kwargs.get(MAX_THREADS, 10),
-            ),
         ]
         self._overridden_additional_config_definitions = (
             self._get_overridden_additional_config_defaults(kwargs)
@@ -443,11 +420,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
     @property
     def thresholds(self) -> dict[str, dict[str, float]]:
         return self._thresholds
-
-    @property
-    def max_threads(self) -> int:
-        """Maximum number of threads run a single query on ClickHouse with."""
-        return int(self.get_config_value(MAX_THREADS))
 
     def __eq__(self, other: Any) -> bool:
         """There should not be a need to compare these except that
@@ -499,7 +471,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
             except InvalidTenantsForAllocationPolicy as e:
                 allowance = QuotaAllowance(
                     can_run=False,
-                    max_threads=0,
                     explanation=cast(dict[str, Any], e.to_dict()),
                     is_throttled=False,
                     throttle_threshold=0,
@@ -540,12 +511,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     )
                 case QuotaAllowanceDecision.REJECTED:
                     self.metrics.increment("db_request_rejected", tags=decision_tags)
-                case QuotaAllowanceDecision.THROTTLED:
-                    self.metrics.increment(
-                        "db_request_throttled",
-                        tags={**decision_tags, "max_threads": str(allowance.max_threads)},
-                    )
-                    span.set_attribute("db_request_throttled", True)
                 case QuotaAllowanceDecision.ALLOWED:
                     pass
                 case unreachable:
@@ -554,7 +519,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
             if decision.is_rejected and not self.is_enforced:
                 allowance = QuotaAllowance(
                     can_run=True,
-                    max_threads=self.max_threads,
                     explanation={},
                     is_throttled=allowance.is_throttled,
                     throttle_threshold=allowance.throttle_threshold,
@@ -635,7 +599,6 @@ class PassthroughPolicy(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,
-            max_threads=self.max_threads,
             explanation={},
             is_throttled=False,
             throttle_threshold=MAX_THRESHOLD,

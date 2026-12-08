@@ -363,7 +363,6 @@ def test_metrics_output() -> None:
             "allocation_policies_recommendations": {
                 "ConcurrentQueriesPerOrgPolicy": {
                     "can_run": True,
-                    "max_threads": 10,
                     "explanation": {
                         "reason": "within_limit",
                         "storage_key": "EAP",
@@ -529,7 +528,6 @@ def test_routing_strategy_with_rejecting_allocation_policy() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
-                max_threads=0,
                 explanation={"reason": "policy rejects all queries"},
                 is_throttled=True,
                 throttle_threshold=MAX_THRESHOLD,
@@ -572,7 +570,6 @@ def test_routing_strategy_idle_pardon_allows_rejected_query() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
-                max_threads=0,
                 explanation={"reason": "policy rejects all queries"},
                 is_throttled=False,
                 throttle_threshold=MAX_THRESHOLD,
@@ -662,7 +659,6 @@ def test_allocation_policy_updates_quota() -> None:
                 suggestion = "scan less concurrent queries"
             return QuotaAllowance(
                 can_run=can_run,
-                max_threads=0,
                 explanation={"reason": f"can only run {queries_run} queries!"},
                 is_throttled=False,
                 throttle_threshold=MAX_QUERIES_TO_RUN,
@@ -698,7 +694,6 @@ def test_allocation_policy_updates_quota() -> None:
 
             return QuotaAllowance(
                 can_run=can_run,
-                max_threads=0,
                 explanation={"reason": f"can only run {queries_run_duplicate} queries!"},
                 is_throttled=False,
                 throttle_threshold=MAX_QUERIES_TO_RUN,
@@ -749,7 +744,6 @@ def test_policy_sets_max_bytes_to_read() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=True,
-                max_threads=10,
                 explanation={},
                 is_throttled=True,
                 throttle_threshold=420,

@@ -55,7 +55,6 @@ class MockAllocationPolicy(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,
-            max_threads=1,
             explanation={},
             is_throttled=False,
             throttle_threshold=MAX_THRESHOLD,
