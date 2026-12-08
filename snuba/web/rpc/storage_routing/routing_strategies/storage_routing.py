@@ -36,13 +36,15 @@ from snuba.configs.configuration import (
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.downsampled_storage_tiers import Tier
 from snuba.query.allocation_policies import (
-    MAX_THRESHOLD,
     AllocationPolicy,
     PolicyData,
     QueryResultOrError,
     QuotaAllowance,
 )
-from snuba.query.allocation_policies.resolver import get_active_allocation_policies
+from snuba.query.allocation_policies.resolver import (
+    get_active_allocation_policies,
+    get_max_threads,
+)
 from snuba.query.allocation_policies.utils import get_max_bytes_to_read
 from snuba.query.query_settings import HTTPQuerySettings
 from snuba.state import record_query
@@ -453,6 +455,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
         recommendations: dict[str, QuotaAllowance],
         policies: list[AllocationPolicy],
         load_info: LoadInfo | None,
+        tenant_ids: dict[str, str | int],
     ) -> CombinedAllocationPoliciesRecommendations:
         # decides how to combine the recommendations from the allocation policies
         settings = {}
@@ -462,18 +465,13 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
         if max_bytes_to_read != 0:
             settings["max_bytes_to_read"] = max_bytes_to_read
 
-        can_run = True
-        thread_cap = MAX_THRESHOLD
-        for policy in policies:
-            qa = recommendations[policy.class_name()]
-            decision = qa.decision(policy, load_info)
-            can_run = can_run and not decision.is_rejected
-            if decision.is_rejected:
-                thread_cap = 0
-            else:
-                thread_cap = min(thread_cap, qa.threads_for(decision, policy))
-
-        settings["max_threads"] = thread_cap
+        can_run = not any(
+            recommendations[policy.class_name()].decision(policy, load_info).is_rejected
+            for policy in policies
+        )
+        settings["max_threads"] = (
+            get_max_threads(ResourceIdentifier("EAP"), tenant_ids) if can_run else 0
+        )
 
         return CombinedAllocationPoliciesRecommendations(
             can_run=can_run,
@@ -525,6 +523,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
                         routing_context.allocation_policies_recommendations,
                         self.get_allocation_policies(routing_context.tenant_ids),
                         routing_context.cluster_load_info,
+                        routing_context.tenant_ids,
                     )
                 )
 

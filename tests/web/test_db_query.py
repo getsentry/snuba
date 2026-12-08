@@ -25,6 +25,7 @@ from snuba.query.allocation_policies import (
     NO_UNITS,
     AllocationPolicy,
     AllocationPolicyViolations,
+    PassthroughPolicy,
     QueryResultOrError,
     QuotaAllowance,
 )
@@ -658,136 +659,6 @@ def test_db_query_fail() -> None:
     assert err.extra["sql"] is not None
 
 
-class MockThrottleAllocationPolicy(AllocationPolicy):
-    def __init__(
-        self,
-        max_threads: int,
-        policy_name: str,
-        storage_key: StorageKey | None = None,
-    ) -> None:
-        if storage_key is None:
-            storage_key = StorageKey("doesntmatter")
-        super().__init__(
-            storage_key=ResourceIdentifier(storage_key),
-        )
-        self._max_threads = max_threads
-        self.policy_name = policy_name
-
-    def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
-    ) -> QuotaAllowance:
-        return QuotaAllowance(
-            can_run=True,
-            max_threads=self._max_threads,
-            explanation={"reason": self.policy_name + " throttles all queries"},
-            is_throttled=True,
-            throttle_threshold=MAX_THRESHOLD,
-            rejection_threshold=MAX_THRESHOLD + 1,
-            quota_used=MAX_THRESHOLD,
-            quota_unit=NO_UNITS,
-            suggestion=NO_SUGGESTION,
-        )
-
-    def _update_quota_balance(
-        self,
-        tenant_ids: dict[str, str | int],
-        query_id: str,
-        result_or_error: QueryResultOrError,
-    ) -> None:
-        return
-
-    def _additional_config_definitions(self) -> list[Configuration]:
-        return []
-
-
-def test_apply_allocation_policies_quota_sets_throttle_policy() -> None:
-    query, _, _ = _build_test_query("count(distinct(project_id))")
-
-    class ThrottleAllocationPolicy1(MockThrottleAllocationPolicy):
-        def __init__(self, max_threads: int, policy_name: str) -> None:
-            super().__init__(max_threads=max_threads, policy_name=policy_name)
-
-    class ThrottleAllocationPolicy2(MockThrottleAllocationPolicy):
-        def __init__(self, max_threads: int, policy_name: str) -> None:
-            super().__init__(max_threads=max_threads, policy_name=policy_name)
-
-    attribution_info = mock.Mock()
-    attribution_info.tenant_ids = {"referrer": "test_referrer", "organization_id": 1}
-
-    stats: MutableMapping[str, Any] = {}
-    _apply_allocation_policies_quota(
-        query_settings=HTTPQuerySettings(),
-        attribution_info=attribution_info,
-        formatted_query=format_query(query),
-        stats=stats,
-        allocation_policies=[
-            ThrottleAllocationPolicy1(1, "ThrottleAllocationPolicy1"),
-            ThrottleAllocationPolicy2(2, "ThrottleAllocationPolicy2"),
-        ],
-        query_id="throttle_query",
-    )
-
-    assert stats == {
-        "quota_allowance": {
-            "details": {
-                "ThrottleAllocationPolicy1": {
-                    "can_run": True,
-                    "max_threads": 1,
-                    "max_bytes_to_read": 0,
-                    "explanation": {
-                        "reason": "ThrottleAllocationPolicy1 throttles all queries",
-                        "storage_key": "doesntmatter",
-                    },
-                    "is_throttled": True,
-                    "throttle_threshold": 1000000000000,
-                    "rejection_threshold": 1000000000001,
-                    "quota_used": 1000000000000,
-                    "quota_unit": NO_UNITS,
-                    "suggestion": NO_SUGGESTION,
-                },
-                "ThrottleAllocationPolicy2": {
-                    "can_run": True,
-                    "max_threads": 2,
-                    "max_bytes_to_read": 0,
-                    "explanation": {
-                        "reason": "ThrottleAllocationPolicy2 throttles all queries",
-                        "storage_key": "doesntmatter",
-                    },
-                    "is_throttled": True,
-                    "throttle_threshold": 1000000000000,
-                    "rejection_threshold": 1000000000001,
-                    "quota_used": 1000000000000,
-                    "quota_unit": NO_UNITS,
-                    "suggestion": NO_SUGGESTION,
-                },
-            },
-            "summary": {
-                "threads_used": 1,
-                "is_successful": False,
-                "is_rejected": False,
-                "is_throttled": True,
-                "rejection_storage_key": None,
-                "throttle_storage_key": "doesntmatter",
-                "rejected_by": {},
-                "throttled_by": {
-                    "policy": "ThrottleAllocationPolicy1",
-                    "quota_used": 1000000000000,
-                    "quota_unit": NO_UNITS,
-                    "suggestion": NO_SUGGESTION,
-                    "throttle_threshold": 1000000000000,
-                    "storage_key": "doesntmatter",
-                },
-            },
-        }
-    }
-    throttled_metrics = get_recorded_metric_calls("increment", "db_query.throttled_query")
-    assert throttled_metrics
-    assert throttled_metrics[0].tags == {
-        "storage_key": "doesntmatter",
-        "policy": "ThrottleAllocationPolicy1",
-    }
-
-
 def test_db_query_with_rejecting_allocation_policy() -> None:
     # this test does not need the db or a query because the allocation policy
     # should reject the query before it gets to execution
@@ -851,9 +722,9 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
                 "threads_used": 0,
                 "is_successful": False,
                 "is_rejected": True,
-                "is_throttled": True,
+                "is_throttled": False,
                 "rejection_storage_key": "doesntmatter",
-                "throttle_storage_key": "doesntmatter",
+                "throttle_storage_key": None,
                 "rejected_by": {
                     "policy": "RejectAllocationPolicy",
                     "rejection_threshold": MAX_THRESHOLD,
@@ -862,14 +733,7 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
                     "suggestion": NO_SUGGESTION,
                     "storage_key": "doesntmatter",
                 },
-                "throttled_by": {
-                    "policy": "RejectAllocationPolicy",
-                    "throttle_threshold": MAX_THRESHOLD,
-                    "quota_used": 0,
-                    "quota_unit": NO_UNITS,
-                    "suggestion": NO_SUGGESTION,
-                    "storage_key": "doesntmatter",
-                },
+                "throttled_by": {},
             },
             "details": {
                 "RejectAllocationPolicy": {
@@ -915,65 +779,20 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
 
 @pytest.mark.events_db
 @pytest.mark.redis_db
-def test_allocation_policy_threads_applied_to_query() -> None:
-    POLICY_THREADS = 4
-
-    class ThreadLimitPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
-        def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
-        ) -> QuotaAllowance:
-            return QuotaAllowance(
-                can_run=True,
-                max_threads=POLICY_THREADS,
-                explanation={"reason": "Throttle everything!"},
-                is_throttled=True,
-                throttle_threshold=MAX_THRESHOLD,
-                rejection_threshold=MAX_THRESHOLD,
-                quota_used=0,
-                quota_unit=NO_UNITS,
-                suggestion=NO_SUGGESTION,
-            )
-
-        def _update_quota_balance(
-            self,
-            tenant_ids: dict[str, str | int],
-            query_id: str,
-            result_or_error: QueryResultOrError,
-        ) -> None:
-            return
-
-    class ThreadLimitPolicyDuplicate(ThreadLimitPolicy):
-        def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
-        ) -> QuotaAllowance:
-            return QuotaAllowance(
-                can_run=True,
-                max_threads=POLICY_THREADS + 1,
-                explanation={"reason": "Throttle everything!"},
-                is_throttled=True,
-                throttle_threshold=MAX_THRESHOLD,
-                rejection_threshold=MAX_THRESHOLD,
-                quota_used=0,
-                quota_unit=NO_UNITS,
-                suggestion=NO_SUGGESTION,
-            )
-
-    # Should limit to minimal threads across policies
+def test_block_max_threads_applied_to_query() -> None:
+    BLOCK_THREADS = 4
     query, storage, attribution_info = _build_test_query("count(distinct(project_id))")
 
     query_metadata_list: list[ClickhouseQueryMetadata] = []
     stats: dict[str, Any] = {}
     settings = HTTPQuerySettings()
     settings.set_resource_quota(ResourceQuota(max_threads=420))
-    with mock.patch(
-        "snuba.web.db_query._get_allocation_policies",
-        return_value=[
-            ThreadLimitPolicy(ResourceIdentifier(StorageKey("doesntmatter"))),
-            ThreadLimitPolicyDuplicate(ResourceIdentifier(StorageKey("doesntmatter"))),
-        ],
+    with (
+        override_allocation_policy({"doesntmatter": [{"match": {}, "max_threads": BLOCK_THREADS}]}),
+        mock.patch(
+            "snuba.web.db_query._get_allocation_policies",
+            return_value=[PassthroughPolicy(ResourceIdentifier(StorageKey("doesntmatter")))],
+        ),
     ):
         db_query(
             clickhouse_query=query,
@@ -990,9 +809,59 @@ def test_allocation_policy_threads_applied_to_query() -> None:
         )
     resource_quota = settings.get_resource_quota()
     assert resource_quota is not None
-    assert resource_quota.max_threads == POLICY_THREADS
-    assert stats["max_threads"] == POLICY_THREADS
-    assert query_metadata_list[0].stats["max_threads"] == POLICY_THREADS
+    assert resource_quota.max_threads == BLOCK_THREADS
+    assert stats["max_threads"] == BLOCK_THREADS
+    assert stats["quota_allowance"]["summary"]["threads_used"] == BLOCK_THREADS
+    assert query_metadata_list[0].stats["max_threads"] == BLOCK_THREADS
+
+
+def _threads_for_policies(
+    policies: list[AllocationPolicy], tenant_ids: dict[str, str | int]
+) -> int:
+    attribution_info = mock.Mock()
+    attribution_info.tenant_ids = tenant_ids
+    query_settings = HTTPQuerySettings()
+    _apply_allocation_policies_quota(
+        query_settings=query_settings,
+        attribution_info=attribution_info,
+        formatted_query=mock.Mock(),
+        stats={},
+        allocation_policies=policies,
+        query_id="q",
+    )
+    quota = query_settings.get_resource_quota()
+    assert quota is not None
+    return quota.max_threads
+
+
+def test_lowest_block_max_threads_wins_across_storages() -> None:
+    with override_allocation_policy(
+        {
+            "errors": [{"match": {}, "max_threads": 6}],
+            "errors_ro": [{"match": {}, "max_threads": 4}],
+        }
+    ):
+        assert (
+            _threads_for_policies(
+                [
+                    PassthroughPolicy(ResourceIdentifier(StorageKey("errors"))),
+                    PassthroughPolicy(ResourceIdentifier(StorageKey("errors_ro"))),
+                ],
+                {"referrer": "r", "organization_id": 1},
+            )
+            == 4
+        )
+
+
+def test_block_max_threads_matches_on_tenant_ids() -> None:
+    blocks = [
+        {"match": {}, "max_threads": 6},
+        {"match": {"organization_id": [1]}, "max_threads": 2},
+    ]
+    policies: list[AllocationPolicy] = [PassthroughPolicy(ResourceIdentifier(StorageKey("errors")))]
+    with override_allocation_policy({"errors": blocks}):
+        assert _threads_for_policies(policies, {"referrer": "r", "organization_id": 1}) == 2
+        assert _threads_for_policies(policies, {"referrer": "r", "organization_id": 9}) == 6
 
 
 @pytest.mark.events_db
@@ -1344,21 +1213,14 @@ def test_policy_sets_max_bytes_to_read() -> None:
         },
         "summary": {
             "is_rejected": False,
-            "is_successful": False,
-            "is_throttled": True,
+            "is_successful": True,
+            "is_throttled": False,
             "max_bytes_to_read": 1,
             "rejected_by": {},
             "rejection_storage_key": None,
             "threads_used": 10,
-            "throttle_storage_key": "doesntmatter",
-            "throttled_by": {
-                "policy": "MaxBytesPolicy",
-                "quota_unit": "concurrent_queries",
-                "quota_used": 123,
-                "storage_key": "doesntmatter",
-                "suggestion": "no_suggestion",
-                "throttle_threshold": 420,
-            },
+            "throttle_storage_key": None,
+            "throttled_by": {},
         },
     }
 
@@ -1432,6 +1294,7 @@ def test_idle_pardon_allows_rejected_query() -> None:
     reject_thresholds = {"reject": {"cluster_load": 90.0, "concurrent_queries": 100.0}}
     with (
         override_options("snuba", {"storage_routing.enable_get_cluster_loadinfo": True}),
+        override_allocation_policy({"errors_ro": [{"match": {}, "max_threads": 4}]}),
         mock.patch(
             "snuba.web.db_query.get_cluster_loadinfo",
             return_value=idle,
@@ -1458,7 +1321,7 @@ def test_idle_pardon_allows_rejected_query() -> None:
     assert details["explanation"]["idle_pardon"] == idle.to_dict()
     quota = query_settings.get_resource_quota()
     assert quota is not None
-    assert quota.max_threads == 10
+    assert quota.max_threads == 4
 
 
 def test_idle_pardon_still_rejects_when_not_idle() -> None:
