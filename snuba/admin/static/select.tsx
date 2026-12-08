@@ -1,11 +1,12 @@
-import React, {
-  createContext,
-  forwardRef,
-  useContext,
-  useRef,
-  useState,
-} from "react";
-import { Select, SelectItem, Group, Mark, Text } from '@mantine/core';
+import React, { createContext, useContext, useState } from "react";
+import { Select } from "@sentry/scraps/select";
+import { Text } from "@sentry/scraps/text";
+
+export type SelectItem = {
+  value: string;
+  label?: string;
+  description?: string;
+};
 
 type SelectProps = {
   value: string;
@@ -19,14 +20,9 @@ type SelectProps = {
   highlight?: (search: string, value: string) => number[] | null;
   // The options in the order to list them for the search.
   sortOptions?: (search: string, options: SelectItem[]) => SelectItem[];
-}
+};
 
-interface ItemProps extends React.ComponentPropsWithoutRef<'div'> {
-  image: string;
-  label: string;
-  value: string;
-  description?: string;
-}
+type Option = { value: string; label: string; item: SelectItem };
 
 // The search's highlight for an item, by value. The dropdown renders items
 // itself, so this reaches them through context.
@@ -50,7 +46,7 @@ function highlightLabel(label: string, indexes: number[] | null) {
     }
   });
   return runs.map((run, idx) =>
-    run.marked ? <Mark key={idx}>{run.text}</Mark> : run.text
+    run.marked ? <mark key={idx}>{run.text}</mark> : run.text
   );
 }
 
@@ -59,88 +55,85 @@ export function getParamFromStorage(key: string) {
   return item ?? undefined;
 }
 
-const SelectItem = forwardRef<HTMLDivElement, ItemProps>(
-  ({ image, label, value, description, ...others }: ItemProps, ref) => {
-    const highlight = useContext(HighlightContext);
-    return (
-      <div data-testid={"select-option"} ref={ref} {...others}>
-        <Group noWrap>
-          <div>
-            <Text size="sm">
-              {highlightLabel(label, highlight ? highlight(value) : null)}
-            </Text>
-            {description && (
-              <Text size="xs" opacity={0.65}>
-                {description}
-              </Text>
-            )}
-          </div>
-        </Group>
-      </div>
-    );
-  }
-);
+function OptionLabel({ option }: { option: Option }) {
+  const highlight = useContext(HighlightContext);
+  return (
+    <div data-testid="select-option">
+      <Text size="md">
+        {highlightLabel(option.label, highlight ? highlight(option.value) : null)}
+      </Text>
+      {option.item.description && (
+        <Text as="div" size="sm" variant="muted">
+          {option.item.description}
+        </Text>
+      )}
+    </div>
+  );
+}
+
+function Value({ option }: { option: Option }) {
+  return (
+    <span data-testid="select-value" data-value={option.value}>
+      {option.label}
+    </span>
+  );
+}
+
+function toItem(option: string | SelectItem): SelectItem {
+  return typeof option === "string" ? { value: option } : option;
+}
 
 export function CustomSelect(props: SelectProps) {
-  const {value, onChange, name, disabled, filter, highlight, sortOptions} =
+  const { value, onChange, name, disabled, filter, highlight, sortOptions } =
     props;
   const [search, setSearch] = useState("");
-  // Focusing selects the text, so typing replaces the current value. A click
-  // that focuses ends in a mouseup, which would put the caret back, so the
-  // first mouseup after focusing is ignored.
-  const justFocused = useRef(false);
-  function selectAllOnFocus(event: React.FocusEvent<HTMLInputElement>) {
-    event.currentTarget.select();
-    justFocused.current = true;
-  }
-  function keepSelectionOnMouseUp(event: React.MouseEvent<HTMLInputElement>) {
-    if (justFocused.current) {
-      event.preventDefault();
-      justFocused.current = false;
-    }
-  }
   function updateStorage(value: string) {
     if (name) {
       localStorage.setItem(`select-${name}`, value);
     }
     onChange(value);
   }
-  // With the selected item's label in the box, the dropdown lists everything,
-  // so there's nothing to mark or rank by.
-  const selected = (props.options as Array<string | SelectItem>).find(
-    (option) => (typeof option === "string" ? option : option.value) === value
-  );
-  const selectedLabel =
-    typeof selected === "string" ? selected : selected?.label ?? selected?.value;
-  const activeSearch = search && search !== selectedLabel ? search : "";
   const highlightValue =
-    highlight && activeSearch
-      ? (itemValue: string) => highlight(activeSearch, itemValue)
+    highlight && search
+      ? (itemValue: string) => highlight(search, itemValue)
       : null;
-  let options = props.options;
+  let items = (props.options as Array<string | SelectItem>).map(toItem);
   if (sortOptions) {
-    options = sortOptions(activeSearch, options as SelectItem[]);
-  } else {
-    options.sort();
+    items = sortOptions(search, items);
+  } else if (typeof props.options[0] === "string") {
+    // Plain string options are listed alphabetically; items keep their order.
+    items.sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
   }
+  const options: Option[] = items.map((item) => ({
+    value: item.value,
+    label: item.label ?? item.value,
+    item,
+  }));
   return (
     <HighlightContext.Provider value={highlightValue}>
-      <Select
-      placeholder={`Select a ${name}`}
-      searchable
-      selectOnBlur
-      itemComponent={SelectItem}
-      disabled={disabled}
-      value={value}
-      nothingFound={`Could not find a matching ${name}`}
-      onChange={updateStorage}
-      data={options}
-      filter={filter}
-      onSearchChange={setSearch}
-      onFocus={selectAllOnFocus}
-      onMouseUp={keepSelectionOnMouseUp}
-      onBlur={() => (justFocused.current = false)}
-      data-testid={"select"}
+      <Select<string, Option>
+        placeholder={`Select a ${name}`}
+        searchable
+        disabled={disabled}
+        value={value || null}
+        noOptionsMessage={() => `Could not find a matching ${name}`}
+        onChange={(option) => updateStorage(option.value)}
+        options={options}
+        filterOption={
+          filter
+            ? (option, input) => !input || filter(input, option.item)
+            : undefined
+        }
+        onInputChange={setSearch}
+        components={{ OptionLabel, Value }}
+        // Tab picks the highlighted option, like Mantine's selectOnBlur did.
+        // Scraps turns this react-select prop off and doesn't type it, but
+        // passes extra props through.
+        {...({ tabSelectsValue: true } as {})}
+        // In a flex row the select would shrink to its placeholder's first word.
+        styles={{ container: (base) => ({ ...base, minWidth: 220 }) }}
+        // react-select doesn't pass test ids through, so put it on its input.
+        inputRef={(input) => input?.setAttribute("data-testid", "select")}
       />
     </HighlightContext.Provider>
   );

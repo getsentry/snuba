@@ -1,21 +1,19 @@
+import { Alert } from "@sentry/scraps/alert";
+import { Badge } from "@sentry/scraps/badge";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Input } from "@sentry/scraps/input";
 import Client from "SnubaAdmin/api_client";
 import QueryEditor from "SnubaAdmin/query_editor";
 import ExecuteButton from "SnubaAdmin/utils/execute_button";
-import {
-  ActionIcon,
-  Button,
-  SegmentedControl,
-  Text,
-  Tooltip,
-  UnstyledButton,
-} from "@mantine/core";
-import {
-  IconInfoCircle,
-  IconPencil,
-  IconTrash,
-  IconX,
-} from "@tabler/icons-react";
+import { ThemeProvider, useTheme } from "@emotion/react";
+import { Button } from "@sentry/scraps/button";
+import { SegmentedControl } from "@sentry/scraps/segmentedControl";
+import { Text } from "@sentry/scraps/text";
+import { Tooltip } from "@sentry/scraps/tooltip";
+import { IconClose } from "@sentry/icons/close";
+import { IconDelete } from "@sentry/icons/delete";
+import { IconEdit } from "@sentry/icons/edit";
+import { IconInfo } from "@sentry/icons/info";
 import {
   clearRecentHistory,
   getRecentHistory,
@@ -93,10 +91,27 @@ function queryForNode(node: NodeOption, preferredStorage?: string) {
 
 function QueryDisplay(props: {
   api: Client;
-  resultDataPopulator: (queryResult: QueryResult) => JSX.Element;
+  resultDataPopulator: (queryResult: QueryResult) => React.JSX.Element;
   predefinedQueryOptions: Array<PredefinedQuery>;
 }) {
   // A link may pre-fill the query, storage and host (see prefill.tsx).
+  const theme = useTheme();
+  const sudoTheme = useMemo(() => {
+    const { chonky } = theme.tokens.interactive;
+    return {
+      ...theme,
+      tokens: {
+        ...theme.tokens,
+        interactive: {
+          ...theme.tokens.interactive,
+          chonky: {
+            ...chonky,
+            embossed: { ...chonky.embossed, accent: chonky.embossed.danger },
+          },
+        },
+      },
+    };
+  }, [theme]);
   const [prefill] = useState(() =>
     parseSystemQueryPrefill(window.location.hash)
   );
@@ -367,15 +382,11 @@ function QueryDisplay(props: {
   const executeControl = (
     // A disabled button gets no hover events, so the tooltip hangs off a
     // wrapper.
-    <Tooltip
-      label={flagged ? missingHint[flagged] : ""}
-      disabled={!flagged}
-      withArrow
-    >
+    <Tooltip title={flagged ? missingHint[flagged] : ""} disabled={!flagged}>
       <div data-testid="execute-wrapper">
         <ExecuteButton
           label={query.sudo ? "Execute Sudo Query" : undefined}
-          color={query.sudo ? "red" : undefined}
+          variant={query.sudo ? "danger" : "primary"}
           onError={handleQueryError}
           onClick={executeQuery}
           disabled={missing !== null}
@@ -406,7 +417,7 @@ function QueryDisplay(props: {
           <div style={targetRowStyle}>
             {(query.clusterless || byStorage) && (
               <div style={targetFieldStyle}>
-                <Text size="sm" fw={600}>
+                <Text as="div" size="md" bold>
                   Storage
                 </Text>
                 <div style={flagged === "storage" ? needsInputStyle : undefined}>
@@ -425,29 +436,23 @@ function QueryDisplay(props: {
             <div style={targetFieldStyle}>
               {/* The manual-entry rules live in a tooltip so they don't
                   make the row taller. */}
-              <Text size="sm" fw={600} style={hostLabelStyle}>
+              <Text as="div" size="md" bold style={hostLabelStyle}>
                 Host
                 {query.clusterless && (
                   <Tooltip
-                    label="Must be a known cluster node or listed in admin.copy_tables_allowed_target_hosts. Defaults to port 8123."
-                    multiline
-                    width={280}
-                    withArrow
+                    title="Must be a known cluster node or listed in admin.copy_tables_allowed_target_hosts. Defaults to port 8123."
+                    maxWidth={280}
                   >
                     <span aria-label="Manual host rules" style={hostInfoStyle}>
-                      <IconInfoCircle size={14} />
+                      <IconInfo size="xs" />
                     </span>
                   </Tooltip>
                 )}
               </Text>
               {query.clusterless ? (
                 <>
-                  <input
-                    style={
-                      flagged === "host"
-                        ? { ...inputStyle, ...needsInputStyle }
-                        : inputStyle
-                    }
+                  <Input
+                    style={flagged === "host" ? needsInputStyle : undefined}
                     id="clusterless"
                     value={manualHostInput}
                     onChange={(evt) => selectHostIp(evt.target.value)}
@@ -503,26 +508,24 @@ function QueryDisplay(props: {
               )}
             </div>
             <div style={fixedFieldStyle}>
-              <Text size="sm" fw={600}>
+              <Text as="div" size="md" bold>
                 Host entry
               </Text>
               <SegmentedControl
-                aria-label="Host entry"
                 value={
                   query.clusterless ? "manual" : byStorage ? "storage" : "search"
                 }
                 onChange={setHostEntry}
-                data={[
-                  { label: "Search nodes", value: "search" },
-                  { label: "By storage", value: "storage" },
-                  { label: "Manual", value: "manual" },
-                ]}
-              />
+              >
+                <SegmentedControl.Item key="search">Search nodes</SegmentedControl.Item>
+                <SegmentedControl.Item key="storage">By storage</SegmentedControl.Item>
+                <SegmentedControl.Item key="manual">Manual</SegmentedControl.Item>
+              </SegmentedControl>
             </div>
             {!editorOpen && (
               <div style={fixedFieldStyle}>
                 {/* An empty label lines the button up with the selects. */}
-                <Text size="sm" fw={600} aria-hidden>
+                <Text as="div" size="md" bold aria-hidden>
                   &nbsp;
                 </Text>
                 {executeControl}
@@ -533,33 +536,37 @@ function QueryDisplay(props: {
         {!editorOpen && (
           // The whole bar opens the editor. The icon inside is only a span,
           // since a real button can't be nested in another.
-          <UnstyledButton
+          <button
+            type="button"
+            className="editor-closed-bar"
             onClick={() => setEditorOpen(true)}
             aria-label="Open editor"
             style={editorClosedBarStyle}
-            sx={{ "&:hover": { backgroundColor: COLORS.BG_GRAY_LIGHTER } }}
           >
-            <Text size="sm" style={editorSummaryStyle}>
+            <Text size="md" style={editorSummaryStyle}>
               {query.sudo && (
-                <span style={{ color: COLORS.DANGER, fontWeight: 700 }}>
-                  SUDO{" "}
-                </span>
+                <Badge variant="danger" style={{ marginRight: 8 }}>
+                  Sudo
+                </Badge>
               )}
               <code>{query.sql || "(no query)"}</code>
             </Text>
             {/* Where the editor's Close button sits, so opening and closing
                 are in the same place. */}
-            <Tooltip label="Open editor" withArrow>
-              <ActionIcon
-                component="span"
-                variant="filled"
-                color="blue"
-                style={{ flexShrink: 0 }}
+            <Tooltip title="Open editor">
+              <span
+                style={{
+                  ...openEditorIconStyle,
+                  color: theme.tokens.interactive.chonky.embossed.accent.content,
+                  backgroundColor:
+                    theme.tokens.interactive.chonky.embossed.accent.background,
+                  borderRadius: theme.radius.md,
+                }}
               >
-                <IconPencil size={16} />
-              </ActionIcon>
+                <IconEdit size="sm" />
+              </span>
             </Tooltip>
-          </UnstyledButton>
+          </button>
         )}
         {/* Hidden rather than unmounted, so the editor keeps its state. */}
         <form style={editorOpen ? editorFormStyle : { display: "none" }}>
@@ -570,35 +577,33 @@ function QueryDisplay(props: {
             <div style={editorTitleActionsStyle}>
               {/* What each mode allows is on hover, to keep the row short. */}
               <Tooltip
-                label={
+                maxWidth={320}
+                title={
                   query.sudo
                     ? "Sudo only runs SYSTEM, ALTER, OPTIMIZE and DROP statements. It needs the sudo role, and every sudo query is audit-logged with a notification."
                     : "SELECT, SHOW and DESCRIBE. SELECTs may only read system tables."
                 }
-                multiline
-                width={320}
-                withArrow
               >
                 <div data-testid="mode-toggle">
-                  <SegmentedControl
-                    aria-label="Mode"
-                    size="xs"
-                    value={query.sudo ? "sudo" : "user"}
-                    onChange={(value) => setSudo(value === "sudo")}
-                    color={query.sudo ? "red" : undefined}
-                    data={[
-                      { label: "User mode", value: "user" },
-                      { label: "Sudo mode", value: "sudo" },
-                    ]}
-                  />
+                  {/* Sudo can change data, so its selected mode is red: the
+                      control's primary colours become the danger ones. */}
+                  <ThemeProvider theme={query.sudo ? sudoTheme : theme}>
+                    <SegmentedControl
+                      size="xs"
+                      value={query.sudo ? "sudo" : "user"}
+                      onChange={(value) => setSudo(value === "sudo")}
+                      priority={query.sudo ? "primary" : "default"}
+                    >
+                      <SegmentedControl.Item key="user">User mode</SegmentedControl.Item>
+                      <SegmentedControl.Item key="sudo">Sudo mode</SegmentedControl.Item>
+                    </SegmentedControl>
+                  </ThemeProvider>
                 </div>
               </Tooltip>
               <div ref={setPredefinedQuerySlot} />
               <Button
                 size="xs"
-                variant="light"
-                color="red"
-                leftIcon={<IconX size={14} />}
+                icon={<IconClose size="xs" />}
                 aria-label="Close editor"
                 onClick={() => setEditorOpen(false)}
               >
@@ -606,6 +611,17 @@ function QueryDisplay(props: {
               </Button>
             </div>
           </div>
+          {/* Sudo can change data, so say so above the query, like Sentry's
+              warnings before destructive actions. */}
+          {query.sudo && (
+            <div style={blockStyle}>
+              <Alert variant="danger">
+                Sudo mode can change data. It runs SYSTEM, ALTER, OPTIMIZE and
+                DROP statements, and every query is audit-logged with a
+                notification.
+              </Alert>
+            </div>
+          )}
           <div style={blockStyle}>
             <QueryEditor
               onQueryUpdate={(sql) => {
@@ -617,8 +633,7 @@ function QueryDisplay(props: {
               replaceQuery={replaceQuery}
             />
           </div>
-          {/* Sudo can change data, so it gets a red frame. */}
-          <div style={query.sudo ? sudoBlockStyle : blockStyle}>
+          <div style={blockStyle}>
             {/* The error sits beside Execute, so it never moves the button. */}
             <div style={executeActionsStyle}>
               <div style={errorSlotStyle}>{editorOpen && errorElement}</div>
@@ -630,17 +645,15 @@ function QueryDisplay(props: {
       <div>
         <div style={resultsHeadingRowStyle}>
           <h2 style={resultsHeadingStyle}>Query results</h2>
-          <Tooltip label="Clear saved results" withArrow>
-            <ActionIcon
-              variant="subtle"
-              color="red"
-              aria-label="Clear saved results"
-              disabled={queryResultHistory.length === 0}
-              onClick={clearResults}
-            >
-              <IconTrash size={16} />
-            </ActionIcon>
-          </Tooltip>
+          <Button
+            size="xs"
+            variant="transparent"
+            aria-label="Clear saved results"
+            tooltipProps={{ title: "Clear saved results" }}
+            icon={<IconDelete size="sm" variant="danger" />}
+            disabled={queryResultHistory.length === 0}
+            onClick={clearResults}
+          />
         </div>
         {queryResultHistory.map((queryResult, idx) => (
           <QueryHistoryEntry
@@ -664,14 +677,6 @@ function QueryDisplay(props: {
 // Spaces out the target, query and execute rows.
 const blockStyle = {
   marginBottom: 16,
-};
-
-const sudoBlockStyle = {
-  ...blockStyle,
-  padding: 12,
-  border: `2px solid ${COLORS.DANGER}`,
-  borderRadius: 4,
-  backgroundColor: "rgba(168, 50, 45, 0.06)",
 };
 
 // Above the editor, so it shows whether the editor is open or closed.
@@ -765,11 +770,26 @@ const editorTitleActionsStyle = {
 
 const editorClosedBarStyle = {
   display: "flex",
+  border: "none",
+  background: "none",
+  font: "inherit",
+  textAlign: "left" as const,
+  cursor: "pointer",
   width: "100%",
   borderRadius: 4,
   alignItems: "center",
   gap: 12,
   padding: "8px 16px",
+};
+
+// Looks like a small filled icon button. A real button can't be nested in the bar.
+const openEditorIconStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  width: 28,
+  height: 28,
 };
 
 // One line, so the closed bar stays short whatever the query.
@@ -784,10 +804,6 @@ const editorSummaryStyle = {
 };
 
 // Takes the space between the mode toggle and Execute.
-const inputStyle = {
-  fontSize: 16,
-  minHeight: '2.25rem',
-}
 
 const hostLabelStyle = {
   display: "flex",

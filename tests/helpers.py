@@ -1,5 +1,7 @@
-from collections.abc import Mapping, MutableSequence, Sequence
+from collections.abc import Iterator, Mapping, MutableSequence, Sequence
+from contextlib import contextmanager
 from datetime import datetime
+from types import ModuleType
 from typing import Any
 
 from snuba.clickhouse.http import JSONRowEncoder
@@ -66,3 +68,20 @@ def override_entity_column_validator(
     assert isinstance(entity, PluggableEntity)
     entity.validate_data_model = validator_mode
     override_entity_map(entity_key, entity)
+
+
+@contextmanager
+def restore_module(module: ModuleType) -> Iterator[None]:
+    """Undo ``importlib.reload(module)`` calls made in the block.
+
+    A reload replaces the module's classes and functions with new objects, so
+    code that imported one by name, such as in an ``except`` clause, stops
+    matching what the module raises. Reloading again at teardown doesn't fix
+    that; putting the original namespace back does.
+    """
+    namespace = dict(vars(module))
+    try:
+        yield
+    finally:
+        vars(module).clear()
+        vars(module).update(namespace)

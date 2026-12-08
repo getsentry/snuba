@@ -1,5 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Prism } from "@mantine/prism";
+import { CodeBlock } from "@sentry/scraps/codeBlock";
+// Loaded up front: the bundle can't lazy-load Prism grammars from a package.
+import "prismjs/components/prism-sql";
+// Numbers the Final SQL's lines, like Mantine's Prism withLineNumbers. Its CSS is in index.tsx.
+import "prismjs/plugins/line-numbers/prism-line-numbers";
 
 import Client from "SnubaAdmin/api_client";
 import QueryEditor from "SnubaAdmin/query_editor";
@@ -138,9 +142,9 @@ function SnubaExplain(props: { api: Client }) {
             ))}
           </ol>
           <Collapse key="final_sql" text="Final SQL">
-            <Prism withLineNumbers language="sql">
+            <CodeBlock language="sql" className="line-numbers">
               {currentRow.sql}
-            </Prism>
+            </CodeBlock>
           </Collapse>
         </div>
       )}

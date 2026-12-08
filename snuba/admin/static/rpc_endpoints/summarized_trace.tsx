@@ -1,8 +1,10 @@
 import React from 'react';
-import { Accordion, Text, Title, Stack, Group } from '@mantine/core';
+import { Disclosure } from '@sentry/scraps/disclosure';
+import { Flex, Stack } from '@sentry/scraps/layout';
+import { Heading, Text } from '@sentry/scraps/text';
 import { ExecuteSummary, QuerySummary, TracingSummary } from 'SnubaAdmin/rpc_endpoints/types';
 
-function executeSummary(value: ExecuteSummary): JSX.Element {
+function executeSummary(value: ExecuteSummary): React.JSX.Element {
   return (
     <Text>
       Read {value.rows_read} rows, {value.memory_size} in {value.seconds} sec.,
@@ -11,44 +13,44 @@ function executeSummary(value: ExecuteSummary): JSX.Element {
   );
 }
 
-function querySummary(value: QuerySummary): JSX.Element {
+function querySummary(value: QuerySummary): React.JSX.Element {
   const execute = value.execute_summaries?.[0] || null;
   const dist = value.is_distributed ? " (Distributed)" : "";
 
   return (
-    <Accordion.Item key={value.node_name} value={value.node_name}>
-      <Accordion.Control>
-        <Title order={6}>
+    <Disclosure key={value.node_name} size="sm">
+      <Disclosure.Title>
+        <Heading as="h6" style={{ fontSize: 12, fontWeight: 600 }}>
           {value.node_name} {dist}: {execute ? execute.seconds : "N/A"} sec.
-        </Title>
-      </Accordion.Control>
-      <Accordion.Panel>
-        <Stack>
+        </Heading>
+      </Disclosure.Title>
+      <Disclosure.Content>
+        <Stack gap="xl">
           {value.index_summaries && (
             <>
-              <Title order={6}>Filtering</Title>
+              <Heading as="h6" style={{ fontSize: 12, fontWeight: 600 }}>Filtering</Heading>
               {value.index_summaries.map((s, idx) => (
-                <Group key={idx}>
-                  <Text fw={600}>{s.table_name}: </Text>
+                <Flex key={idx} gap="xl" align="center" wrap="wrap">
+                  <Text bold>{s.table_name}: </Text>
                   <Text>
                     Index `{s.index_name}` has dropped {s.dropped_granules}/
                     {s.total_granules} granules.
                   </Text>
-                </Group>
+                </Flex>
               ))}
             </>
           )}
-          <Title order={6}>Total</Title>
+          <Heading as="h6" style={{ fontSize: 12, fontWeight: 600 }}>Total</Heading>
           {value.execute_summaries?.map((e, idx) => (
             <div key={idx}>{executeSummary(e)}</div>
           ))}
         </Stack>
-      </Accordion.Panel>
-    </Accordion.Item>
+      </Disclosure.Content>
+    </Disclosure>
   );
 }
 
-function SummarizedTraceDisplay({ value, classes }: { value: TracingSummary, classes: Record<string, string> }): JSX.Element {
+function SummarizedTraceDisplay({ value, classes }: { value: TracingSummary, classes: Record<string, string> }): React.JSX.Element {
   let dist_node;
   let nodes = [];
 
@@ -61,18 +63,11 @@ function SummarizedTraceDisplay({ value, classes }: { value: TracingSummary, cla
   }
 
   return (
-    <Stack spacing="xs">
-      <Accordion
-        chevronPosition="left"
-        variant="contained"
-        radius="sm"
-        classNames={{ item: classes.traceAccordion }}
-      >
-        {dist_node && querySummary(dist_node)}
-        {nodes
-          .filter((q) => !q.is_distributed)
-          .map((q) => querySummary(q))}
-      </Accordion>
+    <Stack gap="lg">
+      {dist_node && querySummary(dist_node)}
+      {nodes
+        .filter((q) => !q.is_distributed)
+        .map((q) => querySummary(q))}
     </Stack>
   );
 }
