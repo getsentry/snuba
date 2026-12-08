@@ -158,7 +158,7 @@ def test_basic(ch_query: Query) -> None:
     )
     assert policy.did_update
     q = settings.get_resource_quota()
-    assert q and q.max_threads == 1
+    assert q and q.max_threads == 10
     # metadata
     assert (
         metadata.request_status == RequestStatus.SUCCESS

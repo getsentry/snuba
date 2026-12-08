@@ -34,13 +34,15 @@ from snuba.downsampled_storage_tiers import Tier
 from snuba.query import ProcessableQuery
 from snuba.query.allocation_policies import (
     DEFAULT_PASSTHROUGH_POLICY,
-    MAX_THRESHOLD,
     AllocationPolicy,
     AllocationPolicyViolations,
     QueryResultOrError,
     QuotaAllowance,
 )
-from snuba.query.allocation_policies.resolver import get_active_allocation_policies
+from snuba.query.allocation_policies.resolver import (
+    get_active_allocation_policies,
+    get_max_threads,
+)
 from snuba.query.allocation_policies.utils import get_max_bytes_to_read
 from snuba.query.composite import CompositeQuery
 from snuba.query.data_source.join import IndividualNode, JoinClause, JoinVisitor
@@ -853,8 +855,8 @@ def _apply_allocation_policies_quota(
     query_id: str,
 ) -> None:
     """
-    Sets the resource quota in the query_settings object to the minimum of all available
-    quota allowances from the given allocation policies.
+    Rejects the query if any allocation policy does. Otherwise sets the resource quota
+    in the query_settings object to the max_threads configured for the policies' resources.
     """
     if len(allocation_policies) == 0:
         logger.info("No allocation policies to apply")
@@ -863,8 +865,6 @@ def _apply_allocation_policies_quota(
     quota_allowances: dict[str, Any] = {}
     can_run = True
     rejection_quota_and_policy = None
-    throttle_quota_and_policy = None
-    min_threads_across_policies = MAX_THRESHOLD
     load_info = None
     if get_option("storage_routing.enable_get_cluster_loadinfo", False):
         load_info = get_cluster_loadinfo(
@@ -888,22 +888,23 @@ def _apply_allocation_policies_quota(
                     quota_allowances[allocation_policy.class_name()].to_dict(), default=repr
                 ),
             )
-            if allowance.is_throttled and allowance.max_threads < min_threads_across_policies:
-                throttle_quota_and_policy = _QuotaAndPolicy(
-                    quota_allowance=allowance,
-                    policy=allocation_policy,
-                )
             if decision.is_rejected:
                 can_run = False
-                min_threads_across_policies = 0
                 rejection_quota_and_policy = _QuotaAndPolicy(
                     quota_allowance=allowance,
                     policy=allocation_policy,
                 )
                 break
-            min_threads_across_policies = min(
-                min_threads_across_policies, allowance.threads_for(decision, allocation_policy)
+
+        # A query can span storages (joins): the lowest configured value wins.
+        max_threads = (
+            min(
+                get_max_threads(ResourceIdentifier(resource), attribution_info.tenant_ids)
+                for resource in {p.resource_identifier.value for p in allocation_policies}
             )
+            if can_run
+            else 0
+        )
 
         allowance_dicts = {
             key: quota_allowance.to_dict() for key, quota_allowance in quota_allowances.items()
@@ -913,7 +914,7 @@ def _apply_allocation_policies_quota(
         stats["quota_allowance"]["details"] = allowance_dicts
 
         summary: dict[str, Any] = {}
-        summary["threads_used"] = min_threads_across_policies
+        summary["threads_used"] = max_threads
 
         max_bytes_to_read = get_max_bytes_to_read(list(quota_allowances.values()))
         if max_bytes_to_read != 0:
@@ -922,9 +923,9 @@ def _apply_allocation_policies_quota(
             # Track that max_bytes_to_read was set by allocation policy
             stats["max_bytes_to_read_set_by_policy"] = True
 
-        _populate_query_status(summary, rejection_quota_and_policy, throttle_quota_and_policy)
+        _populate_query_status(summary, rejection_quota_and_policy, None)
         _add_quota_info(summary, _REJECTED_BY, rejection_quota_and_policy)
-        _add_quota_info(summary, _THROTTLED_BY, throttle_quota_and_policy)
+        _add_quota_info(summary, _THROTTLED_BY, None)
         stats["quota_allowance"]["summary"] = summary
 
         if not can_run:
@@ -944,22 +945,9 @@ def _apply_allocation_policies_quota(
             )
             raise AllocationPolicyViolations.from_args(stats["quota_allowance"])
 
-        if throttle_quota_and_policy is not None:
-            throttling_policy = throttle_quota_and_policy.policy.class_name()
-            span.set_attribute("policy", throttling_policy)
-            span.set_attribute("action", "throttled")
-            metrics.increment(
-                "throttled_query",
-                tags={
-                    "storage_key": allocation_policies[0].resource_identifier.value,
-                    "policy": throttling_policy,
-                },
-            )
-        else:
-            metrics.increment(
-                "successful_query",
-                tags={"storage_key": allocation_policies[0].resource_identifier.value},
-            )
-        max_threads = min_threads_across_policies
+        metrics.increment(
+            "successful_query",
+            tags={"storage_key": allocation_policies[0].resource_identifier.value},
+        )
         span.set_attribute("max_threads", max_threads)
         query_settings.set_resource_quota(ResourceQuota(max_threads=max_threads))

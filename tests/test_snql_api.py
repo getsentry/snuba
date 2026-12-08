@@ -1297,22 +1297,15 @@ class TestSnQLApi(BaseApiTest):
                     }
                 },
                 "summary": {
-                    "threads_used": 0,
+                    "threads_used": 10,
                     "max_bytes_to_read": 1,
-                    "is_successful": False,
+                    "is_successful": True,
                     "is_rejected": False,
-                    "is_throttled": True,
+                    "is_throttled": False,
                     "rejection_storage_key": None,
-                    "throttle_storage_key": "doesntmatter",
+                    "throttle_storage_key": None,
                     "rejected_by": {},
-                    "throttled_by": {
-                        "policy": "MaxBytesPolicy123",
-                        "quota_used": 0,
-                        "quota_unit": NO_UNITS,
-                        "suggestion": NO_SUGGESTION,
-                        "storage_key": "doesntmatter",
-                        "throttle_threshold": MAX_THRESHOLD,
-                    },
+                    "throttled_by": {},
                 },
             }
 
