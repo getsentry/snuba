@@ -30,7 +30,6 @@ _RATE_LIMITER = RedisSlidingWindowRateLimiter(get_redis_client(RedisClientKey.RA
 
 TERABYTE = 10**12
 DEFAULT_LIMIT = int(4 * TERABYTE)
-DEFAULT_MAX_THREADS = 10
 DEFAULT_TIMEOUT_PENALTY = 0.008
 DEFAULT_TIME_WINDOW_MINUTES = 10
 WINDOW_GRANULARITY_SECONDS = 60
@@ -49,7 +48,6 @@ class BytesScannedPolicy(AllocationPolicy):
 
     - limit: bytes allowed per key.
     - enforce: always | pardon (runs while load is under thresholds.reject) | never.
-    - max_threads: threads granted when the query is allowed.
     - time_window_minutes: sliding window length, in minutes.
     - timeout_penalty: share of `limit` counted per timed out query.
     """
@@ -60,7 +58,6 @@ class BytesScannedPolicy(AllocationPolicy):
         *,
         limit: int = DEFAULT_LIMIT,
         enforce: Enforce | str = Enforce.ALWAYS,
-        max_threads: int = DEFAULT_MAX_THREADS,
         thresholds: Mapping[str, Mapping[str, float]] | None = None,
         time_window_minutes: int = DEFAULT_TIME_WINDOW_MINUTES,
         timeout_penalty: float = DEFAULT_TIMEOUT_PENALTY,
@@ -69,7 +66,6 @@ class BytesScannedPolicy(AllocationPolicy):
         super().__init__(storage_key, thresholds=thresholds, **kwargs)
         self._limit = limit
         self._enforce = Enforce(enforce)
-        self._max_threads = max_threads
         self._time_window_minutes = time_window_minutes
         self._timeout_penalty = timeout_penalty
 
@@ -104,10 +100,6 @@ class BytesScannedPolicy(AllocationPolicy):
     @property
     def is_pardonable(self) -> bool:
         return self._enforce is Enforce.PARDON
-
-    @property
-    def max_threads(self) -> int:
-        return self._max_threads
 
     def _quota(self, key: str) -> Quota:
         return Quota(
@@ -188,7 +180,6 @@ class BytesScannedPolicy(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=can_run,
-            max_threads=self._max_threads if can_run else 0,
             explanation=explanation,
             is_throttled=False,
             throttle_threshold=self._limit,

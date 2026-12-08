@@ -547,7 +547,6 @@ def test_db_query_success() -> None:
         "details": {
             "PassthroughPolicy": {
                 "can_run": True,
-                "max_threads": 10,
                 "max_bytes_to_read": 0,
                 "explanation": {
                     "storage_key": "errors_ro",
@@ -674,7 +673,6 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
-                max_threads=0,
                 explanation={"reason": "policy rejects all queries"},
                 is_throttled=True,
                 throttle_threshold=MAX_THRESHOLD,
@@ -743,7 +741,6 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
                         "reason": "policy rejects all queries",
                         "storage_key": "doesntmatter",
                     },
-                    "max_threads": 0,
                     "is_throttled": True,
                     "quota_unit": NO_UNITS,
                     "quota_used": 0,
@@ -885,7 +882,6 @@ def test_allocation_policy_updates_quota() -> None:
                 suggestion = "scan less concurrent queries"
             return QuotaAllowance(
                 can_run=can_run,
-                max_threads=0,
                 explanation={"reason": f"can only run {queries_run} queries!"},
                 is_throttled=False,
                 throttle_threshold=MAX_QUERIES_TO_RUN,
@@ -921,7 +917,6 @@ def test_allocation_policy_updates_quota() -> None:
 
             return QuotaAllowance(
                 can_run=can_run,
-                max_threads=0,
                 explanation={"reason": f"can only run {queries_run_duplicate} queries!"},
                 is_throttled=False,
                 throttle_threshold=MAX_QUERIES_TO_RUN,
@@ -996,7 +991,6 @@ def test_allocation_policy_updates_quota() -> None:
         "details": {
             "CountQueryPolicy": {
                 "can_run": False,
-                "max_threads": 0,
                 "explanation": {
                     "reason": "can only run 2 queries!",
                     "storage_key": "doesntmatter",
@@ -1154,7 +1148,6 @@ def test_policy_sets_max_bytes_to_read() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=True,
-                max_threads=10,
                 explanation={},
                 is_throttled=True,
                 throttle_threshold=420,
@@ -1203,7 +1196,6 @@ def test_policy_sets_max_bytes_to_read() -> None:
                 "explanation": {"storage_key": "doesntmatter"},
                 "is_throttled": True,
                 "max_bytes_to_read": 1,
-                "max_threads": 10,
                 "quota_unit": "concurrent_queries",
                 "quota_used": 123,
                 "rejection_threshold": 42069,
@@ -1234,7 +1226,6 @@ class _RejectAllPolicy(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
-            max_threads=0,
             explanation={"reason": "reject"},
             is_throttled=False,
             throttle_threshold=MAX_THRESHOLD,
@@ -1267,7 +1258,6 @@ class _RecordCallPolicy(AllocationPolicy):
         self.called = True
         return QuotaAllowance(
             can_run=True,
-            max_threads=self.max_threads,
             explanation={"reason": "allow"},
             is_throttled=False,
             throttle_threshold=MAX_THRESHOLD,
@@ -1317,7 +1307,6 @@ def test_idle_pardon_allows_rejected_query() -> None:
     assert stats["quota_allowance"]["summary"]["is_rejected"] is False
     details = stats["quota_allowance"]["details"]["_RejectAllPolicy"]
     assert details["can_run"] is False
-    assert details["max_threads"] == 0
     assert details["explanation"]["idle_pardon"] == idle.to_dict()
     quota = query_settings.get_resource_quota()
     assert quota is not None

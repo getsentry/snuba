@@ -29,7 +29,8 @@ from snuba.query.allocation_policies.bytes_scanned_policy import (
 from snuba.web import QueryException, QueryResult
 
 LIMIT = 1000
-MAX_THREADS = 16
+# Leftover per-policy max_threads in config is ignored, not an error.
+STALE_MAX_THREADS = 16
 QUERY_ID = "deadbeef"
 TENANT_IDS: dict[str, str | int] = {"organization_id": 1, "referrer": "some_referrer"}
 IDLE = LoadInfo(cluster_load=10, concurrent_queries=1)
@@ -47,7 +48,7 @@ _BY_KEY: dict[str, type[BytesScannedPolicy]] = {
 def _policy(key_by: str = "org_ref", **kwargs: Any) -> BytesScannedPolicy:
     return _BY_KEY[key_by](
         storage_key=ResourceIdentifier(StorageKey("errors")),
-        **{"limit": LIMIT, "max_threads": MAX_THREADS, **kwargs},
+        **{"limit": LIMIT, "max_threads": STALE_MAX_THREADS, **kwargs},
     )
 
 
@@ -81,7 +82,6 @@ def test_defaults() -> None:
     assert policy._limit == int(4 * TERABYTE)
     # A timed out query counts 32 GB, as in v1.
     assert int(policy._limit * policy._timeout_penalty) == 32 * 10**9
-    assert policy.max_threads == 10
     assert policy.is_enforced is True
     assert policy.is_pardonable is False
     assert policy._time_window_minutes == 10
@@ -108,12 +108,10 @@ def test_rejects_once_limit_is_scanned() -> None:
     policy = _policy()
     allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
     assert allowance.can_run
-    assert allowance.max_threads == MAX_THREADS
 
     assert _scan(policy, TENANT_IDS, LIMIT) == LIMIT
     allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
     assert not allowance.can_run
-    assert allowance.max_threads == 0
     assert allowance.quota_used == LIMIT
     assert allowance.rejection_threshold == LIMIT
 
