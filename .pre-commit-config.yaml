@@ -60,8 +60,6 @@ repos:
       - id: detect-private-key
       - id: end-of-file-fixer
       - id: trailing-whitespace
-      - id: fix-encoding-pragma
-        args: ["--remove"]
       - id: no-commit-to-branch
         args: ['--branch', 'master']
       - id: check-added-large-files
