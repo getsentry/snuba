@@ -24,6 +24,7 @@ schema:
       { name: sampling_factor, type: Float, args: { size: 64 } },
       { name: retention_days, type: UInt, args: { size: 16 } },
       { name: indexed_name, type: String },
+      { name: indexed_environment, type: String },
       { name: downsampled_retention_days, type: UInt, args: { size: 16 } },
 
       { name: attributes_bool, type: Map, args: { key: { type: String }, value: { type: Bool } } },
