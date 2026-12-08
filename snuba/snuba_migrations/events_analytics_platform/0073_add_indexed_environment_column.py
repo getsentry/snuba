@@ -1,4 +1,3 @@
-import os
 from collections.abc import Sequence
 
 from snuba.clickhouse.columns import Column, String
@@ -13,10 +12,6 @@ ro_storage_set = StorageSetKey.EVENTS_ANALYTICS_PLATFORM_RO
 column = Column("indexed_environment", String(Modifiers(codecs=["ZSTD(1)"])))
 after = "indexed_name"
 
-# shortcut: only s4s2 gets the column; other regions record this migration as done
-# with no changes, so rolling out further needs a new migration.
-ENABLED_REGIONS = {"s4s2"}
-
 TABLE_PREFIXES = [
     f"{generation}{tier}"
     for generation in ("eap_items_1", "eap_items_2")
@@ -29,17 +24,10 @@ TABLES: list[tuple[str, OperationTarget, StorageSetKey]] = (
 )
 
 
-def _enabled() -> bool:
-    # SENTRY_ENVIRONMENT is the region name on snuba-admin pods, which run deploy migrations.
-    return os.environ.get("SENTRY_ENVIRONMENT") in ENABLED_REGIONS
-
-
 class Migration(migration.ClickhouseNodeMigration):
     blocking = False
 
     def forwards_ops(self) -> Sequence[SqlOperation]:
-        if not _enabled():
-            return []
         return [
             operations.AddColumn(
                 storage_set=table_storage_set,
@@ -52,8 +40,6 @@ class Migration(migration.ClickhouseNodeMigration):
         ]
 
     def backwards_ops(self) -> Sequence[SqlOperation]:
-        if not _enabled():
-            return []
         return [
             operations.DropColumn(
                 storage_set=table_storage_set,
