@@ -27,7 +27,7 @@
 /LICENSE.md  @getsentry/owners-legal
 
 # Build & Releases
-/.github/workflows/release.yml  @getsentry/release-approvers
+/.github/workflows/release.yml  @getsentry/release-approvers @getsentry/owners-snuba
 /.craft.yml                     @getsentry/release-approvers
 /docker-compose.gcb.yml         @getsentry/owners-snuba
 /docker_entrypoint.py           @getsentry/release-approvers
