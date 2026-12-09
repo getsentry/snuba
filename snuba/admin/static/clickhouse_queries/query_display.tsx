@@ -786,6 +786,7 @@ const revertLabelStyle = {
   display: "flex",
   alignItems: "center",
   gap: 8,
+  whiteSpace: "nowrap" as const,
 };
 
 const revertFieldStyle = {
