@@ -57,12 +57,12 @@ def _apply_block(
         specs_by_name[name] = spec
 
 
-def _resolve_policy_specs(
-    blocks: list[Mapping[str, Any]],
+def _matching_blocks(
+    blocks: list[Any],
     tenant_ids: Mapping[str, str | int],
     resource: str,
-) -> dict[str, Mapping[str, Any]]:
-    specs_by_name: dict[str, Mapping[str, Any]] = {}
+) -> Iterator[Mapping[str, Any]]:
+    """The blocks whose ``match`` applies to ``tenant_ids``, in file order."""
     for block in blocks:
         if not isinstance(block, dict):
             logger.warning(
@@ -73,8 +73,17 @@ def _resolve_policy_specs(
             continue
 
         match = block.get("match", {})
-        if not isinstance(match, dict) or not _block_matches(match, tenant_ids):
-            continue
+        if isinstance(match, dict) and _block_matches(match, tenant_ids):
+            yield block
+
+
+def _resolve_policy_specs(
+    blocks: list[Mapping[str, Any]],
+    tenant_ids: Mapping[str, str | int],
+    resource: str,
+) -> dict[str, Mapping[str, Any]]:
+    specs_by_name: dict[str, Mapping[str, Any]] = {}
+    for block in _matching_blocks(blocks, tenant_ids, resource):
         _apply_block(block, specs_by_name, resource)
     return specs_by_name
 
@@ -123,13 +132,14 @@ def get_max_threads(
     resource_identifier: ResourceIdentifier,
     tenant_ids: Mapping[str, str | int] | None = None,
 ) -> int:
+    """ClickHouse max_threads for queries on ``resource_identifier``.
+
+    The last matching block that sets ``max_threads`` wins. Defaults to
+    DEFAULT_MAX_THREADS when no matching block sets it.
+    """
+    resource = resource_identifier.value
     max_threads = DEFAULT_MAX_THREADS
-    blocks: list[Any] = get_mapped_option(ALLOCATION_POLICY_KEY, resource_identifier.value, [])
-    for block in blocks:
-        if not isinstance(block, dict):
-            continue
-        match = block.get("match", {})
-        if not isinstance(match, dict) or not _block_matches(match, tenant_ids or {}):
-            continue
+    blocks: list[Any] = get_mapped_option(ALLOCATION_POLICY_KEY, resource, [])
+    for block in _matching_blocks(blocks, tenant_ids or {}, resource):
         max_threads = block.get("max_threads", max_threads)
     return max_threads
