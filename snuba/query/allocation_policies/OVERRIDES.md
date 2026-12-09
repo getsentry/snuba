@@ -1,134 +1,78 @@
-# Configuring allocation policies
+# Setting allocation-policy config overrides
 
-Allocation policies are configured through **sentry-options**, managed in
-**sentry-options-automator**. Two options are involved:
+Allocation-policy (and other `ConfigurableComponent`) config values are read from
+**sentry-options** and managed centrally in **sentry-options-automator**. When an
+override is absent the code default applies; the legacy Redis runtime config is no
+longer consulted for reads.
 
-| Option | What it sets |
+The policies themselves are unchanged — only *where* a config value comes from has
+moved (Redis runtime config → sentry-options). Keys, parameters, and semantics are
+exactly as before.
+
+All configs live in a single option, a flat `{key: number}` map:
+
+| Option | Value shape |
 | --- | --- |
-| `allocation_policies` | Which policies run for a resource, their settings, `max_threads`, and load thresholds. |
-| `configurable_component_overrides` | Config values for routing strategies. The concurrent-queries and bytes-scanned policies read nothing from it. |
+| `configurable_component_overrides` | `{ "<key>": number }` |
 
-## `allocation_policies`
+## The key
 
-The option maps a resource to a list of blocks. The resource is the storage key
-for SnQL queries (`errors`, `transactions`, ...) and `EAP` for RPC queries.
+```
+{resource}.{ClassName}.{config}
+{resource}.{ClassName}.{config}|{param}:{value}|...   # parameterized config
+```
+
+- **resource** — the storage/strategy the component is attached to, e.g. `errors`, `eap_items`.
+- **ClassName** — the concrete class, e.g. `ConcurrentQueriesPerOrgPolicy`.
+- **config** — the config name, e.g. `is_enforced`, `concurrent_limit`.
+- **params** — for a parameterized config, its declared params appended as a
+  sorted, `|`-delimited `param:value` suffix, e.g.
+  `|organization_id:123` or `|organization_id:123|referrer:api.foo`.
+
+The lookup is an **exact match** on this key (the same key the policy has always
+built); there is no fallback/precedence walk in the base — a policy reads exactly
+the key it asks for, or the code default. A config's parameters are whatever it
+declares in `param_types`.
+
+## Example
+
+Which allocation policies run on a storage, and their settings, are set in the
+`allocation_policies` option. Each storage maps to a list of blocks. A block
+applies when, for every `match` key, the query's tenant id is one of the listed
+values (`match: {}` always applies). Blocks apply in order: `remove` drops policies by name, then
+`policies` adds or replaces them by name.
 
 ```yaml
 allocation_policies:
   errors:
     - match: {}
       max_threads: 16
-      thresholds:
-        reject: {cluster_load: 80, concurrent_queries: 200}
       policies:
         - name: ConcurrentQueriesPerOrgPolicy
-          enforce: pardon
+          enforce: always
           limit: 25
-        - name: BytesScannedPerOrgRefPolicy
-          limit: 4000000000000
-          time_window_minutes: 10
     - match:
         organization_id: [123]
-      max_threads: 4
       policies:
         - name: ConcurrentQueriesPerOrgPolicy
+          enforce: always
           limit: 50
     - match:
         referrer: [api.foo]
       remove: [ConcurrentQueriesPerOrgPolicy]
 ```
 
-### Blocks
+## Notes
 
-A block applies when every key in `match` matches the query's tenant ids.
-`match: {}` always applies.
+- The value is cast to the config's declared `int`/`float` type on read.
+- Values must be numeric — all current `ConfigurableComponent` configs are.
+- Parameterized (optional) configs are keyed exactly as the policy builds them;
+  snuba-admin's Capacity Management view lists the live configs and their params.
 
-- `match` keys are `organization_id`, `project_id` and `referrer`. Each takes a
-  list, and the query's value must be one of the listed values.
-- A query that lacks a tenant id named in `match` does not match.
+## Finding the exact names
 
-Blocks that apply are processed in file order:
-
-1. `remove` drops policies by name.
-2. `policies` adds policies, or replaces a policy of the same name. The whole
-   entry is replaced, not merged with the earlier one.
-
-If no policy is left, the resource gets a `PassthroughPolicy`, which allows
-every query. A policy name that does not exist is skipped with a warning.
-
-### `max_threads`
-
-`max_threads` is the ClickHouse `max_threads` for queries the block applies to.
-It belongs to the block, not to a policy.
-
-- The last block that applies and sets `max_threads` wins.
-- The default is 10.
-- A block can set `max_threads` without any `policies`.
-- A SnQL query that reads several storages gets the lowest value among them.
-- For EAP, a routing strategy's `organization_max_threads_override` replaces it.
-
-### Policies
-
-Each entry in `policies` needs a `name`. The other keys are passed to the
-policy's constructor.
-
-| Policy | Rejects when | Settings (default) |
-| --- | --- | --- |
-| `ConcurrentQueriesPerOrgPolicy`, `ConcurrentQueriesPerRefPolicy`, `ConcurrentQueriesPerOrgRefPolicy` | more than `limit` queries are running for the key | `limit` (22), `enforce` (`always`) |
-| `BytesScannedPerOrgPolicy`, `BytesScannedPerRefPolicy`, `BytesScannedPerOrgRefPolicy` | the key scanned `limit` bytes within `time_window_minutes` | `limit` (4 TB), `enforce` (`always`), `time_window_minutes` (10), `timeout_penalty` (0.008) |
-
-The key is the organization, the referrer, or both, as the class name says.
-Cross-org queries are never counted or rejected.
-
-`enforce` takes one of:
-
-- `always`: a rejection stops the query.
-- `pardon`: a rejection stops the query only when the cluster is over
-  `thresholds.reject`.
-- `never`: the policy runs and reports, but never stops a query.
-
-### `thresholds`
-
-`thresholds` is set on a block and applies to every policy in that block. Each
-group maps `cluster_load` and `concurrent_queries` to a ceiling. The cluster is
-over a group when any listed value is above its ceiling, or is unknown.
-
-- `reject`: a policy with `enforce: pardon` lets a rejected query run while the
-  cluster is not over these ceilings. With no load info the rejection stands.
-  SnQL queries only have load info when
-  `storage_routing.enable_get_cluster_loadinfo` is on.
-- `downsample`: EAP only. When the cluster is over these ceilings, a query that
-  allows downsampling is marked as downsampled. It moves one tier coarser only
-  when `storage_routing.enable_allocation_policy_downsample` is on.
-
-## `configurable_component_overrides`
-
-This option is a flat `{key: number}` map. Routing strategies read their config
-values from it. When a key is absent, the default in code applies.
-
-The concurrent-queries and bytes-scanned policies take all their settings from
-`allocation_policies`. `PassthroughPolicy` still reads `is_enforced` and
-`is_pardonable` from this option, but it never rejects, so they have no effect.
-
-```
-{resource}.{ClassName}.{config}
-{resource}.{ClassName}.{config}|{param}:{value}|...
-```
-
-- **resource**: the resource the component is attached to. Routing strategies
-  use `eap_items` here, not `EAP`.
-- **ClassName**: the concrete class, such as `OutcomesBasedRoutingStrategy`.
-- **config**: a config the class declares in `_additional_config_definitions`,
-  or one its base class declares.
-- **params**: for a config that declares `param_types`, every param as
-  `param:value`, sorted by name and joined with `|`.
-
-```yaml
-configurable_component_overrides:
-  eap_items.OutcomesBasedRoutingStrategy.max_items_before_downsampling|organization_id:123: 5000000
-  eap_items.OutcomesBasedRoutingStrategy.organization_max_threads_override|organization_id:123: 4
-  eap_items.OutcomesFlexTimeRoutingStrategy.max_items_to_query: 50000000
-```
-
-The lookup is an exact match on the key. Values are numbers, and are cast to the
-config's declared `int` or `float` type when read.
+- **resource** — the `StorageKey`/resource value the component is registered on.
+- **ClassName** — the class name.
+- **config** — the `Configuration` entries in the component's
+  `_additional_config_definitions` (plus the base `is_active` / `is_enforced`),
+  with their `param_types` giving the params.
