@@ -115,6 +115,27 @@ def test_create_materialized_view(mock_get_cluster: Mock) -> None:
         ).format_sql()
         == "CREATE MATERIALIZED VIEW IF NOT EXISTS test_table_mv TO test_table_dest (id String) AS SELECT id, count() as count FROM test_table_local GROUP BY id;"
     )
+    assert (
+        CreateMaterializedView(
+            StorageSetKey.EVENTS,
+            "test_table_mv",
+            "test_table_dest",
+            [Column("id", String())],
+            "SELECT id, count() as count FROM test_table_local GROUP BY id",
+            refresh="EVERY 1 HOUR OFFSET 10 MINUTE",
+            append=True,
+        ).format_sql()
+        == "CREATE MATERIALIZED VIEW IF NOT EXISTS test_table_mv REFRESH EVERY 1 HOUR OFFSET 10 MINUTE APPEND TO test_table_dest (id String) AS SELECT id, count() as count FROM test_table_local GROUP BY id;"
+    )
+    with pytest.raises(ValueError):
+        CreateMaterializedView(
+            StorageSetKey.EVENTS,
+            "test_table_mv",
+            "test_table_dest",
+            [Column("id", String())],
+            "SELECT id FROM test_table_local",
+            append=True,
+        )
 
 
 @patch("snuba.migrations.operations.get_cluster")
