@@ -20,6 +20,9 @@ type QueryRequest = {
   sql: string;
   sudo: boolean;
   clusterless?: boolean;
+  // Set for a temporary sudo change: how long until it should be reverted,
+  // such as "1day". The audit-log notification carries it.
+  revert_after?: string;
 };
 
 type QueryResultColumnMetadata = [string];

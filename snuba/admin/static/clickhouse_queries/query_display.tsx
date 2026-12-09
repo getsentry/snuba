@@ -1,5 +1,6 @@
 import { Alert } from "@sentry/scraps/alert";
 import { Badge } from "@sentry/scraps/badge";
+import { Checkbox } from "@sentry/scraps/checkbox";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@sentry/scraps/input";
 import Client from "SnubaAdmin/api_client";
@@ -56,6 +57,8 @@ type QueryState = Partial<QueryRequest>;
 const HISTORY_KEY = "clickhouse_queries";
 // Whether hosts are picked by storage, as before the node search.
 const BY_STORAGE_KEY = "system-queries-by-storage";
+// What a temporary sudo change's revert window starts as.
+const DEFAULT_REVERT_AFTER = "1day";
 
 function getSavedByStorage(): boolean {
   try {
@@ -224,6 +227,17 @@ function QueryDisplay(props: {
     });
   }
 
+  function setTemporary(value: boolean) {
+    setQuery((prevQuery) => ({
+      ...prevQuery,
+      revert_after: value ? DEFAULT_REVERT_AFTER : undefined,
+    }));
+  }
+
+  function setRevertAfter(value: string) {
+    setQuery((prevQuery) => ({ ...prevQuery, revert_after: value }));
+  }
+
   function setClusterlessHost(value: boolean) {
     setQuery((prevQuery) => {
       return {
@@ -270,10 +284,14 @@ function QueryDisplay(props: {
   }
 
   function executeQuery() {
+    // Only sudo changes are reverted, so a user mode query never sends it.
+    const request = (
+      query.sudo ? query : { ...query, revert_after: undefined }
+    ) as QueryRequest;
     return props.api
-      .executeSystemQuery(query as QueryRequest)
+      .executeSystemQuery(request)
       .then((result) => {
-        result.request = { ...query } as QueryRequest;
+        result.request = { ...request };
         setQueryError(null);  // clear any previous error
         result.input_query = `${query.sql} (${query.storage},${query.host}:${query.port})`;
         // The server doesn't timestamp results; record when this one ran.
@@ -311,6 +329,7 @@ function QueryDisplay(props: {
       // Older results didn't record the mode, so they load in user mode.
       sudo: request?.sudo ?? false,
       clusterless,
+      revert_after: request?.revert_after,
     });
     setReplaceQuery({ sql });
     setQueryError(null);
@@ -360,6 +379,8 @@ function QueryDisplay(props: {
       ? "storage"
     : !query.sql
     ? "query"
+    : query.sudo && query.revert_after === ""
+    ? "revertAfter"
     : null;
   const missingHint = {
     storage: "Select a storage to run the query.",
@@ -367,6 +388,7 @@ function QueryDisplay(props: {
       ? "Enter a host to run the query."
       : "Select a host to run the query.",
     query: "Write or pick a query to run.",
+    revertAfter: "Enter when to revert, or uncheck the reminder.",
   };
   // What to flag on the page; Execute stays disabled either way.
   const flagged = nodesLoaded ? missing : null;
@@ -620,6 +642,38 @@ function QueryDisplay(props: {
                 DROP statements, and every query is audit-logged with a
                 notification.
               </Alert>
+              {/* A temporary change, like a setting, gets a revert window in
+                  its notification so someone is reminded to undo it. */}
+              <div style={revertRowStyle}>
+                <label style={revertLabelStyle}>
+                  <Checkbox
+                    checked={query.revert_after !== undefined}
+                    onChange={(evt) => setTemporary(evt.target.checked)}
+                  />
+                  Temporary change, remind me to revert
+                </label>
+                {query.revert_after !== undefined && (
+                  <div style={revertFieldStyle}>
+                    <label htmlFor="revert-after" style={revertLabelStyle}>
+                      Revert after
+                    </label>
+                    <Input
+                      id="revert-after"
+                      style={
+                        flagged === "revertAfter" ? needsInputStyle : undefined
+                      }
+                      value={query.revert_after}
+                      onChange={(evt) => setRevertAfter(evt.target.value)}
+                      name="revert_after"
+                      placeholder="e.g. 1day, 4h"
+                      type="text"
+                    />
+                    {flagged === "revertAfter" && (
+                      <p style={needsInputHintStyle}>{missingHint.revertAfter}</p>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
           <div style={blockStyle}>
@@ -718,6 +772,27 @@ const needsInputHintStyle = {
   fontSize: "0.85em",
   color: COLORS.WARNING,
   margin: 0,
+};
+
+const revertRowStyle = {
+  display: "flex",
+  flexWrap: "wrap" as const,
+  alignItems: "center",
+  gap: 16,
+  marginTop: 8,
+};
+
+const revertLabelStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+};
+
+const revertFieldStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  maxWidth: "20em",
 };
 
 // Separates the results from the form above.

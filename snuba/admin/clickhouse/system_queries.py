@@ -438,6 +438,7 @@ def run_system_query_on_host_with_sql(
     sudo_mode: bool,
     clusterless_mode: bool,
     user: AdminUser,
+    revert_after: str | None = None,
 ) -> ClickhouseResult:
     if sudo_mode:
         can_sudo = any(
@@ -475,17 +476,22 @@ def run_system_query_on_host_with_sql(
         raise
     finally:
         if sudo_mode:
+            sudo_data: dict[str, str | int | bool] = {
+                "query": system_query_sql,
+                "clickhouse_port": clickhouse_port,
+                "clickhouse_host": clickhouse_host,
+                "storage_name": storage_name,
+                "sudo_mode": sudo_mode,
+                "clusterless_mode": clusterless_mode,
+            }
+            # A temporary change, such as a setting, to revert after this
+            # long. The notification carries it so someone can be reminded.
+            if revert_after:
+                sudo_data["revert_after"] = revert_after
             audit_log.record(
                 user.email,
                 AuditLogAction.RAN_SUDO_SYSTEM_QUERY,
-                {
-                    "query": system_query_sql,
-                    "clickhouse_port": clickhouse_port,
-                    "clickhouse_host": clickhouse_host,
-                    "storage_name": storage_name,
-                    "sudo_mode": sudo_mode,
-                    "clusterless_mode": clusterless_mode,
-                },
+                sudo_data,
                 notify=sudo_mode,
             )
         if clusterless_mode and not sudo_mode:

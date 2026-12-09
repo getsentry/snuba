@@ -86,6 +86,9 @@ application = Flask(__name__, static_url_path="/static", static_folder="dist")
 runner = Runner()
 audit_log = AuditLog()
 
+# Keeps a free-text reminder window short enough for the Slack notification.
+MAX_REVERT_AFTER_LENGTH = 64
+
 ORG_ID = 1
 
 
@@ -394,12 +397,33 @@ def clickhouse_system_query() -> Response:
         raw_sql = req["sql"]
         sudo_mode = req.get("sudo", False)
         clusterless_mode = req.get("clusterless", False)
+        # How long until a temporary sudo change should be reverted, e.g. "1day".
+        revert_after = req.get("revert_after")
     except KeyError:
         return make_response(jsonify({"error": "Invalid request"}), 400)
 
+    if revert_after is not None and (
+        not isinstance(revert_after, str) or len(revert_after) > MAX_REVERT_AFTER_LENGTH
+    ):
+        return make_response(
+            jsonify(
+                {
+                    "error": f"revert_after must be text of at most {MAX_REVERT_AFTER_LENGTH} characters"
+                }
+            ),
+            400,
+        )
+
     try:
         result = run_system_query_on_host_with_sql(
-            host, port, storage, raw_sql, sudo_mode, clusterless_mode, g.user
+            host,
+            port,
+            storage,
+            raw_sql,
+            sudo_mode,
+            clusterless_mode,
+            g.user,
+            revert_after=revert_after.strip() if revert_after else None,
         )
         rows = []
         rows, columns = cast(list[list[str]], result.results), result.meta
