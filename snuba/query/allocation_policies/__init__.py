@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import os
-from abc import ABC, abstractmethod
+from abc import ABC
 from dataclasses import asdict, dataclass
-from enum import Enum, IntEnum
+from enum import Enum, IntEnum, StrEnum
 from typing import Any, assert_never, cast
 
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -33,6 +33,8 @@ NO_UNITS = "no_units"
 NO_SUGGESTION = "no_suggestion"
 CROSS_ORG_SUGGESTION = "cross org queries do not have limits"
 MAX_THRESHOLD = int(1e12)
+DEFAULT_MAX_THREADS = 10
+_KEY_PREFIXES = {"organization_id": "org", "referrer": "ref"}
 
 
 @dataclass(frozen=True)
@@ -171,27 +173,52 @@ class QueryType(Enum):
     DELETE = "delete"
 
 
+class Enforce(StrEnum):
+    ALWAYS = "always"
+    PARDON = "pardon"
+    NEVER = "never"
+
+
 class AllocationPolicy(ConfigurableComponent, ABC):
     """Decides whether a query on a storage may run, and with how many threads.
 
     Each storage's policies are set in the ``allocation_policies`` sentry-option
-    (see resolver.py). Subclasses implement two hooks:
+    (see resolver.py), with these settings:
 
-    * ``_get_quota_allowance`` runs before the query and returns a QuotaAllowance.
-    * ``_update_quota_balance`` runs after the query (or its error) to record usage.
+    * ``limit``: usage allowed per key.
+    * ``enforce``: always | pardon (runs while load is under ``thresholds.reject``) | never.
+    * ``max_threads``: threads granted when the query is allowed.
+    * ``thresholds``: cluster load ceilings per action ("reject", "downsample").
+
+    A policy counts usage per key, built from the tenant fields in ``_key_fields``.
+    Subclasses implement two hooks:
+
+    * ``_check`` runs before the query and returns a QuotaAllowance for the key.
+    * ``_record`` runs after the query (or its error) to record the key's usage.
 
     Callers use the public ``get_quota_allowance`` and ``update_quota_balance``, which
-    handle invalid tenants, enforcement, idle pardons, metrics, and fail open on errors.
+    handle cross-org queries, invalid tenants, enforcement, idle pardons, metrics, and
+    fail open on errors.
 
     Policies are attached to query objects, so they must stay pickleable.
     """
 
+    _key_fields: tuple[str, ...] = ()
+    _quota_unit = NO_UNITS
+
     def __init__(
         self,
         storage_key: ResourceIdentifier,
+        *,
+        limit: int = MAX_THRESHOLD,
+        enforce: Enforce | str = Enforce.ALWAYS,
+        max_threads: int = DEFAULT_MAX_THREADS,
         **kwargs: Any,
     ) -> None:
         self._resource_identifier = storage_key
+        self._limit = limit
+        self._enforce = Enforce(enforce)
+        self._max_threads = max_threads
         thresholds = kwargs.get("thresholds") or {}
         self._thresholds: dict[str, dict[str, float]] = {
             action: {k: float(v) for k, v in ceilings.items()}
@@ -214,7 +241,7 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                 name=MAX_THREADS,
                 description="The max threads Clickhouse can use for the query.",
                 value_type=int,
-                default=kwargs.get(MAX_THREADS, 10),
+                default=max_threads,
             ),
         ]
         self._overridden_additional_config_definitions = (
@@ -241,11 +268,11 @@ class AllocationPolicy(ConfigurableComponent, ABC):
 
     @property
     def is_enforced(self) -> bool:
-        return bool(self.get_config_value(IS_ENFORCED))
+        return self._enforce is not Enforce.NEVER
 
     @property
     def is_pardonable(self) -> bool:
-        return bool(self.get_config_value(IS_PARDONABLE))
+        return self._enforce is Enforce.PARDON
 
     @property
     def thresholds(self) -> dict[str, dict[str, float]]:
@@ -254,7 +281,7 @@ class AllocationPolicy(ConfigurableComponent, ABC):
     @property
     def max_threads(self) -> int:
         """Maximum number of threads run a single query on ClickHouse with."""
-        return int(self.get_config_value(MAX_THREADS))
+        return self._max_threads
 
     def __eq__(self, other: Any) -> bool:
         """There should not be a need to compare these except that
@@ -268,6 +295,35 @@ class AllocationPolicy(ConfigurableComponent, ABC):
 
     def is_cross_org_query(self, tenant_ids: dict[str, str | int]) -> bool:
         return bool(tenant_ids.get("cross_org_query", False))
+
+    def _tenant(self, tenant_ids: dict[str, str | int], field: str) -> str | int:
+        value = tenant_ids.get(field)
+        if value is None:
+            raise InvalidTenantsForAllocationPolicy.from_args(
+                tenant_ids, type(self).__name__, f"needs {field}"
+            )
+        return value
+
+    def _key(self, tenant_ids: dict[str, str | int]) -> str:
+        if not self._key_fields:
+            raise NotImplementedError(f"{type(self).__name__} sets no _key_fields")
+        return "|".join(
+            f"{_KEY_PREFIXES[field]}:{self._tenant(tenant_ids, field)}"
+            for field in self._key_fields
+        )
+
+    def _allowance(
+        self, *, can_run: bool, used: int, reason: str, suggestion: str
+    ) -> QuotaAllowance:
+        return QuotaAllowance(
+            can_run=can_run,
+            max_threads=self._max_threads if can_run else 0,
+            explanation={"reason": reason},
+            rejection_threshold=self._limit,
+            quota_used=used,
+            quota_unit=self._quota_unit,
+            suggestion=suggestion,
+        )
 
     @classmethod
     def from_kwargs(
@@ -283,6 +339,9 @@ class AllocationPolicy(ConfigurableComponent, ABC):
 
     def additional_config_definitions(self) -> list[Configuration]:
         return self._overridden_additional_config_definitions
+
+    def _additional_config_definitions(self) -> list[Configuration]:
+        return []
 
     def _get_default_config_definitions(self) -> list[Configuration]:
         return cast(list[Configuration], self._default_config_definitions)
@@ -371,11 +430,18 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                 )
             return allowance
 
-    @abstractmethod
     def _get_quota_allowance(
         self, tenant_ids: dict[str, str | int], query_id: str
     ) -> QuotaAllowance:
-        pass
+        if self.is_cross_org_query(tenant_ids):
+            # Cross-org queries have no single org to count against.
+            return self._allowance(
+                can_run=True, used=0, reason="cross_org_query", suggestion=CROSS_ORG_SUGGESTION
+            )
+        return self._check(self._key(tenant_ids), query_id)
+
+    def _check(self, key: str, query_id: str) -> QuotaAllowance:
+        raise NotImplementedError
 
     def update_quota_balance(
         self,
@@ -400,14 +466,17 @@ class AllocationPolicy(ConfigurableComponent, ABC):
             if settings.RAISE_ON_ALLOCATION_POLICY_FAILURES:
                 raise
 
-    @abstractmethod
     def _update_quota_balance(
         self,
         tenant_ids: dict[str, str | int],
         query_id: str,
         result_or_error: QueryResultOrError,
     ) -> None:
-        pass
+        if not self.is_cross_org_query(tenant_ids):
+            self._record(self._key(tenant_ids), query_id, result_or_error)
+
+    def _record(self, key: str, query_id: str, result_or_error: QueryResultOrError) -> None:
+        raise NotImplementedError
 
     @property
     def resource_identifier(self) -> ResourceIdentifier:
@@ -423,9 +492,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
 
 
 class PassthroughPolicy(AllocationPolicy):
-    def _additional_config_definitions(self) -> list[Configuration]:
-        return []
-
     def _get_quota_allowance(
         self, tenant_ids: dict[str, str | int], query_id: str
     ) -> QuotaAllowance:

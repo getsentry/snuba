@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import inspect
 import os
 import subprocess
 import sys
@@ -15,6 +14,7 @@ from snuba.configs.configuration import ResourceIdentifier
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.query.allocation_policies import (
     AllocationPolicy,
+    Enforce,
     QueryResultOrError,
     QuotaAllowanceDecision,
 )
@@ -24,7 +24,6 @@ from snuba.query.allocation_policies.bytes_scanned_policy import (
     BytesScannedPerOrgRefPolicy,
     BytesScannedPerRefPolicy,
     BytesScannedPolicy,
-    Enforce,
 )
 from snuba.web import QueryException, QueryResult
 
@@ -97,8 +96,10 @@ def test_registered_by_name(cls: type[BytesScannedPolicy]) -> None:
     assert AllocationPolicy.get_from_name(cls.__name__) is cls
 
 
-def test_base_without_key_cannot_be_built() -> None:
-    assert inspect.isabstract(BytesScannedPolicy)
+def test_base_without_key_fields_raises() -> None:
+    policy = BytesScannedPolicy(storage_key=ResourceIdentifier(StorageKey("errors")))
+    with pytest.raises(NotImplementedError):
+        policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
 
 
 @pytest.mark.redis_db
