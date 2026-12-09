@@ -192,9 +192,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
     * An organization_id may only scan this many bytes in an hour
     * A referrer may only run this many queries at once
 
-    A policy only decides whether a query may run. How many threads it runs with is
-    configured next to the policies, see `resolver.get_max_threads`.
-
     To make your own allocation policy:
     ===================================
 

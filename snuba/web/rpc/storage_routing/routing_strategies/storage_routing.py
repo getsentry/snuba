@@ -65,6 +65,8 @@ _END_ESTIMATION_MARK = "end_sampling_in_storage_estimation"
 DEFAULT_STORAGE_ROUTING_CONFIG_PREFIX = "StorageRouting"
 MetricsBackendType = Callable[[str, int | float, dict[str, str] | None, str | None], None]
 RoutedRequestType = TimeSeriesRequest | TraceItemTableRequest
+# All routing strategies share one allocation_policies entry: they protect the same resource.
+EAP_RESOURCE_IDENTIFIER = ResourceIdentifier("EAP")
 ClickhouseQuerySettings = dict[str, Any]
 _TIER_BY_CONFIG_VALUE = {tier.value: tier for tier in Tier if tier != Tier.TIER_NO_TIER}
 
@@ -389,9 +391,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
     def get_allocation_policies(
         self, tenant_ids: dict[str, str | int] | None = None
     ) -> list[AllocationPolicy]:
-        # All routing strategies share allocation policies: they protect the same
-        # resource (EAP). The list is configured via allocation_policies.
-        return get_active_allocation_policies(ResourceIdentifier("EAP"), tenant_ids)
+        return get_active_allocation_policies(EAP_RESOURCE_IDENTIFIER, tenant_ids)
 
     def get_delete_allocation_policies(self) -> list[AllocationPolicy]:
         return []
@@ -465,12 +465,12 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
         if max_bytes_to_read != 0:
             settings["max_bytes_to_read"] = max_bytes_to_read
 
-        can_run = not any(
-            recommendations[policy.class_name()].decision(policy, load_info).is_rejected
+        can_run = all(
+            not recommendations[policy.class_name()].decision(policy, load_info).is_rejected
             for policy in policies
         )
         settings["max_threads"] = (
-            get_max_threads(ResourceIdentifier("EAP"), tenant_ids) if can_run else 0
+            get_max_threads(EAP_RESOURCE_IDENTIFIER, tenant_ids) if can_run else 0
         )
 
         return CombinedAllocationPoliciesRecommendations(

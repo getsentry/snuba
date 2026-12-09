@@ -874,15 +874,13 @@ def _apply_allocation_policies_quota(
                 )
                 break
 
-        # A query can span storages (joins): the lowest configured value wins.
-        max_threads = (
-            min(
+        max_threads = 0
+        if can_run:
+            # A query can span storages (joins): the lowest configured value wins.
+            max_threads = min(
                 get_max_threads(ResourceIdentifier(resource), attribution_info.tenant_ids)
                 for resource in {p.resource_identifier.value for p in allocation_policies}
             )
-            if can_run
-            else 0
-        )
 
         allowance_dicts = {
             key: quota_allowance.to_dict() for key, quota_allowance in quota_allowances.items()
