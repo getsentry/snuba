@@ -284,12 +284,12 @@ describe("QueryDisplay opened from a link", () => {
     await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Sudo mode"));
-    expect(screen.queryByLabelText("Revert after duration")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Temporary change"));
+    expect(screen.queryByLabelText("Revert reminder window")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Revert reminder"));
     // Checked, the checkbox's copy says what the field is for.
-    expect(screen.getByLabelText("Revert after")).toBeTruthy();
+    expect(screen.getByLabelText("Remind me to revert after")).toBeTruthy();
     const revertAfter = screen.getByLabelText(
-      "Revert after duration"
+      "Revert reminder window"
     ) as HTMLInputElement;
     expect(revertAfter.value).toBe("1day");
 
@@ -319,7 +319,7 @@ describe("QueryDisplay opened from a link", () => {
     await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Sudo mode"));
-    fireEvent.click(screen.getByLabelText("Temporary change"));
+    fireEvent.click(screen.getByLabelText("Revert reminder"));
     fireEvent.click(screen.getByText("User mode"));
     fireEvent.click(screen.getByText("Execute Query"));
     await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
@@ -334,10 +334,10 @@ describe("QueryDisplay opened from a link", () => {
     await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Sudo mode"));
-    fireEvent.click(screen.getByLabelText("Temporary change"));
-    fireEvent.click(screen.getByLabelText("Revert after"));
-    expect(screen.queryByLabelText("Revert after duration")).toBeNull();
-    expect(screen.getByLabelText("Temporary change")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Revert reminder"));
+    fireEvent.click(screen.getByLabelText("Remind me to revert after"));
+    expect(screen.queryByLabelText("Revert reminder window")).toBeNull();
+    expect(screen.getByLabelText("Revert reminder")).toBeTruthy();
 
     fireEvent.click(screen.getByText("Execute Sudo Query"));
     await waitFor(() => expect(api.executeSystemQuery).toBeCalled());

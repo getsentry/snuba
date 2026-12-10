@@ -650,11 +650,11 @@ function QueryDisplay(props: {
                     checked={isTemporary}
                     onChange={(evt) => setTemporary(evt.target.checked)}
                   />
-                  {isTemporary ? "Revert after" : "Temporary change"}
+                  {isTemporary ? "Remind me to revert after" : "Revert reminder"}
                 </label>
                 {isTemporary && (
                   <Input
-                    aria-label="Revert after duration"
+                    aria-label="Revert reminder window"
                     style={{
                       ...revertInputStyle,
                       ...(flagged === "revertAfter" ? needsInputStyle : {}),
