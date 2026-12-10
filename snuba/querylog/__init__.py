@@ -50,6 +50,8 @@ _ITEM_TYPE_TO_APP_FEATURE: dict[str, str] = {
 
 
 def _get_eap_app_feature(request: Request) -> str:
+    if request.app_feature is not None:
+        return request.app_feature
     item_type = request.original_body.get("meta", {}).get("traceItemType", "")
     return _ITEM_TYPE_TO_APP_FEATURE.get(item_type, "null")
 

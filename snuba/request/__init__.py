@@ -19,6 +19,8 @@ class Request:
     query: Query | CompositeQuery[LogicalDataSource]
     query_settings: QuerySettings
     attribution_info: AttributionInfo
+    # COGS app feature for the query, when it isn't the one its trace item type maps to
+    app_feature: str | None = None
 
     @property
     def referrer(self) -> str:

@@ -72,7 +72,10 @@ from snuba.web.rpc.common.formula_reliability import (
     FormulaReliabilityCalculator,
     _unix_seconds,
 )
-from snuba.web.rpc.common.histogram_aggregation import reject_value_filter_with_buckets
+from snuba.web.rpc.common.histogram_aggregation import (
+    histogram_app_feature,
+    reject_value_filter_with_buckets,
+)
 from snuba.web.rpc.proto_visitor import (
     AggregationToConditionalAggregationVisitor,
     TimeSeriesRequestWrapper,
@@ -475,6 +478,7 @@ def _build_snuba_request(
             app_id=AppID("eap"),
             parent_api=parent_api,
         ),
+        app_feature=histogram_app_feature(request),
     )
 
 

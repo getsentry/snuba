@@ -45,6 +45,8 @@ from snuba.web.rpc.common.common import get_field_existence_expression
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 
 HISTOGRAM_METRIC_TYPE = "histogram"
+# COGS app feature of queries with histogram aggregations, split out from trace_metrics
+HISTOGRAM_APP_FEATURE = "trace_metrics_histogram"
 
 _METRIC_TYPE = AttributeKey(name="sentry.metric_type", type=AttributeKey.TYPE_STRING)
 _VALUE = AttributeKey(name="sentry.value", type=AttributeKey.TYPE_DOUBLE)
@@ -369,6 +371,19 @@ def _references(trace_filter: TraceItemFilter, attribute_name: str) -> bool:
     )
 
 
+def _has_histogram_aggregation(request: TraceItemTableRequest | TimeSeriesRequest) -> bool:
+    return any(
+        isinstance(m, (AttributeAggregation, AttributeConditionalAggregation))
+        and is_histogram_aggregation(m)
+        for m in _messages(request)
+    )
+
+
+def histogram_app_feature(request: TraceItemTableRequest | TimeSeriesRequest) -> str | None:
+    """The COGS app feature of a request with any histogram aggregation, None otherwise."""
+    return HISTOGRAM_APP_FEATURE if _has_histogram_aggregation(request) else None
+
+
 def reject_value_filter_with_buckets(request: TraceItemTableRequest | TimeSeriesRequest) -> None:
     """
     A histogram row's `sentry.value` is only the mean of its point, so a filter on it can't
@@ -376,11 +391,7 @@ def reject_value_filter_with_buckets(request: TraceItemTableRequest | TimeSeries
     """
     if not request.HasField("filter") or not _references(request.filter, _VALUE.name):
         return
-    if any(
-        isinstance(m, (AttributeAggregation, AttributeConditionalAggregation))
-        and is_histogram_aggregation(m)
-        for m in _messages(request)
-    ):
+    if _has_histogram_aggregation(request):
         raise BadSnubaRPCRequestException(
             "A filter on sentry.value can't be combined with histogram metric aggregations, "
             "it would apply to the mean of each histogram point"

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from unittest.mock import MagicMock, patch
 
 import pytest
 from sentry_protos.snuba.v1.attribute_conditional_aggregation_pb2 import (
@@ -30,6 +31,7 @@ from sentry_protos.snuba.v1.trace_item_pb2 import AnyValue, ArrayValue
 
 from snuba.datasets.storages.factory import get_writable_storage
 from snuba.datasets.storages.storage_key import StorageKey
+from snuba.querylog import _get_eap_app_feature
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 from snuba.web.rpc.common.histogram_aggregation import is_histogram_aggregation
 from snuba.web.rpc.v1.endpoint_time_series import EndpointTimeSeries
@@ -242,6 +244,11 @@ def _table(
     }
 
 
+def _recorded_app_features(record_cogs: MagicMock) -> set[str]:
+    assert record_cogs.call_count > 0
+    return {_get_eap_app_feature(call.args[0]) for call in record_cogs.call_args_list}
+
+
 class TestIsHistogramAggregation:
     def test_filter_pinning_histogram_type(self) -> None:
         assert is_histogram_aggregation(_column(Function.FUNCTION_SUM).conditional_aggregation)
@@ -375,6 +382,28 @@ class TestHistogramAggregation(BaseApiTest):
         assert data_point.sample_count == 1
         # the confidence interval math doesn't apply to histogram rows
         assert data_point.reliability == Reliability.RELIABILITY_UNSPECIFIED
+
+    @pytest.mark.parametrize(
+        ("histogram", "app_feature"),
+        [(True, "trace_metrics_histogram"), (False, "trace_metrics")],
+    )
+    def test_table_cogs_app_feature(
+        self, setup_histograms: None, histogram: bool, app_feature: str
+    ) -> None:
+        with patch("snuba.querylog._record_cogs") as record_cogs:
+            _table([_column(Function.FUNCTION_COUNT, histogram=histogram)])
+
+        assert _recorded_app_features(record_cogs) == {app_feature}
+
+    def test_time_series_cogs_app_feature(self, setup_histograms: None) -> None:
+        with patch("snuba.querylog._record_cogs") as record_cogs:
+            EndpointTimeSeries().execute(
+                TimeSeriesRequest(
+                    meta=META, expressions=[_histogram_count()], granularity_secs=3600
+                )
+            )
+
+        assert _recorded_app_features(record_cogs) == {"trace_metrics_histogram"}
 
     def test_unsupported_function_is_rejected(self) -> None:
         with pytest.raises(BadSnubaRPCRequestException):

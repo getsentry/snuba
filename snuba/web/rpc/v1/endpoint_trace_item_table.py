@@ -99,7 +99,10 @@ from snuba.web.rpc.common.formula_ops import (
     COLUMN_OP_TO_EXPR,
     FORMULA_CONDITION_OP_TO_EXPR,
 )
-from snuba.web.rpc.common.histogram_aggregation import reject_value_filter_with_buckets
+from snuba.web.rpc.common.histogram_aggregation import (
+    histogram_app_feature,
+    reject_value_filter_with_buckets,
+)
 from snuba.web.rpc.common.pagination import FlexibleTimeWindowPageWithFilters
 from snuba.web.rpc.common.trace_item_table import convert_results
 from snuba.web.rpc.proto_visitor import (
@@ -874,6 +877,7 @@ def _build_snuba_request(
             app_id=AppID("eap"),
             parent_api=parent_api,
         ),
+        app_feature=histogram_app_feature(request),
     )
 
 
