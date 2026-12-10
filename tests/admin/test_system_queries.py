@@ -381,7 +381,7 @@ def test_sudo_audit_log_records_revert_after(revert_after: str | None) -> None:
         )
 
     data = mock_record.call_args.args[2]
-    assert data.get("revert_after") == revert_after
+    assert data["revert_after"] == (revert_after or "never")
     assert mock_record.call_args.kwargs["notify"] is True
 
 

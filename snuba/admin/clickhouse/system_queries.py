@@ -476,20 +476,18 @@ def run_system_query_on_host_with_sql(
         raise
     finally:
         if sudo_mode:
-            sudo_data: dict[str, str | int | bool] = {
-                "query": system_query_sql,
-                "clickhouse_port": clickhouse_port,
-                "clickhouse_host": clickhouse_host,
-                "storage_name": storage_name,
-                "sudo_mode": sudo_mode,
-                "clusterless_mode": clusterless_mode,
-            }
-            if revert_after:
-                sudo_data["revert_after"] = revert_after
             audit_log.record(
                 user.email,
                 AuditLogAction.RAN_SUDO_SYSTEM_QUERY,
-                sudo_data,
+                {
+                    "query": system_query_sql,
+                    "clickhouse_port": clickhouse_port,
+                    "clickhouse_host": clickhouse_host,
+                    "storage_name": storage_name,
+                    "sudo_mode": sudo_mode,
+                    "clusterless_mode": clusterless_mode,
+                    "revert_after": revert_after or "never",
+                },
                 notify=sudo_mode,
             )
         if clusterless_mode and not sudo_mode:
