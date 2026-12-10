@@ -397,7 +397,6 @@ def clickhouse_system_query() -> Response:
         raw_sql = req["sql"]
         sudo_mode = req.get("sudo", False)
         clusterless_mode = req.get("clusterless", False)
-        # How long until a temporary sudo change should be reverted, e.g. "1day".
         revert_after = req.get("revert_after")
     except KeyError:
         return make_response(jsonify({"error": "Invalid request"}), 400)

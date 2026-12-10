@@ -370,6 +370,8 @@ function QueryDisplay(props: {
   // flagged on its field and explains why Execute is disabled.
   // Searching nodes also sets the node's storage, so only the other ways of
   // picking a host ask for one.
+  // Unchecked, there's no revert window; checked, it may still be empty.
+  const isTemporary = query.revert_after !== undefined;
   const missing =
     (query.clusterless || byStorage) && !query.storage
       ? "storage"
@@ -379,7 +381,7 @@ function QueryDisplay(props: {
       ? "storage"
     : !query.sql
     ? "query"
-    : query.sudo && query.revert_after === ""
+    : query.sudo && query.revert_after?.trim() === ""
     ? "revertAfter"
     : null;
   const missingHint = {
@@ -642,38 +644,32 @@ function QueryDisplay(props: {
                 DROP statements, and every query is audit-logged with a
                 notification.
               </Alert>
-              {/* A temporary change, like a setting, gets a revert window in
-                  its notification so someone is reminded to undo it. */}
               <div style={revertRowStyle}>
                 <label style={revertLabelStyle}>
                   <Checkbox
-                    checked={query.revert_after !== undefined}
+                    checked={isTemporary}
                     onChange={(evt) => setTemporary(evt.target.checked)}
                   />
-                  Temporary change, remind me to revert
+                  {isTemporary ? "Revert after" : "Temporary change"}
                 </label>
-                {query.revert_after !== undefined && (
-                  <div style={revertFieldStyle}>
-                    <label htmlFor="revert-after" style={revertLabelStyle}>
-                      Revert after
-                    </label>
-                    <Input
-                      id="revert-after"
-                      style={
-                        flagged === "revertAfter" ? needsInputStyle : undefined
-                      }
-                      value={query.revert_after}
-                      onChange={(evt) => setRevertAfter(evt.target.value)}
-                      name="revert_after"
-                      placeholder="e.g. 1day, 4h"
-                      type="text"
-                    />
-                    {flagged === "revertAfter" && (
-                      <p style={needsInputHintStyle}>{missingHint.revertAfter}</p>
-                    )}
-                  </div>
+                {isTemporary && (
+                  <Input
+                    aria-label="Revert after duration"
+                    style={{
+                      ...revertInputStyle,
+                      ...(flagged === "revertAfter" ? needsInputStyle : {}),
+                    }}
+                    value={query.revert_after}
+                    onChange={(evt) => setRevertAfter(evt.target.value)}
+                    name="revert_after"
+                    placeholder="e.g. 1day, 4h"
+                    type="text"
+                  />
                 )}
               </div>
+              {flagged === "revertAfter" && (
+                <p style={needsInputHintStyle}>{missingHint.revertAfter}</p>
+              )}
             </div>
           )}
           <div style={blockStyle}>
@@ -789,10 +785,7 @@ const revertLabelStyle = {
   whiteSpace: "nowrap" as const,
 };
 
-const revertFieldStyle = {
-  display: "flex",
-  alignItems: "center",
-  gap: 8,
+const revertInputStyle = {
   maxWidth: "20em",
 };
 

@@ -284,16 +284,23 @@ describe("QueryDisplay opened from a link", () => {
     await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Sudo mode"));
-    expect(screen.queryByLabelText("Revert after")).toBeNull();
-    fireEvent.click(screen.getByLabelText("Temporary change, remind me to revert"));
-    const revertAfter = screen.getByLabelText("Revert after") as HTMLInputElement;
+    expect(screen.queryByLabelText("Revert after duration")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Temporary change"));
+    // Checked, the checkbox's copy says what the field is for.
+    expect(screen.getByLabelText("Revert after")).toBeTruthy();
+    const revertAfter = screen.getByLabelText(
+      "Revert after duration"
+    ) as HTMLInputElement;
     expect(revertAfter.value).toBe("1day");
 
-    // An empty window can't run; unchecking the reminder is the way out.
-    fireEvent.change(revertAfter, { target: { value: "" } });
+    // A blank window can't run; unchecking the reminder is the way out.
+    fireEvent.change(revertAfter, { target: { value: "  " } });
     expect(
       screen.getByText("Execute Sudo Query").closest("button")?.disabled
     ).toBe(true);
+    expect(
+      screen.getByText("Enter when to revert, or uncheck the reminder.")
+    ).toBeTruthy();
     fireEvent.change(revertAfter, { target: { value: "4h" } });
 
     fireEvent.click(screen.getByText("Execute Sudo Query"));
@@ -304,7 +311,7 @@ describe("QueryDisplay opened from a link", () => {
     });
   });
 
-  it("sends no revert window in user mode or once unchecked", async () => {
+  it("sends no revert window in user mode", async () => {
     const api = renderWithHash(
       "#system-queries?query=SELECT%201&storage=errors&host=clickhouse-01%3A9000"
     );
@@ -312,19 +319,29 @@ describe("QueryDisplay opened from a link", () => {
     await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Sudo mode"));
-    fireEvent.click(screen.getByLabelText("Temporary change, remind me to revert"));
+    fireEvent.click(screen.getByLabelText("Temporary change"));
     fireEvent.click(screen.getByText("User mode"));
     fireEvent.click(screen.getByText("Execute Query"));
     await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
     expect(api.executeSystemQuery.mock.calls[0][0].revert_after).toBeUndefined();
+  });
 
-    fireEvent.click(screen.getByLabelText("Open editor"));
+  it("sends no revert window once the reminder is unchecked", async () => {
+    const api = renderWithHash(
+      "#system-queries?query=SYSTEM%20STOP%20MERGES&storage=errors&host=clickhouse-01%3A9000"
+    );
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    await findSelected("clickhouse-01:9000");
+
     fireEvent.click(screen.getByText("Sudo mode"));
-    fireEvent.click(screen.getByLabelText("Temporary change, remind me to revert"));
-    expect(screen.queryByLabelText("Revert after")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Temporary change"));
+    fireEvent.click(screen.getByLabelText("Revert after"));
+    expect(screen.queryByLabelText("Revert after duration")).toBeNull();
+    expect(screen.getByLabelText("Temporary change")).toBeTruthy();
+
     fireEvent.click(screen.getByText("Execute Sudo Query"));
-    await waitFor(() => expect(api.executeSystemQuery).toHaveBeenCalledTimes(2));
-    expect(api.executeSystemQuery.mock.calls[1][0].revert_after).toBeUndefined();
+    await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
+    expect(api.executeSystemQuery.mock.calls[0][0].revert_after).toBeUndefined();
   });
 
   it("loads an older past query in user mode with its typed host", async () => {

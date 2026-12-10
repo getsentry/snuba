@@ -484,8 +484,6 @@ def run_system_query_on_host_with_sql(
                 "sudo_mode": sudo_mode,
                 "clusterless_mode": clusterless_mode,
             }
-            # A temporary change, such as a setting, to revert after this
-            # long. The notification carries it so someone can be reminded.
             if revert_after:
                 sudo_data["revert_after"] = revert_after
             audit_log.record(
