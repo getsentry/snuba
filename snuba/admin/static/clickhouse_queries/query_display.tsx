@@ -1,5 +1,6 @@
 import { Alert } from "@sentry/scraps/alert";
 import { Badge } from "@sentry/scraps/badge";
+import { Checkbox } from "@sentry/scraps/checkbox";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Input } from "@sentry/scraps/input";
 import Client from "SnubaAdmin/api_client";
@@ -56,6 +57,8 @@ type QueryState = Partial<QueryRequest>;
 const HISTORY_KEY = "clickhouse_queries";
 // Whether hosts are picked by storage, as before the node search.
 const BY_STORAGE_KEY = "system-queries-by-storage";
+// What a temporary sudo change's revert window starts as.
+const DEFAULT_REVERT_AFTER = "1day";
 
 function getSavedByStorage(): boolean {
   try {
@@ -224,6 +227,17 @@ function QueryDisplay(props: {
     });
   }
 
+  function setTemporary(value: boolean) {
+    setQuery((prevQuery) => ({
+      ...prevQuery,
+      revert_after: value ? DEFAULT_REVERT_AFTER : undefined,
+    }));
+  }
+
+  function setRevertAfter(value: string) {
+    setQuery((prevQuery) => ({ ...prevQuery, revert_after: value }));
+  }
+
   function setClusterlessHost(value: boolean) {
     setQuery((prevQuery) => {
       return {
@@ -270,10 +284,14 @@ function QueryDisplay(props: {
   }
 
   function executeQuery() {
+    // Only sudo changes are reverted, so a user mode query never sends it.
+    const request = (
+      query.sudo ? query : { ...query, revert_after: undefined }
+    ) as QueryRequest;
     return props.api
-      .executeSystemQuery(query as QueryRequest)
+      .executeSystemQuery(request)
       .then((result) => {
-        result.request = { ...query } as QueryRequest;
+        result.request = { ...request };
         setQueryError(null);  // clear any previous error
         result.input_query = `${query.sql} (${query.storage},${query.host}:${query.port})`;
         // The server doesn't timestamp results; record when this one ran.
@@ -311,6 +329,7 @@ function QueryDisplay(props: {
       // Older results didn't record the mode, so they load in user mode.
       sudo: request?.sudo ?? false,
       clusterless,
+      revert_after: request?.revert_after,
     });
     setReplaceQuery({ sql });
     setQueryError(null);
@@ -351,6 +370,8 @@ function QueryDisplay(props: {
   // flagged on its field and explains why Execute is disabled.
   // Searching nodes also sets the node's storage, so only the other ways of
   // picking a host ask for one.
+  // Unchecked, there's no revert window; checked, it may still be empty.
+  const isTemporary = query.revert_after !== undefined;
   const missing =
     (query.clusterless || byStorage) && !query.storage
       ? "storage"
@@ -360,6 +381,8 @@ function QueryDisplay(props: {
       ? "storage"
     : !query.sql
     ? "query"
+    : query.sudo && query.revert_after?.trim() === ""
+    ? "revertAfter"
     : null;
   const missingHint = {
     storage: "Select a storage to run the query.",
@@ -367,6 +390,7 @@ function QueryDisplay(props: {
       ? "Enter a host to run the query."
       : "Select a host to run the query.",
     query: "Write or pick a query to run.",
+    revertAfter: "Enter when to revert, or uncheck the reminder.",
   };
   // What to flag on the page; Execute stays disabled either way.
   const flagged = nodesLoaded ? missing : null;
@@ -637,6 +661,37 @@ function QueryDisplay(props: {
             {/* The error sits beside Execute, so it never moves the button. */}
             <div style={executeActionsStyle}>
               <div style={errorSlotStyle}>{editorOpen && errorElement}</div>
+              {/* Beside Execute, where it's seen right before a sudo run. */}
+              {query.sudo && (
+                <div style={revertReminderStyle}>
+                  <div style={revertRowStyle}>
+                    <label style={revertLabelStyle}>
+                      <Checkbox
+                        checked={isTemporary}
+                        onChange={(evt) => setTemporary(evt.target.checked)}
+                      />
+                      {isTemporary ? "Remind me to revert after" : "Revert reminder"}
+                    </label>
+                    {isTemporary && (
+                      <Input
+                        aria-label="Revert reminder window"
+                        style={{
+                          ...revertInputStyle,
+                          ...(flagged === "revertAfter" ? needsInputStyle : {}),
+                        }}
+                        value={query.revert_after}
+                        onChange={(evt) => setRevertAfter(evt.target.value)}
+                        name="revert_after"
+                        placeholder="e.g. 1day, 4h"
+                        type="text"
+                      />
+                    )}
+                  </div>
+                  {flagged === "revertAfter" && (
+                    <p style={needsInputHintStyle}>{missingHint.revertAfter}</p>
+                  )}
+                </div>
+              )}
               {editorOpen && executeControl}
             </div>
           </div>
@@ -718,6 +773,33 @@ const needsInputHintStyle = {
   fontSize: "0.85em",
   color: COLORS.WARNING,
   margin: 0,
+};
+
+// Sits between the error and Execute, keeping its own width.
+const revertReminderStyle = {
+  flex: "none",
+  display: "flex",
+  flexDirection: "column" as const,
+  gap: 4,
+};
+
+// As tall as Execute, so the checkbox lines up with the button's label.
+const revertRowStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 12,
+  minHeight: 36,
+};
+
+const revertLabelStyle = {
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  whiteSpace: "nowrap" as const,
+};
+
+const revertInputStyle = {
+  width: "8em",
 };
 
 // Separates the results from the form above.

@@ -355,6 +355,37 @@ def test_run_sudo_queries(
 
 
 @pytest.mark.parametrize(
+    "revert_after",
+    [
+        pytest.param("1day", id="temporary change"),
+        pytest.param(None, id="permanent change"),
+    ],
+)
+def test_sudo_audit_log_records_revert_after(revert_after: str | None) -> None:
+    from snuba.admin.clickhouse import system_queries
+
+    with (
+        patch.object(system_queries, "validate_query"),
+        patch.object(system_queries, "_run_sql_query_on_host"),
+        patch.object(system_queries.audit_log, "record") as mock_record,
+    ):
+        run_system_query_on_host_with_sql(
+            "host",
+            9000,
+            "errors",
+            "SYSTEM STOP MERGES",
+            True,
+            False,
+            AdminUser("me@myself.org", "me@myself.org", [ROLES["ClickhouseAdmin"]]),
+            revert_after=revert_after,
+        )
+
+    data = mock_record.call_args.args[2]
+    assert data["revert_after"] == (revert_after or "never")
+    assert mock_record.call_args.kwargs["notify"] is True
+
+
+@pytest.mark.parametrize(
     "sudo_mode, expected_helper",
     [
         pytest.param(
