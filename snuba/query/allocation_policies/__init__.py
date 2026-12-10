@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from abc import ABC, abstractmethod
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from enum import Enum, IntEnum
 from typing import Any, assert_never, cast
 
@@ -32,9 +32,6 @@ MAX_THREADS = "max_threads"
 NO_UNITS = "no_units"
 NO_SUGGESTION = "no_suggestion"
 CROSS_ORG_SUGGESTION = "cross org queries do not have limits"
-PASS_THROUGH_REFERRERS_SUGGESTION = (
-    "subscriptions currently do not undergo rate limiting in any way"
-)
 MAX_THRESHOLD = int(1e12)
 
 
@@ -60,7 +57,6 @@ class QuotaAllowanceDecision(IntEnum):
     REJECTED = 0
     PARDONED = 1
     ALLOWED = 2
-    THROTTLED = 3
 
     @property
     def is_rejected(self) -> bool:
@@ -76,17 +72,10 @@ class QuotaAllowance:
     # about what caused that action. Not currently well typed
     # because I don't know what exactly should go in it yet
     explanation: dict[str, JsonSerializable]
-    is_throttled: bool
-    throttle_threshold: int
     rejection_threshold: int
     quota_used: int
     quota_unit: str
     suggestion: str
-
-    # sets this value:
-    # https://clickhouse.com/docs/operations/settings/settings#max_bytes_to_read
-    # 0 means unlimited
-    max_bytes_to_read: int = field(default=0)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -108,9 +97,6 @@ class QuotaAllowance:
                 QuotaAllowanceDecision.PARDONED if idle_pardon else QuotaAllowanceDecision.REJECTED
             )
 
-        if self.max_threads < policy.max_threads:
-            return QuotaAllowanceDecision.THROTTLED
-
         return QuotaAllowanceDecision.ALLOWED
 
     def threads_for(
@@ -120,27 +106,10 @@ class QuotaAllowance:
     ) -> int:
         """Threads this allowance contributes to the combined cap. A pardoned
         rejection contributes the policy's full budget instead of the rejection's 0,
-        every other decision contributes what the policy asked for (which is how
-        throttling reduces threads)."""
+        every other decision contributes what the policy asked for."""
         if decision is QuotaAllowanceDecision.PARDONED:
             return policy.max_threads
         return self.max_threads
-
-    def __eq__(self, other: Any) -> bool:
-        if not isinstance(other, QuotaAllowance):
-            return False
-        return (
-            self.can_run == other.can_run
-            and self.max_threads == other.max_threads
-            and self.max_bytes_to_read == other.max_bytes_to_read
-            and self.explanation == other.explanation
-            and self.is_throttled == other.is_throttled
-            and self.throttle_threshold == other.throttle_threshold
-            and self.rejection_threshold == other.rejection_threshold
-            and self.quota_used == other.quota_used
-            and self.quota_unit == other.quota_unit
-            and self.suggestion == other.suggestion
-        )
 
 
 class InvalidTenantsForAllocationPolicy(SerializableException):
@@ -203,180 +172,18 @@ class QueryType(Enum):
 
 
 class AllocationPolicy(ConfigurableComponent, ABC):
-    """This class should be the centralized place for policy decisions regarding
-    resource usage of a clickhouse cluster. It is meant to live as a configurable item
-    on a storage.
+    """Decides whether a query on a storage may run, and with how many threads.
 
-    Examples of policy decisions include:
+    Each storage's policies are set in the ``allocation_policies`` sentry-option
+    (see resolver.py). Subclasses implement two hooks:
 
-    * An organization_id may only scan this many bytes in an hour
-    * A a referrer that has scanned this many bytes has this many max_threads to run their query
+    * ``_get_quota_allowance`` runs before the query and returns a QuotaAllowance.
+    * ``_update_quota_balance`` runs after the query (or its error) to record usage.
 
-    To make your own allocation policy:
-    ===================================
+    Callers use the public ``get_quota_allowance`` and ``update_quota_balance``, which
+    handle invalid tenants, enforcement, idle pardons, metrics, and fail open on errors.
 
-        >>> class MyAllocationPolicy(AllocationPolicy):
-
-        >>>    def _additional_config_definitions(self) -> list[AllocationPolicyConfig]:
-        >>>         # Define policy specific config definitions, these will be used along
-        >>>         # with the default definitions of the base class. (is_enforced)
-        >>>         pass
-
-        >>>     # Use your configs in the following methods
-
-        >>>     def _get_quota_allowance(
-        >>>         self, tenant_ids: dict[str, str | int], query_id: str
-        >>>     ) -> QuotaAllowance:
-        >>>         # before a query is run on clickhouse, make a decision whether it can be run and with
-        >>>         # how many threads
-        >>>         pass
-
-        >>>     def _update_quota_balance(
-        >>>         self,
-        >>>         tenant_ids: dict[str, str | int],
-        >>>         query_id: str
-        >>>         result_or_error: QueryResultOrError,
-        >>>     ) -> None:
-        >>>         # after the query has been run, update whatever this allocation policy
-        >>>         # keeps track of which will affect subsequent queries
-        >>>         pass
-
-    To use it:
-
-        >>> policy = MyAllocationPolicy(
-        >>>     StorageKey("mystorage"),
-        >>> )
-        >>> allowance = policy.get_quota_allowance({"organization_id": 1234, "referrer": "myreferrer"}, query_id="deadbeef")
-        >>> result = run_db_query(allowance)
-        >>> policy.update_quota_balance(
-        >>>     tenant_ids={"organization_id": 1234, "referrer": "myreferrer"},
-        >>>     query_id="deadbeef",
-        >>>     QueryResultOrError(result=result)
-        >>> )
-
-    The allocation policy base class has two public methods for working with the actual quota:
-        * get_quota_allowance
-        * update_quota_balance
-
-    These functions can be used to modify the behaviour of ALL allocation policies, use with care.
-
-    Configurations
-    ==============
-
-    AllocationPolicy Configurations are a way to update live flags without shipping code changes. Values are
-    sourced from the ``configurable_component_overrides`` sentry-option (then each config's code default).
-
-    Any configuration definition that exists in your sub class' `_additional_config_definitions()` will appear in the
-    Capacity Management Snuba Admin UI for the policy. From there you can modify the live values to alter how your policy works.
-
-    The base class comes with built in configs accessible as properties of the class itself:
-    - is_enforced
-        - Use this to throttle/reject queries OR just log stuff. A configured policy is always active.
-    - is_pardonable
-        - When true, rejections from this policy can be pardoned if the cluster is idle.
-
-    Eg.
-
-    >>> metrics.increment("something")
-    >>> if self.is_enforced:
-    >>>     # throttle query
-
-    How to add additional configurations
-    Additional configurations:
-    - Required:
-        - These are configurations you can add that have no parameters, this could be some amount you want to throttle
-          queries to according to some logic you've written
-    - Optional
-        - These are configs you add that DO have parameters. These are meant to be duplicated as many times as you'd like
-          with different parameters.
-        - Eg. Some config that limits queries for a specific organization.
-        - These are also the only configs that will show up when you go to "add new" config in the admin UI.
-
-    Examples:
-
-    Required Config: Some sort of queries per second rate limiter using a required config named "qps_limit"
-
-        >>> def _additional_config_definitions(self) -> list[AllocationPolicyConfig]:
-        >>>     return [
-        >>>         AllocationPolicyConfig(
-        >>>             name="qps_limit",
-        >>>             description="Maximum of queries we can run per second",
-        >>>             value_type=int,
-        >>>             default=10,
-        >>>         ),
-        >>>         ...
-        >>>     ]
-        >>>
-        >>> def _get_quota_allowance(...) -> QuotaAllowance:
-        >>>     if self.__get_current_qps() < self.get_config_value("qps_limit"):
-        >>>         return QuotaAllowance(can_run=True, ...)
-        >>>     return QuotaAllowance(can_run=False, ...)
-        >>>
-        >>> def _update_quota_balance(...) -> None:
-        >>>     self.__add_query_hit()
-
-    Now this "qps_limit" config will show up in the Capacity Management UI and will be modifiable to any new integer and
-    resettable to it's default. It cannot be deleted using the UI and must be removed from the actual code to go away.
-
-    Optional Config: Same example but let's say certain referrers shouldn't count towards the QPS limit count
-
-        >>> def _additional_config_definitions(self) -> list[AllocationPolicyConfig]:
-        >>>     return [
-        >>>         AllocationPolicyConfig(
-        >>>             name="qps_limit_referrer_override",
-        >>>             description="Referrer based override for the qps_limit config",
-        >>>             value_type=int,
-        >>>             default=0,
-        >>>             param_types={"referrer": str},  # giving a value to `param_types` is what defines this as config optional
-        >>>         ),
-        >>>         ...
-        >>>     ]
-        >>>
-        >>> def _get_quota_allowance(...) -> QuotaAllowance:
-        >>>      # same as before
-        >>>     ...
-        >>>
-        >>> def _update_quota_balance(...) -> None:
-        >>>     # don't count this query towards the quota if the referrer is overridden
-        >>>     if self.get_config_value("qps_limit_referrer_override", params={"referrer": tenant_ids.get("referrer")}):
-        >>>         return
-        >>>     self.__add_query_hit()
-
-    Now this "qps_limit_referrer_override" config won't show up as an existing config in the UI, but when you go to
-    "add new" config, it will be part of the list of optional configs you can add. From there you can create an instance
-    of this config with the value 1 for a certain referrer and it'll show up in the configs list.
-
-    Overriding Policy Default Configurations
-    ----------------------------------------
-    Every AllocationPolicyConfig comes with a default value specified in code. That can be overridden for any specific instance of the policy
-    Example:
-
-        >>> policy = MyAllocationPolicy(
-        >>>     storage_key=StorageKey("some_storage"),
-        >>>     # kwargs override whatever defaults are set for this class
-        >>>     is_enforced=False,
-        >>>     fart_noise_level=100,
-        >>> )
-
-
-    NOTE:
-    - Use the `self.get_config_value()` methods on the policy itself for policy-specific config. Global
-        toggles live as sentry-options under the ``snuba`` namespace.
-    - If for some reason you find yourself needing a new global option, consider adding it as a property to
-        this base class since it should be universally useful across policies. An example of this is the `max_threads` property.
-
-
-    **GOTCHAS**
-    -----------
-
-    * Because allocation policies are attached to query objects, they have to be pickleable. Don't put non-pickleable members onto the allocation policy
-    * At time of writing (29-03-2023), not all allocation policy decisions are made in the allocation policy,
-        table rate limiters are still applied in the query pipeline, those should be moved into an allocation policy as they
-        are also policy decisions
-    * Every allocation policy takes a `storage_key` in its init. The storage_key is like a pseudo-tenant. In different
-        environments, storages may be co-located on the same cluster. To facilitate resource sharing, every allocation policy
-        knows which storage_key it is serving. This is used to create unique keys for config values.
-        See `_build_config_key()` for more info.
+    Policies are attached to query objects, so they must stay pickleable.
     """
 
     def __init__(
@@ -501,8 +308,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     can_run=False,
                     max_threads=0,
                     explanation=cast(dict[str, Any], e.to_dict()),
-                    is_throttled=False,
-                    throttle_threshold=0,
                     rejection_threshold=0,
                     quota_used=0,
                     quota_unit=NO_UNITS,
@@ -540,12 +345,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     )
                 case QuotaAllowanceDecision.REJECTED:
                     self.metrics.increment("db_request_rejected", tags=decision_tags)
-                case QuotaAllowanceDecision.THROTTLED:
-                    self.metrics.increment(
-                        "db_request_throttled",
-                        tags={**decision_tags, "max_threads": str(allowance.max_threads)},
-                    )
-                    span.set_attribute("db_request_throttled", True)
                 case QuotaAllowanceDecision.ALLOWED:
                     pass
                 case unreachable:
@@ -556,8 +355,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     can_run=True,
                     max_threads=self.max_threads,
                     explanation={},
-                    is_throttled=allowance.is_throttled,
-                    throttle_threshold=allowance.throttle_threshold,
                     rejection_threshold=allowance.rejection_threshold,
                     quota_used=allowance.quota_used,
                     quota_unit=allowance.quota_unit,
@@ -585,9 +382,9 @@ class AllocationPolicy(ConfigurableComponent, ABC):
         tenant_ids: dict[str, str | int],
         query_id: str,
         result_or_error: QueryResultOrError,
-    ) -> int | None:
+    ) -> None:
         try:
-            return self._update_quota_balance(tenant_ids, query_id, result_or_error)
+            self._update_quota_balance(tenant_ids, query_id, result_or_error)
         except InvalidTenantsForAllocationPolicy:
             # the policy did not do anything because the tenants were invalid, updating is also not necessary
             pass
@@ -602,7 +399,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
             )
             if settings.RAISE_ON_ALLOCATION_POLICY_FAILURES:
                 raise
-        return None
 
     @abstractmethod
     def _update_quota_balance(
@@ -610,7 +406,7 @@ class AllocationPolicy(ConfigurableComponent, ABC):
         tenant_ids: dict[str, str | int],
         query_id: str,
         result_or_error: QueryResultOrError,
-    ) -> int | None:
+    ) -> None:
         pass
 
     @property
@@ -637,8 +433,6 @@ class PassthroughPolicy(AllocationPolicy):
             can_run=True,
             max_threads=self.max_threads,
             explanation={},
-            is_throttled=False,
-            throttle_threshold=MAX_THRESHOLD,
             rejection_threshold=MAX_THRESHOLD,
             quota_used=0,
             quota_unit=NO_UNITS,

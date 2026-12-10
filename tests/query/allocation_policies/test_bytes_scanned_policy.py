@@ -51,10 +51,8 @@ def _policy(key_by: str = "org_ref", **kwargs: Any) -> BytesScannedPolicy:
     )
 
 
-def _scan(
-    policy: AllocationPolicy, tenant_ids: dict[str, str | int], progress_bytes: int
-) -> int | None:
-    return policy.update_quota_balance(
+def _scan(policy: AllocationPolicy, tenant_ids: dict[str, str | int], progress_bytes: int) -> None:
+    policy.update_quota_balance(
         tenant_ids,
         QUERY_ID,
         QueryResultOrError(
@@ -67,10 +65,10 @@ def _scan(
     )
 
 
-def _timeout(policy: AllocationPolicy, tenant_ids: dict[str, str | int]) -> int | None:
+def _timeout(policy: AllocationPolicy, tenant_ids: dict[str, str | int]) -> None:
     error = QueryException()
     error.__cause__ = ClickhouseError("timeout", code=ErrorCodes.TIMEOUT_EXCEEDED)
-    return policy.update_quota_balance(
+    policy.update_quota_balance(
         tenant_ids, QUERY_ID, QueryResultOrError(query_result=None, error=error)
     )
 
@@ -110,7 +108,7 @@ def test_rejects_once_limit_is_scanned() -> None:
     assert allowance.can_run
     assert allowance.max_threads == MAX_THREADS
 
-    assert _scan(policy, TENANT_IDS, LIMIT) == LIMIT
+    _scan(policy, TENANT_IDS, LIMIT)
     allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
     assert not allowance.can_run
     assert allowance.max_threads == 0
@@ -230,14 +228,14 @@ def test_missing_tenant_id_rejects(key_by: str, tenant_ids: dict[str, str | int]
 def test_cross_org_query_is_skipped() -> None:
     policy = _policy()
     tenant_ids: dict[str, str | int] = {"cross_org_query": 1, "referrer": "some_referrer"}
-    assert _scan(policy, tenant_ids, LIMIT * 100) == 0
+    _scan(policy, tenant_ids, LIMIT * 100)
     assert policy.get_quota_allowance(tenant_ids, QUERY_ID).can_run
 
 
 @pytest.mark.redis_db
 def test_timeout_counts_share_of_limit() -> None:
     policy = _policy(timeout_penalty=0.5)
-    assert _timeout(policy, TENANT_IDS) == LIMIT // 2
+    _timeout(policy, TENANT_IDS)
     assert policy.get_quota_allowance(TENANT_IDS, QUERY_ID).quota_used == LIMIT // 2
     _timeout(policy, TENANT_IDS)
     assert not policy.get_quota_allowance(TENANT_IDS, QUERY_ID).can_run
@@ -248,10 +246,9 @@ def test_other_errors_count_nothing() -> None:
     policy = _policy()
     error = QueryException()
     error.__cause__ = ClickhouseError("read timeout", code=-1)
-    recorded = policy.update_quota_balance(
+    policy.update_quota_balance(
         TENANT_IDS, QUERY_ID, QueryResultOrError(query_result=None, error=error)
     )
-    assert recorded == 0
     assert policy.get_quota_allowance(TENANT_IDS, QUERY_ID).quota_used == 0
 
 
@@ -267,7 +264,7 @@ def test_other_errors_count_nothing() -> None:
 @pytest.mark.redis_db
 def test_missing_progress_bytes_counts_nothing(result: dict[str, Any]) -> None:
     policy = _policy()
-    recorded = policy.update_quota_balance(
+    policy.update_quota_balance(
         TENANT_IDS,
         QUERY_ID,
         QueryResultOrError(
@@ -277,7 +274,7 @@ def test_missing_progress_bytes_counts_nothing(result: dict[str, Any]) -> None:
             error=None,
         ),
     )
-    assert recorded == 0
+    assert policy.get_quota_allowance(TENANT_IDS, QUERY_ID).quota_used == 0
 
 
 @pytest.mark.parametrize(
