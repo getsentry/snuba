@@ -644,32 +644,6 @@ function QueryDisplay(props: {
                 DROP statements, and every query is audit-logged with a
                 notification.
               </Alert>
-              <div style={revertRowStyle}>
-                <label style={revertLabelStyle}>
-                  <Checkbox
-                    checked={isTemporary}
-                    onChange={(evt) => setTemporary(evt.target.checked)}
-                  />
-                  {isTemporary ? "Remind me to revert after" : "Revert reminder"}
-                </label>
-                {isTemporary && (
-                  <Input
-                    aria-label="Revert reminder window"
-                    style={{
-                      ...revertInputStyle,
-                      ...(flagged === "revertAfter" ? needsInputStyle : {}),
-                    }}
-                    value={query.revert_after}
-                    onChange={(evt) => setRevertAfter(evt.target.value)}
-                    name="revert_after"
-                    placeholder="e.g. 1day, 4h"
-                    type="text"
-                  />
-                )}
-              </div>
-              {flagged === "revertAfter" && (
-                <p style={needsInputHintStyle}>{missingHint.revertAfter}</p>
-              )}
             </div>
           )}
           <div style={blockStyle}>
@@ -687,6 +661,37 @@ function QueryDisplay(props: {
             {/* The error sits beside Execute, so it never moves the button. */}
             <div style={executeActionsStyle}>
               <div style={errorSlotStyle}>{editorOpen && errorElement}</div>
+              {/* Beside Execute, where it's seen right before a sudo run. */}
+              {query.sudo && (
+                <div style={revertReminderStyle}>
+                  <div style={revertRowStyle}>
+                    <label style={revertLabelStyle}>
+                      <Checkbox
+                        checked={isTemporary}
+                        onChange={(evt) => setTemporary(evt.target.checked)}
+                      />
+                      {isTemporary ? "Remind me to revert after" : "Revert reminder"}
+                    </label>
+                    {isTemporary && (
+                      <Input
+                        aria-label="Revert reminder window"
+                        style={{
+                          ...revertInputStyle,
+                          ...(flagged === "revertAfter" ? needsInputStyle : {}),
+                        }}
+                        value={query.revert_after}
+                        onChange={(evt) => setRevertAfter(evt.target.value)}
+                        name="revert_after"
+                        placeholder="e.g. 1day, 4h"
+                        type="text"
+                      />
+                    )}
+                  </div>
+                  {flagged === "revertAfter" && (
+                    <p style={needsInputHintStyle}>{missingHint.revertAfter}</p>
+                  )}
+                </div>
+              )}
               {editorOpen && executeControl}
             </div>
           </div>
@@ -770,12 +775,20 @@ const needsInputHintStyle = {
   margin: 0,
 };
 
+// Sits between the error and Execute, keeping its own width.
+const revertReminderStyle = {
+  flex: "none",
+  display: "flex",
+  flexDirection: "column" as const,
+  gap: 4,
+};
+
+// As tall as Execute, so the checkbox lines up with the button's label.
 const revertRowStyle = {
   display: "flex",
-  flexWrap: "wrap" as const,
   alignItems: "center",
-  gap: 16,
-  marginTop: 8,
+  gap: 12,
+  minHeight: 36,
 };
 
 const revertLabelStyle = {
@@ -786,7 +799,7 @@ const revertLabelStyle = {
 };
 
 const revertInputStyle = {
-  maxWidth: "20em",
+  width: "8em",
 };
 
 // Separates the results from the form above.
