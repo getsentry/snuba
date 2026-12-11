@@ -130,25 +130,22 @@ def _histogram(
     server_sample_rate: float = 1.0,
 ) -> bytes:
     """
-    A histogram point as Relay writes it, with buckets of (lower, upper, count). Without a
-    total, the point has no sum and its value is the average of the bucket midpoints.
+    A histogram point as Relay writes it, with buckets of (lower, upper, count) and its sum as
+    the value. Without a total, Relay estimates the sum from the bucket midpoints. Without a
+    min and max, it uses the outer bucket bounds.
     """
-    count = sum(count for _, _, count in buckets)
+    point_min, point_max = point_min_max or (buckets[0][0], buckets[-1][1])
     attributes = {
         "sentry._internal.bucket_lowers": _array([float(b[0]) for b in buckets]),
         "sentry._internal.bucket_uppers": _array([float(b[1]) for b in buckets]),
         "sentry._internal.bucket_counts": _array([b[2] for b in buckets]),
-        "sentry._internal.histogram_count": AnyValue(int_value=count),
+        "sentry._internal.histogram_count": AnyValue(int_value=sum(b[2] for b in buckets)),
+        "sentry._internal.histogram_min": AnyValue(double_value=float(point_min)),
+        "sentry._internal.histogram_max": AnyValue(double_value=float(point_max)),
     }
-    if total is not None:
-        attributes["sentry._internal.histogram_sum"] = AnyValue(double_value=total)
-        value = total / count
-    else:
-        value = sum(c * (lower + upper) / 2 for lower, upper, c in buckets) / count
-    if point_min_max is not None:
-        attributes["sentry._internal.histogram_min"] = AnyValue(double_value=point_min_max[0])
-        attributes["sentry._internal.histogram_max"] = AnyValue(double_value=point_min_max[1])
-    return _row(metric_name, value, attributes, server_sample_rate)
+    if total is None:
+        total = sum(c * (lower + upper) / 2 for lower, upper, c in buckets)
+    return _row(metric_name, total, attributes, server_sample_rate)
 
 
 def _exemplar(metric_name: str) -> bytes:
@@ -351,7 +348,8 @@ class TestHistogramAggregation(BaseApiTest):
         )
 
         assert result["latency"]["FUNCTION_COUNT"] == 2
-        assert result["latency"]["FUNCTION_MAX"] == 1000
+        # the histogram row's value is its point's sum
+        assert result["latency"]["FUNCTION_MAX"] == 190000
 
     def test_time_series_skips_exemplars_and_confidence(self, setup_histograms: None) -> None:
         response = EndpointTimeSeries().execute(
