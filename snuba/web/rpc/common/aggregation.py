@@ -40,6 +40,7 @@ from snuba.web.rpc.common.common import (
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 from snuba.web.rpc.common.histogram_aggregation import (
     bucket_aggregation_to_expression,
+    histogram_row_filter,
     is_histogram_aggregation,
 )
 
@@ -81,7 +82,11 @@ def _get_condition_in_aggregation(
         # distributed reads (membership_as_has, see common._in_or_has).
         condition_in_aggregation = trace_item_filters_to_expression(
             TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
-            aggregation.filter,
+            (
+                histogram_row_filter(aggregation.filter)
+                if is_histogram_aggregation(aggregation)
+                else aggregation.filter
+            ),
             attribute_key_to_expression,
             membership_as_has=True,
         )

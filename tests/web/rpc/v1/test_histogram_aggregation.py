@@ -91,6 +91,19 @@ METRIC_IS_LATENCY = TraceItemFilter(
 )
 
 
+PLAIN = TraceItemFilter(
+    comparison_filter=ComparisonFilter(
+        key=METRIC_NAME, op=ComparisonFilter.OP_EQUALS, value=AttributeValue(val_str="plain")
+    )
+)
+
+
+def _value(op: ComparisonFilter.Op.ValueType, value: float) -> TraceItemFilter:
+    return TraceItemFilter(
+        comparison_filter=ComparisonFilter(key=VALUE, op=op, value=AttributeValue(val_double=value))
+    )
+
+
 def _row(
     metric_name: str,
     value: float,
@@ -131,20 +144,20 @@ def _histogram(
 ) -> bytes:
     """
     A histogram point as Relay writes it, with buckets of (lower, upper, count). Its value is
-    the total, or without one, the bucket midpoints' estimate of the sum.
+    the total, or without one, the bucket midpoints' estimate of the sum. Without a min and
+    max, Relay uses the outer bucket bounds.
     """
-    count = sum(count for _, _, count in buckets)
+    point_min, point_max = point_min_max or (buckets[0][0], buckets[-1][1])
     attributes = {
         "sentry._internal.bucket_lowers": _array([float(b[0]) for b in buckets]),
         "sentry._internal.bucket_uppers": _array([float(b[1]) for b in buckets]),
         "sentry._internal.bucket_counts": _array([b[2] for b in buckets]),
-        "sentry._internal.histogram_count": AnyValue(int_value=count),
+        "sentry._internal.histogram_count": AnyValue(int_value=sum(b[2] for b in buckets)),
+        "sentry._internal.histogram_min": AnyValue(double_value=float(point_min)),
+        "sentry._internal.histogram_max": AnyValue(double_value=float(point_max)),
     }
     if total is None:
         total = sum(c * (lower + upper) / 2 for lower, upper, c in buckets)
-    if point_min_max is not None:
-        attributes["sentry._internal.histogram_min"] = AnyValue(double_value=point_min_max[0])
-        attributes["sentry._internal.histogram_max"] = AnyValue(double_value=point_min_max[1])
     return _row(metric_name, total, attributes, server_sample_rate)
 
 
@@ -332,12 +345,89 @@ class TestHistogramAggregation(BaseApiTest):
         assert result["no_sum"]["FUNCTION_SUM"] == pytest.approx(40)
         assert result["no_sum"]["FUNCTION_AVG"] == pytest.approx(10)
 
-    def test_value_filter_is_rejected(self) -> None:
-        # it would apply to the mean of each histogram point
-        with pytest.raises(BadSnubaRPCRequestException):
-            _table([_column(Function.FUNCTION_COUNT)], filter=AT_LEAST_250)
-        with pytest.raises(BadSnubaRPCRequestException):
-            _table([_column(Function.FUNCTION_COUNT, filter=AT_LEAST_250)])
+    def test_value_filter_applies_to_bucket_points(self, setup_histograms: None) -> None:
+        functions = [
+            Function.FUNCTION_COUNT,
+            Function.FUNCTION_SUM,
+            Function.FUNCTION_MIN,
+            Function.FUNCTION_MAX,
+            Function.FUNCTION_P50,
+        ]
+        in_aggregation = _table([_column(function, AT_LEAST_250) for function in functions])
+        in_request = _table([_column(function) for function in functions], AT_LEAST_250)
+
+        # every point of the first bucket is below 250, every point of the others passes. The
+        # sum adds up the passing points, 80 * 375 + 20 * 606.45
+        expected = {
+            "FUNCTION_COUNT": 100,
+            "FUNCTION_SUM": pytest.approx(42129),
+            "FUNCTION_MIN": 262.5,
+            "FUNCTION_MAX": pytest.approx(702.255),
+            # the 50th of the passing observations is in the 7th point of the second bucket
+            "FUNCTION_P50": 412,
+        }
+        # a filter in the aggregation still groups the rows it skips
+        assert in_aggregation["latency"] == expected
+        assert in_request == {"latency": expected}
+
+    def test_value_filter_every_point_passes(self, setup_histograms: None) -> None:
+        # the point's min is above 100, so it's aggregated whole with its exact sum and bounds
+        result = _table(
+            [
+                _column(function)
+                for function in (
+                    Function.FUNCTION_COUNT,
+                    Function.FUNCTION_SUM,
+                    Function.FUNCTION_MIN,
+                    Function.FUNCTION_MAX,
+                )
+            ],
+            _value(ComparisonFilter.OP_GREATER_THAN, 100),
+        )
+
+        assert result["latency"] == {
+            "FUNCTION_COUNT": 1000,
+            "FUNCTION_SUM": pytest.approx(190000),
+            "FUNCTION_MIN": 102.4,
+            "FUNCTION_MAX": 712.9,
+        }
+
+    @pytest.mark.parametrize(
+        "trace_filter, latency_count, plain_count",
+        [
+            pytest.param(_not(AT_LEAST_250), 900, 2, id="not"),
+            pytest.param(_or(AT_LEAST_250, PLAIN), 100, 2, id="or another attribute"),
+            pytest.param(_value(ComparisonFilter.OP_LESS_THAN, 15), 0, 1, id="less than"),
+            pytest.param(_value(ComparisonFilter.OP_EQUALS, 20), 0, 1, id="equals"),
+            pytest.param(_value(ComparisonFilter.OP_NOT_EQUALS, 20), 1000, 1, id="not equals"),
+        ],
+    )
+    def test_value_filter_combinations(
+        self,
+        setup_histograms: None,
+        trace_filter: TraceItemFilter,
+        latency_count: int,
+        plain_count: int,
+    ) -> None:
+        result = _table([_column(Function.FUNCTION_COUNT, trace_filter)])
+
+        assert result.get("latency", {}).get("FUNCTION_COUNT", 0) == latency_count
+        assert result["plain"]["FUNCTION_COUNT"] == plain_count
+
+    def test_value_filter_on_time_series(self, setup_histograms: None) -> None:
+        response = EndpointTimeSeries().execute(
+            TimeSeriesRequest(
+                meta=META,
+                filter=TraceItemFilter(
+                    and_filter=AndFilter(filters=[METRIC_IS_LATENCY, AT_LEAST_250])
+                ),
+                expressions=[_histogram_count()],
+                granularity_secs=3600,
+            )
+        )
+
+        [data_point] = response.result_timeseries[0].data_points
+        assert data_point.data == 100
 
     def test_aggregations_without_histogram_type_read_rows(self, setup_histograms: None) -> None:
         result = _table(
