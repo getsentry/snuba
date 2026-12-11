@@ -24,10 +24,10 @@ jobs:
       api_changes: ${{ steps.changes.outputs.api_changes }}
       devservices_changes: ${{ steps.changes.outputs.devservices_changes }}
       sentry_sha: ${{ steps.sentry.outputs.sha }}
-      # Matrix for the `sentry` job. Every shard collects sentry's whole suite
-      # to find its `-m` share, so each extra shard costs a full collection.
-      # Without API changes only the few `snuba_ci` tests run, and 2 shards
-      # finish about as fast as more.
+      # Matrix for the `sentry` job. With API changes every shard collects
+      # sentry's whole suite to find its `-m` share, so each extra shard costs
+      # a full collection. Without them only the few files with `snuba_ci`
+      # tests are collected, and 2 shards finish about as fast as more.
       sentry_shards: ${{ steps.changes.outputs.api_changes == 'true' && '[0, 1, 2, 3]' || '[0, 1]' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -519,12 +519,8 @@ jobs:
       - name: Run snuba tests
         working-directory: sentry
         env:
-          # API changes also run the rest of the `snuba`-marked tests. One
-          # pytest run instead of two saves a full collection + DB setup.
-          MARKERS: ${{ needs.files-changed.outputs.api_changes == 'true' && 'snuba_ci or snuba' || 'snuba_ci' }}
-        run: |
-          export PYTEST_ADDOPTS="$PYTEST_ADDOPTS -k 'not __In' -m '$MARKERS' -n $XDIST_WORKERS --dist=loadfile -vv"
-          make test-python-ci
+          API_CHANGES: ${{ needs.files-changed.outputs.api_changes }}
+        run: python3 ../scripts/run_sentry_snuba_tests.py
 
   clickhouse-versions:
     needs: [linting, snuba-image, docker-deps]
