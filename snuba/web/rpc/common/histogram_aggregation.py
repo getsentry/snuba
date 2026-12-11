@@ -382,22 +382,25 @@ def _some_point_can_pass(comparison: ComparisonFilter) -> TraceItemFilter:
     raise _unsupported_comparison(comparison)
 
 
+_NEGATED_OP = {
+    ComparisonFilter.OP_GREATER_THAN: ComparisonFilter.OP_LESS_THAN_OR_EQUALS,
+    ComparisonFilter.OP_GREATER_THAN_OR_EQUALS: ComparisonFilter.OP_LESS_THAN,
+    ComparisonFilter.OP_LESS_THAN: ComparisonFilter.OP_GREATER_THAN_OR_EQUALS,
+    ComparisonFilter.OP_LESS_THAN_OR_EQUALS: ComparisonFilter.OP_GREATER_THAN,
+    ComparisonFilter.OP_EQUALS: ComparisonFilter.OP_NOT_EQUALS,
+    ComparisonFilter.OP_NOT_EQUALS: ComparisonFilter.OP_EQUALS,
+    ComparisonFilter.OP_IN: ComparisonFilter.OP_NOT_IN,
+    ComparisonFilter.OP_NOT_IN: ComparisonFilter.OP_IN,
+}
+
+
 def _every_point_passes(comparison: ComparisonFilter) -> TraceItemFilter:
-    """
-    Return a filter on a histogram row's min and max that passes when all of the row's
-    points pass the comparison on `sentry.value`.
-    """
-    numbers = _get_compared_numbers(comparison.value)
-    match comparison.op:
-        case ComparisonFilter.OP_GREATER_THAN | ComparisonFilter.OP_GREATER_THAN_OR_EQUALS:
-            return _compare(_MIN, comparison.op, numbers[0])
-        case ComparisonFilter.OP_LESS_THAN | ComparisonFilter.OP_LESS_THAN_OR_EQUALS:
-            return _compare(_MAX, comparison.op, numbers[0])
-        case ComparisonFilter.OP_EQUALS | ComparisonFilter.OP_IN:
-            return _or_filter(*(_row_range_is_only(number) for number in numbers))
-        case ComparisonFilter.OP_NOT_EQUALS | ComparisonFilter.OP_NOT_IN:
-            return _not_filter(_or_filter(*(_row_range_contains(number) for number in numbers)))
-    raise _unsupported_comparison(comparison)
+    """Every point passes `comparison` when no point can pass its negation."""
+    negated_op = _NEGATED_OP.get(comparison.op)
+    if negated_op is None:
+        raise _unsupported_comparison(comparison)
+    negated = ComparisonFilter(key=comparison.key, op=negated_op, value=comparison.value)
+    return _not_filter(_some_point_can_pass(negated))
 
 
 def _rewrite_value_comparisons(trace_filter: TraceItemFilter, every_point: bool) -> TraceItemFilter:
@@ -458,19 +461,21 @@ def histogram_row_filter(trace_filter: TraceItemFilter) -> TraceItemFilter:
     return _rewrite_value_comparisons(trace_filter, every_point=False)
 
 
+_POINT_RANGE_COMPARISONS = {
+    ComparisonFilter.OP_GREATER_THAN: f.greater,
+    ComparisonFilter.OP_GREATER_THAN_OR_EQUALS: f.greaterOrEquals,
+    ComparisonFilter.OP_LESS_THAN: f.less,
+    ComparisonFilter.OP_LESS_THAN_OR_EQUALS: f.lessOrEquals,
+}
+
+
 def _point_comparison(comparison: ComparisonFilter) -> Expression:
     """Return whether the point `_POINT` passes a comparison on `sentry.value`."""
     point = Argument(None, _POINT)
     numbers = _get_compared_numbers(comparison.value)
+    if comparison.op in _POINT_RANGE_COMPARISONS:
+        return _POINT_RANGE_COMPARISONS[comparison.op](point, numbers[0])
     match comparison.op:
-        case ComparisonFilter.OP_GREATER_THAN:
-            return f.greater(point, numbers[0])
-        case ComparisonFilter.OP_GREATER_THAN_OR_EQUALS:
-            return f.greaterOrEquals(point, numbers[0])
-        case ComparisonFilter.OP_LESS_THAN:
-            return f.less(point, numbers[0])
-        case ComparisonFilter.OP_LESS_THAN_OR_EQUALS:
-            return f.lessOrEquals(point, numbers[0])
         case ComparisonFilter.OP_EQUALS | ComparisonFilter.OP_IN:
             return f.has(literals_array(None, [literal(number) for number in numbers]), point)
         case ComparisonFilter.OP_NOT_EQUALS | ComparisonFilter.OP_NOT_IN:
