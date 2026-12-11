@@ -348,7 +348,8 @@ class TestHistogramAggregation(BaseApiTest):
         )
 
         assert result["latency"]["FUNCTION_COUNT"] == 2
-        assert result["latency"]["FUNCTION_MAX"] == 1000
+        # the histogram row's sentry.value is its sum, not its buckets' max
+        assert result["latency"]["FUNCTION_MAX"] == 190000
 
     def test_time_series_skips_exemplars_and_confidence(self, setup_histograms: None) -> None:
         response = EndpointTimeSeries().execute(
