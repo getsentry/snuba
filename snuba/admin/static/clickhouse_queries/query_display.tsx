@@ -457,7 +457,7 @@ function QueryDisplay(props: {
                 )}
               </div>
             )}
-            <div style={targetFieldStyle}>
+            <div style={hostFieldStyle}>
               {/* The manual-entry rules live in a tooltip so they don't
                   make the row taller. */}
               <Text as="div" size="md" bold style={hostLabelStyle}>
@@ -753,6 +753,14 @@ const targetFieldStyle = {
   display: "flex",
   flexDirection: "column" as const,
   gap: 4,
+};
+
+// Host names in the fleet run long, and node labels add the port and role,
+// so the host field gets more room than storage before it shrinks.
+const hostFieldStyle = {
+  ...targetFieldStyle,
+  flex: "2 1 24em",
+  maxWidth: "36em",
 };
 
 // The host entry toggle and Execute keep their natural width.
