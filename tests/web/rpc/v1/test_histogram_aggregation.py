@@ -429,6 +429,36 @@ class TestHistogramAggregation(BaseApiTest):
         [data_point] = response.result_timeseries[0].data_points
         assert data_point.data == 100
 
+    def test_value_filter_rejects_aggregations_that_read_histogram_rows(self) -> None:
+        # the request filter only keeps histogram rows by their min and max, so an aggregation
+        # that reads them as plain rows would count every row whose max passes
+        with pytest.raises(BadSnubaRPCRequestException, match="sentry.metric_type"):
+            _table(
+                [
+                    _column(Function.FUNCTION_P95),
+                    _column(Function.FUNCTION_COUNT, histogram=False),
+                ],
+                AT_LEAST_250,
+            )
+
+    def test_value_filter_allows_aggregations_that_exclude_histograms(
+        self, setup_histograms: None
+    ) -> None:
+        result = _table(
+            [
+                _column(Function.FUNCTION_P95),
+                _column(
+                    Function.FUNCTION_COUNT,
+                    _metric_type(ComparisonFilter.OP_NOT_EQUALS, "histogram"),
+                    histogram=False,
+                ),
+            ],
+            AT_LEAST_250,
+        )
+
+        # only the exemplar row, its value is 1000
+        assert result["latency"]["FUNCTION_COUNT"] == 1
+
     def test_aggregations_without_histogram_type_read_rows(self, setup_histograms: None) -> None:
         result = _table(
             [

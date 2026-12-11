@@ -698,6 +698,15 @@ def _references(trace_filter: TraceItemFilter, attribute_name: str) -> bool:
     )
 
 
+def _can_read_histogram_rows(
+    aggregation: AttributeAggregation | AttributeConditionalAggregation,
+) -> bool:
+    if isinstance(aggregation, AttributeAggregation) or not aggregation.HasField("filter"):
+        return True
+    can_pass, _ = _histogram_row_outcomes(aggregation.filter)
+    return can_pass
+
+
 def apply_value_filter_to_histogram_points(
     request: TraceItemTableRequest | TimeSeriesRequest,
 ) -> None:
@@ -705,6 +714,9 @@ def apply_value_filter_to_histogram_points(
     Move a request filter on `sentry.value` into each histogram aggregation, where it applies
     to every point of a row's buckets, since a histogram row's value is its point's sum. The
     request keeps the rows with at least one point that could pass.
+
+    Any other aggregation that can read histogram rows would see them filtered by their min
+    and max instead, so such a request is rejected.
     """
     if not request.HasField("filter") or not _references(request.filter, _VALUE.name):
         return
@@ -716,6 +728,17 @@ def apply_value_filter_to_histogram_points(
     ]
     if not aggregations:
         return
+    if any(
+        isinstance(message, (AttributeAggregation, AttributeConditionalAggregation))
+        and not is_histogram_aggregation(message)
+        and _can_read_histogram_rows(message)
+        for message in _messages(request)
+    ):
+        raise BadSnubaRPCRequestException(
+            "A filter on sentry.value can't combine histogram metric aggregations with "
+            "aggregations that can also read histogram rows. Filter those on "
+            "sentry.metric_type to exclude histograms."
+        )
     for aggregation in aggregations:
         aggregation.filter.CopyFrom(_and_filter(aggregation.filter, request.filter))
     request.filter.CopyFrom(histogram_row_filter(request.filter))
