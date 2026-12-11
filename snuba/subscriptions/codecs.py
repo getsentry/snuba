@@ -71,6 +71,8 @@ class SubscriptionTaskResultEncoder(Encoder[KafkaPayload, SubscriptionTaskResult
                 "entity": entity.value,
             },
         }
+        if "routing_hint" in result:
+            data["payload"]["result"]["routing_hint"] = result["routing_hint"]
 
         return KafkaPayload(
             subscription_id.encode("utf-8"),
