@@ -121,6 +121,13 @@ class EndpointDeleteTraceItems(RPCEndpoint[DeleteTraceItemsRequest, DeleteTraceI
         if has_trace_ids and has_filters:
             raise BadSnubaRPCRequestException("Provide only one of trace_ids or filters, not both.")
 
+        # Deletes are not time-bounded; reject a window rather than silently ignore it
+        if request.meta.HasField("start_timestamp") or request.meta.HasField("end_timestamp"):
+            raise BadSnubaRPCRequestException(
+                "start_timestamp and end_timestamp are not supported for deletion; "
+                "all matching items are deleted regardless of time."
+            )
+
         attribution_info = {
             "app_id": AppID("eap"),
             "referrer": request.meta.referrer,
