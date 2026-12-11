@@ -25,7 +25,7 @@ pub fn pull_consumer(
     dry_run_latency_ms: u64,
     use_row_binary: bool,
 ) -> usize {
-    py.allow_threads(|| {
+    py.detach(|| {
         pull_consumer_impl(
             consumer_group,
             auto_offset_reset,
