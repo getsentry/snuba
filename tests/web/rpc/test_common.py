@@ -1167,7 +1167,6 @@ def test_convert_rpc_exception_to_proto_packs_details() -> None:
         "allocation_policies_recommendations": {
             "RejectionPolicy": {
                 "can_run": False,
-                "max_threads": 0,
                 "explanation": {
                     "reason": "policy rejects all queries",
                     "storage_key": "doesntmatter",

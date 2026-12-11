@@ -47,6 +47,7 @@ from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
     load_exceeds_any_downsample_threshold,
 )
 from snuba.web.rpc.v1.endpoint_time_series import EndpointTimeSeries
+from tests.query.allocation_policies.attachment import override_allocation_policy
 
 RANDOM_REQUEST_ID = str(uuid.uuid4())
 
@@ -362,7 +363,6 @@ def test_metrics_output() -> None:
             "allocation_policies_recommendations": {
                 "ConcurrentQueriesPerOrgPolicy": {
                     "can_run": True,
-                    "max_threads": 10,
                     "explanation": {
                         "reason": "within_limit",
                         "storage_key": "EAP",
@@ -528,7 +528,6 @@ def test_routing_strategy_with_rejecting_allocation_policy() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
-                max_threads=0,
                 explanation={"reason": "policy rejects all queries"},
                 is_throttled=True,
                 throttle_threshold=MAX_THRESHOLD,
@@ -571,7 +570,6 @@ def test_routing_strategy_idle_pardon_allows_rejected_query() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
-                max_threads=0,
                 explanation={"reason": "policy rejects all queries"},
                 is_throttled=False,
                 throttle_threshold=MAX_THRESHOLD,
@@ -604,6 +602,7 @@ def test_routing_strategy_idle_pardon_allows_rejected_query() -> None:
             "snuba.web.rpc.storage_routing.routing_strategies.storage_routing.get_cluster_loadinfo",
             return_value=LoadInfo(cluster_load=1.0, concurrent_queries=1),
         ),
+        override_allocation_policy({"EAP": [{"match": {}, "max_threads": 4}]}),
     ):
         decision = OutcomesBasedRoutingStrategy().get_routing_decision(
             RoutingContext(
@@ -613,7 +612,7 @@ def test_routing_strategy_idle_pardon_allows_rejected_query() -> None:
             )
         )
         assert decision.can_run is True
-        assert decision.clickhouse_settings["max_threads"] == 10
+        assert decision.clickhouse_settings["max_threads"] == 4
         pardoned = decision.routing_context.allocation_policies_recommendations[
             "IdlePardonRejectionPolicy"
         ]
@@ -624,61 +623,19 @@ def test_routing_strategy_idle_pardon_allows_rejected_query() -> None:
 
 
 @pytest.mark.redis_db
-def test_routing_strategy_with_throttling_allocation_policy() -> None:
-    POLICY_THREADS = 4
-
-    class ThrottleAllocationPolicy(AllocationPolicy):
-        def _additional_config_definitions(self) -> list[Configuration]:
-            return []
-
-        def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
-        ) -> QuotaAllowance:
-            return QuotaAllowance(
-                can_run=True,
-                max_threads=POLICY_THREADS,
-                explanation={"reason": "Throttle everything!"},
-                is_throttled=True,
-                throttle_threshold=MAX_THRESHOLD,
-                rejection_threshold=MAX_THRESHOLD,
-                quota_used=0,
-                quota_unit=NO_UNITS,
-                suggestion=NO_SUGGESTION,
-            )
-
-        def _update_quota_balance(
-            self,
-            tenant_ids: dict[str, str | int],
-            query_id: str,
-            result_or_error: QueryResultOrError,
-        ) -> None:
-            return
-
-    class ThrottleAllocationPolicyDuplicate(ThrottleAllocationPolicy):
-        def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
-        ) -> QuotaAllowance:
-            return QuotaAllowance(
-                can_run=True,
-                max_threads=POLICY_THREADS + 1,
-                explanation={"reason": "Throttle everything!"},
-                is_throttled=True,
-                throttle_threshold=MAX_THRESHOLD,
-                rejection_threshold=MAX_THRESHOLD,
-                quota_used=0,
-                quota_unit=NO_UNITS,
-                suggestion=NO_SUGGESTION,
-            )
-
+def test_routing_strategy_uses_block_max_threads() -> None:
     test_strategy = TestRoutingStrategyWithCustomPolicies(
-        policies=[
-            ThrottleAllocationPolicy(ResourceIdentifier(StorageKey("doesntmatter"))),
-            ThrottleAllocationPolicyDuplicate(ResourceIdentifier(StorageKey("doesntmatter"))),
-        ]
+        policies=[PassthroughPolicy(ResourceIdentifier(StorageKey("doesntmatter")))]
     )
-    routing_decision = test_strategy.get_routing_decision(deepcopy(ROUTING_CONTEXT))
-    assert routing_decision.clickhouse_settings["max_threads"] == POLICY_THREADS
-    assert routing_decision.is_throttled
+    org_id = ROUTING_CONTEXT.tenant_ids["organization_id"]
+    blocks = [
+        {"match": {}, "max_threads": 6},
+        {"match": {"organization_id": [org_id]}, "max_threads": 4},
+    ]
+    with override_allocation_policy({"EAP": blocks}):
+        routing_decision = test_strategy.get_routing_decision(deepcopy(ROUTING_CONTEXT))
+    assert routing_decision.clickhouse_settings["max_threads"] == 4
+    assert not routing_decision.is_throttled
 
 
 @pytest.mark.redis_db
@@ -702,7 +659,6 @@ def test_allocation_policy_updates_quota() -> None:
                 suggestion = "scan less concurrent queries"
             return QuotaAllowance(
                 can_run=can_run,
-                max_threads=0,
                 explanation={"reason": f"can only run {queries_run} queries!"},
                 is_throttled=False,
                 throttle_threshold=MAX_QUERIES_TO_RUN,
@@ -738,7 +694,6 @@ def test_allocation_policy_updates_quota() -> None:
 
             return QuotaAllowance(
                 can_run=can_run,
-                max_threads=0,
                 explanation={"reason": f"can only run {queries_run_duplicate} queries!"},
                 is_throttled=False,
                 throttle_threshold=MAX_QUERIES_TO_RUN,
@@ -789,7 +744,6 @@ def test_policy_sets_max_bytes_to_read() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=True,
-                max_threads=10,
                 explanation={},
                 is_throttled=True,
                 throttle_threshold=420,

@@ -22,7 +22,6 @@ from snuba.state.rate_limit import (
 )
 
 DEFAULT_LIMIT = 22
-DEFAULT_MAX_THREADS = 10
 # Only the concurrent count is used, so finished queries need not be kept.
 RATE_HISTORY_S = 1
 SHARD_FACTOR = 1
@@ -37,7 +36,6 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
 
     - limit: concurrent queries allowed per key.
     - enforce: always | pardon | never.
-    - max_threads: threads granted when the query is allowed.
     """
 
     def __init__(
@@ -46,14 +44,12 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
         *,
         limit: int = DEFAULT_LIMIT,
         enforce: Enforce | str = Enforce.ALWAYS,
-        max_threads: int = DEFAULT_MAX_THREADS,
         thresholds: Mapping[str, Mapping[str, float]] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(storage_key, thresholds=thresholds, **kwargs)
         self._limit = limit
         self._enforce = Enforce(enforce)
-        self._max_threads = max_threads
 
     @abstractmethod
     def _key(self, tenant_ids: dict[str, str | int]) -> str:
@@ -74,7 +70,7 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
             "This usually means a feature is querying inefficiently or is being abused."
         )
 
-    # The next four override runtime-config lookups. Refactor once the old dynamic
+    # The next three override runtime-config lookups. Refactor once the old dynamic
     # policy config is removed.
     def _additional_config_definitions(self) -> list[Configuration]:
         return []
@@ -86,10 +82,6 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
     @property
     def is_pardonable(self) -> bool:
         return self._enforce is Enforce.PARDON
-
-    @property
-    def max_threads(self) -> int:
-        return self._max_threads
 
     # Abstract hook of the old AllocationPolicy base. Refactor once the old dynamic
     # policy config is removed.
@@ -159,7 +151,6 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
             suggestion = self.suggestion
         return QuotaAllowance(
             can_run=can_run,
-            max_threads=self._max_threads if can_run else 0,
             explanation={"reason": reason},
             is_throttled=False,
             throttle_threshold=self._limit,

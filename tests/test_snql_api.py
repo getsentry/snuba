@@ -41,7 +41,6 @@ class MaxBytesPolicy123(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,
-            max_threads=0,
             max_bytes_to_read=1,
             explanation={},
             is_throttled=True,
@@ -70,7 +69,6 @@ class RejectAllocationPolicy123(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
-            max_threads=0,
             explanation={"reason": "policy rejects all queries"},
             is_throttled=False,
             throttle_threshold=MAX_THRESHOLD,
@@ -1283,7 +1281,6 @@ class TestSnQLApi(BaseApiTest):
                 "details": {
                     "MaxBytesPolicy123": {
                         "can_run": True,
-                        "max_threads": 0,
                         "max_bytes_to_read": 1,
                         "explanation": {
                             "storage_key": "doesntmatter",
@@ -1297,22 +1294,15 @@ class TestSnQLApi(BaseApiTest):
                     }
                 },
                 "summary": {
-                    "threads_used": 0,
+                    "threads_used": 10,
                     "max_bytes_to_read": 1,
-                    "is_successful": False,
+                    "is_successful": True,
                     "is_rejected": False,
-                    "is_throttled": True,
+                    "is_throttled": False,
                     "rejection_storage_key": None,
-                    "throttle_storage_key": "doesntmatter",
+                    "throttle_storage_key": None,
                     "rejected_by": {},
-                    "throttled_by": {
-                        "policy": "MaxBytesPolicy123",
-                        "quota_used": 0,
-                        "quota_unit": NO_UNITS,
-                        "suggestion": NO_SUGGESTION,
-                        "storage_key": "doesntmatter",
-                        "throttle_threshold": MAX_THRESHOLD,
-                    },
+                    "throttled_by": {},
                 },
             }
 
@@ -1346,7 +1336,6 @@ class TestSnQLApi(BaseApiTest):
                 "details": {
                     "RejectAllocationPolicy123": {
                         "can_run": False,
-                        "max_threads": 0,
                         "explanation": {
                             "reason": "policy rejects all queries",
                             "storage_key": "doesntmatter",
