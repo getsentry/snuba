@@ -16,6 +16,12 @@ export SNUBA_TEST_PYTHONEXECUTABLE="$(python -c 'import sys; print(sys.executabl
 # (Debian's libpython) before /usr/local/lib, and _ctypes segfaults against it.
 export LD_LIBRARY_PATH="$(python -c 'import sysconfig; print(sysconfig.get_config_var("LIBDIR"))')${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
+# settings.DEBUG defaults to off, which is the production default. Turn it on
+# for local development unless DEBUG is already set.
+if [ -z "${CI:-}" ]; then
+  export DEBUG="${DEBUG:-1}"
+fi
+
 # https://github.com/astral-sh/uv/issues/8821
 if [ -z "${CI:-}" ]; then
   export PYTHONHOME="$(dirname $(dirname $(realpath "${REPOROOT}/.venv/bin/python")))"

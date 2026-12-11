@@ -21,7 +21,7 @@ LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO")
 LOG_FORMAT = "%(asctime)s %(message)s"
 
 TESTING = False
-DEBUG = True
+DEBUG = os.environ.get("DEBUG", "0").lower() in ("1", "true")
 
 HOST = "0.0.0.0"
 PORT = 1218

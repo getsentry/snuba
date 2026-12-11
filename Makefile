@@ -56,7 +56,7 @@ api-tests:
 
 install-rs-dev:
 	@which cargo || (echo "!!! You need an installation of Rust in order to develop snuba. Go to https://rustup.rs to get one." && exit 1)
-	. scripts/rust-envvars && cd rust_snuba/ && uvx maturin develop
+	. scripts/envvars && cd rust_snuba/ && uvx maturin develop
 .PHONY: install-rs-dev
 
 snubadocs:
@@ -83,30 +83,30 @@ generate-config-docs:
 
 watch-rust-snuba:
 	which cargo-watch || cargo install cargo-watch
-	. scripts/rust-envvars && \
+	. scripts/envvars && \
 		cd rust_snuba/ && cargo watch -s "uvx maturin develop"
 .PHONY: watch-rust-snuba
 
 test-rust:
-	. scripts/rust-envvars && \
+	. scripts/envvars && \
 		cd rust_snuba && \
 		cargo test --workspace
 .PHONY: test-rust
 
 lint-rust:
-	. scripts/rust-envvars && \
+	. scripts/envvars && \
 		cd rust_snuba && \
 		cargo clippy --workspace --all-targets --no-deps -- -D warnings
 .PHONY: lint-rust
 
 format-rust:
-	. scripts/rust-envvars && \
+	. scripts/envvars && \
 		cd rust_snuba && \
 		cargo fmt --all
 .PHONY: format-rust
 
 format-rust-ci:
-	. scripts/rust-envvars && \
+	. scripts/envvars && \
 		cd rust_snuba && \
 		cargo fmt --all --check
 .PHONY: format-rust-ci
