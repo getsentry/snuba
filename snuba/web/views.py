@@ -692,7 +692,6 @@ if application.debug or application.testing:
 
     @application.route("/tests/<dataset:dataset>/drop", methods=["POST"])
     def drop(*, dataset: Dataset) -> RespTuple:
-        # DEBUG is True in base settings and must not enable this route.
         # TESTING covers snuba's own pytest; an explicit DEBUG=1 env is what
         # getsentry CI and local docker-compose set to reset datasets.
         debug_explicitly_enabled = os.environ.get("DEBUG", "").lower() in ("1", "true")
