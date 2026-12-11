@@ -130,8 +130,8 @@ def _histogram(
     server_sample_rate: float = 1.0,
 ) -> bytes:
     """
-    A histogram point as Relay writes it, with buckets of (lower, upper, count). Without a
-    total, the point has no sum and its value is the average of the bucket midpoints.
+    A histogram point as Relay writes it, with buckets of (lower, upper, count). Its value is
+    the total, or without one, the bucket midpoints' estimate of the sum.
     """
     count = sum(count for _, _, count in buckets)
     attributes = {
@@ -140,15 +140,12 @@ def _histogram(
         "sentry._internal.bucket_counts": _array([b[2] for b in buckets]),
         "sentry._internal.histogram_count": AnyValue(int_value=count),
     }
-    if total is not None:
-        attributes["sentry._internal.histogram_sum"] = AnyValue(double_value=total)
-        value = total / count
-    else:
-        value = sum(c * (lower + upper) / 2 for lower, upper, c in buckets) / count
+    if total is None:
+        total = sum(c * (lower + upper) / 2 for lower, upper, c in buckets)
     if point_min_max is not None:
         attributes["sentry._internal.histogram_min"] = AnyValue(double_value=point_min_max[0])
         attributes["sentry._internal.histogram_max"] = AnyValue(double_value=point_min_max[1])
-    return _row(metric_name, value, attributes, server_sample_rate)
+    return _row(metric_name, total, attributes, server_sample_rate)
 
 
 def _exemplar(metric_name: str) -> bytes:
@@ -331,7 +328,7 @@ class TestHistogramAggregation(BaseApiTest):
         assert result["sampled"]["FUNCTION_COUNT"] == 6
         assert result["sampled"]["FUNCTION_MAX"] == 10
         assert result["sampled"]["FUNCTION_SUM"] == pytest.approx(30)
-        # a point without a sum is estimated from its value and count
+        # a point without a sum is estimated from its bucket midpoints
         assert result["no_sum"]["FUNCTION_SUM"] == pytest.approx(40)
         assert result["no_sum"]["FUNCTION_AVG"] == pytest.approx(10)
 
