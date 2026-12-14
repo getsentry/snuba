@@ -31,7 +31,7 @@ dependencies = [
     "pyjwt[crypto]>=2.8.0",
     "python-rapidjson>=1.8",
     "pyyaml>=6.0",
-    "redis>=4.5.4",
+    "redis>=5.3.1",
     "sentry-arroyo>=2.46.0",
     "sentry-conventions>=0.38.0",
     "sentry-kafka-schemas>=3.0.3",
@@ -217,3 +217,9 @@ module = [
     "googleapiclient.http",
 ]
 ignore_missing_imports = true
+
+# redis-py 5 ships types that mark sync results as Awaitable and leave
+# pipeline() untyped; keep it untyped as it was on 4.x.
+[[tool.mypy.overrides]]
+module = ["redis", "redis.*"]
+follow_imports = "skip"
