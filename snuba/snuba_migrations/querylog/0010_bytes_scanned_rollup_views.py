@@ -14,9 +14,6 @@ class Rollup:
     name: str
     # Schedule that follows REFRESH in the view definition
     refresh: str
-    partition_by: str
-    # Rows expire this long after the start of their bucket
-    ttl: str
 
     @property
     def local_table(self) -> str:
@@ -34,8 +31,6 @@ class Rollup:
 HOURLY = Rollup(
     name="querylog_bytes_scanned_hourly",
     refresh="EVERY 1 HOUR OFFSET 10 MINUTE",
-    partition_by="toMonday(timestamp)",
-    ttl="timestamp + toIntervalDay(90)",
 )
 
 # The daily rollup is built from the hourly table, not from querylog.
@@ -43,15 +38,7 @@ HOURLY = Rollup(
 DAILY = Rollup(
     name="querylog_bytes_scanned_daily",
     refresh=f"EVERY 1 DAY OFFSET 1 HOUR DEPENDS ON {HOURLY.view}",
-    partition_by="toStartOfMonth(timestamp)",
-    ttl="timestamp + toIntervalMonth(6)",
 )
-
-# The sorting key is also the ReplacingMergeTree deduplication key, so it holds
-# exactly the time bucket and the group columns. timestamp comes first because
-# these tables serve timeseries queries: a time range filter then skips every
-# granule outside the range, whatever the query groups or filters by.
-ORDER_BY = "(timestamp, dataset, organization, status, referrer)"
 
 
 def _columns(codecs: Sequence[str] | None) -> Sequence[Column[Modifiers]]:
@@ -60,8 +47,6 @@ def _columns(codecs: Sequence[str] | None) -> Sequence[Column[Modifiers]]:
         Column("dataset", String(Modifiers(low_cardinality=True, codecs=codecs))),
         Column("referrer", String(Modifiers(low_cardinality=True, codecs=codecs))),
         Column("status", String(Modifiers(low_cardinality=True, codecs=codecs))),
-        # querylog.organization is nullable. ClickHouse does not allow nullable
-        # columns in a sorting key, so a missing organization is stored as 0.
         Column("organization", UInt(64, Modifiers(codecs=codecs))),
         Column("bytes_scanned", UInt(64, Modifiers(codecs=codecs))),
         Column("query_count", UInt(64, Modifiers(codecs=codecs))),
@@ -69,9 +54,10 @@ def _columns(codecs: Sequence[str] | None) -> Sequence[Column[Modifiers]]:
     ]
 
 
-# The rollup tables compress every column with ZSTD(3). The view's column list
-# carries no codecs: it only names the columns it writes to the table.
-table_columns = _columns(["ZSTD(3)"])
+# The dist tables match the local tables from 0009, which compress every
+# column with ZSTD(3). The view's column list carries no codecs: it only names
+# the columns it writes to the local table.
+dist_table_columns = _columns(["ZSTD(3)"])
 view_columns = _columns(None)
 
 
@@ -126,12 +112,9 @@ ROLLUPS = ((HOURLY, HOURLY_QUERY), (DAILY, DAILY_QUERY))
 
 class Migration(migration.ClickhouseNodeMigration):
     """
-    Add hourly and daily rollups of bytes scanned from querylog, grouped by
-    dataset, referrer, status and organization.
-
-    Each rollup is a refreshable materialized view that writes to a
-    ReplacingMergeTree table. Read the tables with FINAL, or with
-    argMax(..., refreshed_at), to get one row per group.
+    Add the dist tables and the refreshable materialized views for the hourly
+    and daily rollups of bytes scanned from querylog. The local tables they
+    write to were added in 0009.
 
     The hourly view reads querylog_local. The daily view reads the hourly
     table and waits for the hourly view through DEPENDS ON.
@@ -150,21 +133,8 @@ class Migration(migration.ClickhouseNodeMigration):
                 [
                     operations.CreateTable(
                         storage_set=StorageSetKey.QUERYLOG,
-                        table_name=rollup.local_table,
-                        columns=table_columns,
-                        engine=table_engines.ReplacingMergeTree(
-                            storage_set=StorageSetKey.QUERYLOG,
-                            order_by=ORDER_BY,
-                            version_column="refreshed_at",
-                            partition_by=rollup.partition_by,
-                            ttl=rollup.ttl,
-                        ),
-                        target=OperationTarget.LOCAL,
-                    ),
-                    operations.CreateTable(
-                        storage_set=StorageSetKey.QUERYLOG,
                         table_name=rollup.dist_table,
-                        columns=table_columns,
+                        columns=dist_table_columns,
                         engine=table_engines.Distributed(
                             local_table_name=rollup.local_table,
                             sharding_key=None,
@@ -186,9 +156,8 @@ class Migration(migration.ClickhouseNodeMigration):
         return ops
 
     def backwards_ops(self) -> Sequence[operations.SqlOperation]:
-        # The views and dist tables are dropped, which stops the refreshes. The
-        # local tables and the data in them are kept; their TTLs expire the
-        # rows. The CREATE TABLE IF NOT EXISTS in forwards_ops reuses them.
+        # Dropping the views stops the refreshes. The local tables and their
+        # data belong to 0009 and are kept.
         # The daily view is dropped first because it depends on the hourly view.
         ops: list[operations.SqlOperation] = []
         for rollup, _query in reversed(ROLLUPS):
