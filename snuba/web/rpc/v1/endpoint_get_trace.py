@@ -2,7 +2,6 @@ import random
 import uuid
 from collections.abc import Iterable
 from datetime import datetime
-from operator import attrgetter
 from typing import Any, NamedTuple, Optional
 
 from google.protobuf.json_format import MessageToDict
@@ -425,37 +424,28 @@ def convert_to_attribute_value(value: Any) -> AttributeValue:
 
 
 def _value_to_attribute(key: str, value: Any) -> tuple[AttributeKey, AttributeValue]:
+    # Scalars build their AttributeValue directly instead of going through
+    # convert_to_attribute_value, which would repeat the same isinstance checks.
+    # This runs for every non-null cell of a trace page.
     if isinstance(value, bool):
         return (
-            AttributeKey(
-                name=key,
-                type=AttributeKey.Type.TYPE_BOOLEAN,
-            ),
-            convert_to_attribute_value(value),
+            AttributeKey(name=key, type=AttributeKey.Type.TYPE_BOOLEAN),
+            AttributeValue(val_bool=value),
         )
     if isinstance(value, int):
         return (
-            AttributeKey(
-                name=key,
-                type=AttributeKey.Type.TYPE_INT,
-            ),
-            convert_to_attribute_value(value),
+            AttributeKey(name=key, type=AttributeKey.Type.TYPE_INT),
+            AttributeValue(val_int=value),
         )
     if isinstance(value, float):
         return (
-            AttributeKey(
-                name=key,
-                type=AttributeKey.Type.TYPE_DOUBLE,
-            ),
-            convert_to_attribute_value(value),
+            AttributeKey(name=key, type=AttributeKey.Type.TYPE_DOUBLE),
+            AttributeValue(val_double=value),
         )
     if isinstance(value, str):
         return (
-            AttributeKey(
-                name=key,
-                type=AttributeKey.Type.TYPE_STRING,
-            ),
-            convert_to_attribute_value(value),
+            AttributeKey(name=key, type=AttributeKey.Type.TYPE_STRING),
+            AttributeValue(val_str=value),
         )
     if isinstance(value, list):
         return (
@@ -464,13 +454,17 @@ def _value_to_attribute(key: str, value: Any) -> tuple[AttributeKey, AttributeVa
         )
     if isinstance(value, datetime):
         return (
-            AttributeKey(
-                name=key,
-                type=AttributeKey.Type.TYPE_DOUBLE,
-            ),
-            convert_to_attribute_value(value),
+            AttributeKey(name=key, type=AttributeKey.Type.TYPE_DOUBLE),
+            AttributeValue(val_double=value.timestamp()),
         )
     raise BadSnubaRPCRequestException(f"data type unknown: {type(value)}")
+
+
+def _add_attribute(
+    attributes: dict[str, GetTraceResponse.Item.Attribute], key: str, value: Any
+) -> None:
+    attribute_key, attribute_value = _value_to_attribute(key, value)
+    attributes[key] = GetTraceResponse.Item.Attribute(key=attribute_key, value=attribute_value)
 
 
 class ProcessedResults(NamedTuple):
@@ -513,22 +507,11 @@ def _process_results(
 
             attributes: dict[str, GetTraceResponse.Item.Attribute] = {}
 
-            def add_attribute(
-                key: str,
-                value: Any,
-                attributes: dict[str, GetTraceResponse.Item.Attribute] = attributes,
-            ) -> None:
-                attribute_key, attribute_value = _value_to_attribute(key, value)
-                attributes[key] = GetTraceResponse.Item.Attribute(
-                    key=attribute_key,
-                    value=attribute_value,
-                )
-
             # Bulk mode: every array attribute, merged from the four whole typed array map
             # columns (no-op in per-attribute mode, where they aren't selected).
             for name, values in merge_typed_array_maps(row):
                 if values:
-                    add_attribute(name, values)
+                    _add_attribute(attributes, name, values)
 
             if array_attribute_names:
                 # Per-attribute deprecated untyped TYPE_ARRAY: merge each array's four typed
@@ -536,29 +519,29 @@ def _process_results(
                 # under their own key and are added by the generic loop below.
                 for name, values in merge_typed_array_subcolumns(row, array_attribute_names):
                     if values:
-                        add_attribute(name, values)
+                        _add_attribute(attributes, name, values)
 
             for row_key, row_value in row.items():
                 if row_value is None:
                     continue
                 if isinstance(row_value, dict):
                     for column_key, column_value in row_value.items():
-                        add_attribute(column_key, column_value)
+                        _add_attribute(attributes, column_key, column_value)
                 elif isinstance(row_value, (list, tuple)):
                     # A per-attribute element-typed array reads as a native list; an absent
                     # or stored-empty attribute reads as [], which we drop (missing and
                     # stored-empty arrays are indistinguishable in the typed columns) to
                     # match every other read path rather than emit an empty val_array.
                     if row_value:
-                        add_attribute(row_key, list(row_value))
+                        _add_attribute(attributes, row_key, list(row_value))
                 else:
-                    add_attribute(row_key, row_value)
+                    _add_attribute(attributes, row_key, row_value)
 
             for bool_key, bool_value in booleans.items():
-                add_attribute(bool_key, bool_value)
+                _add_attribute(attributes, bool_key, bool_value)
 
             for int_key, int_value in integers.items():
-                add_attribute(int_key, int_value)
+                _add_attribute(attributes, int_key, int_value)
 
             parsed_rows.append((id, timestamp, attributes))
 
@@ -570,10 +553,9 @@ def _process_results(
             item = GetTraceResponse.Item(
                 id=id,
                 timestamp=timestamp,
-                attributes=sorted(
-                    attributes.values(),
-                    key=attrgetter("key.name"),
-                ),
+                # Each dict key is its attribute's name, so sorting the plain string
+                # keys gives the same order without reading names back out of protobuf.
+                attributes=[attributes[name] for name in sorted(attributes)],
             )
             items.append(item)
 
