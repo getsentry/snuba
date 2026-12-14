@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import functools
 import json
 import logging
 import os
@@ -226,8 +227,23 @@ def _parse_tuple_element_types(ch_type: str) -> list[str] | None:
     return element_types
 
 
-def _coerce_jsoncompact_value(value: Any, ch_type: str) -> Any:
-    """Restore native-ish Python types from JSONCompact wire values.
+def _coerce_float(value: object) -> object:
+    # bool is a subclass of int; leave true/false alone.
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        denormal = _DENORMAL_FLOAT_STRINGS.get(value.lower())
+        if denormal is not None:
+            return denormal
+    return value
+
+
+@functools.lru_cache(maxsize=1024)
+def _jsoncompact_coercer(ch_type: str) -> Callable[[object], object] | None:
+    """Build the function that restores native-ish Python types from JSONCompact
+    wire values of one ClickHouse type, or None when the values need no change.
 
     JSONCompact + json.loads drops type fidelity the native path kept:
     - Date/DateTime strings need datetime/date objects (then the reader ISO-formats)
@@ -238,53 +254,94 @@ def _coerce_jsoncompact_value(value: Any, ch_type: str) -> Any:
     - named Tuples default to JSON objects; we request arrays and coerce elements
       so simpleLinearRegression stays a list the native driver returned
     Nested Array/Map/Tuple float elements get the same float coercion.
-    """
-    if value is None:
-        return None
 
+    Parsing the type string is far more expensive than coercing a value, so it
+    happens once per type here, not once per cell. Every returned function
+    passes None and unexpected value shapes through unchanged.
+    """
     # Unwrap before temporal coercion so LowCardinality(DateTime) still parses.
     inner = _unwrap_type_wrappers(ch_type)
-    value = _coerce_temporal(value, inner)
+
+    if inner.startswith("Date"):
+        return functools.partial(_coerce_temporal, ch_type=inner)
 
     if _FLOAT_RE.match(inner) is not None:
-        # bool is a subclass of int; leave true/false alone.
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, (int, float)):
-            return float(value)
-        if isinstance(value, str):
-            denormal = _DENORMAL_FLOAT_STRINGS.get(value.lower())
-            if denormal is not None:
-                return denormal
-        return value
+        return _coerce_float
 
     array_match = _ARRAY_RE.match(inner)
-    if array_match is not None and isinstance(value, list):
-        elem_type = array_match.group(1)
-        return [_coerce_jsoncompact_value(item, elem_type) for item in value]
+    if array_match is not None:
+        element_coercer = _jsoncompact_coercer(array_match.group(1))
+        if element_coercer is None:
+            return None
+
+        def coerce_array(value: object) -> object:
+            if isinstance(value, list):
+                return [element_coercer(item) for item in value]
+            return value
+
+        return coerce_array
 
     tuple_types = _parse_tuple_element_types(inner)
     if tuple_types is not None:
-        # Prefer list wire form (named_tuples_as_objects=0). If an object still
-        # arrives, keep declaration order from the type string.
-        if isinstance(value, dict):
-            items = list(value.values())
-        elif isinstance(value, list):
-            items = value
-        else:
-            return value
-        coerced: list[Any] = []
-        for index, item in enumerate(items):
-            elem_type = tuple_types[index] if index < len(tuple_types) else ""
-            coerced.append(_coerce_jsoncompact_value(item, elem_type) if elem_type else item)
-        return coerced
+        element_coercers = [
+            _jsoncompact_coercer(elem_type) if elem_type else None for elem_type in tuple_types
+        ]
+
+        def coerce_tuple(value: object) -> object:
+            # Prefer list wire form (named_tuples_as_objects=0). If an object still
+            # arrives, keep declaration order from the type string.
+            if isinstance(value, dict):
+                items: list[object] = list(value.values())
+            elif isinstance(value, list):
+                items = value
+            else:
+                return value
+            coerced: list[object] = []
+            for index, item in enumerate(items):
+                coercer = element_coercers[index] if index < len(element_coercers) else None
+                coerced.append(coercer(item) if coercer is not None else item)
+            return coerced
+
+        return coerce_tuple
 
     map_parts = _split_map_type(inner)
-    if map_parts is not None and isinstance(value, dict):
-        _key_type, value_type = map_parts
-        return {key: _coerce_jsoncompact_value(item, value_type) for key, item in value.items()}
+    if map_parts is not None:
+        value_coercer = _jsoncompact_coercer(map_parts[1])
+        if value_coercer is None:
+            return None
 
-    return value
+        def coerce_map(value: object) -> object:
+            if isinstance(value, dict):
+                return {key: value_coercer(item) for key, item in value.items()}
+            return value
+
+        return coerce_map
+
+    return None
+
+
+def _coerce_jsoncompact_value(value: Any, ch_type: str) -> Any:
+    """Coerce one JSONCompact wire value of ``ch_type``. See ``_jsoncompact_coercer``."""
+    if value is None:
+        return None
+    coercer = _jsoncompact_coercer(ch_type)
+    return value if coercer is None else coercer(value)
+
+
+def _jsoncompact_row_coercer(
+    column_types: Sequence[str],
+) -> Callable[[Sequence[object]], tuple[object, ...]]:
+    """Return a function that coerces one JSONCompact row, with each column's
+    coercion resolved once up front."""
+    coercers = [_jsoncompact_coercer(ch_type) for ch_type in column_types]
+
+    def coerce_row(values: Sequence[object]) -> tuple[object, ...]:
+        return tuple(
+            value if coercer is None or value is None else coercer(value)
+            for coercer, value in zip(coercers, values, strict=False)
+        )
+
+    return coerce_row
 
 
 def _strip_trailing_semicolons(query: str) -> str:
@@ -592,14 +649,8 @@ class ClickhouseConnectPool(ClickhousePool):
             )
         payload = json.loads(raw)
         meta = [(column["name"], column["type"]) for column in payload.get("meta", [])]
-        column_types = [ch_type for _, ch_type in meta]
-
-        def _row(values: Sequence[Any]) -> tuple[Any, ...]:
-            return tuple(
-                _coerce_jsoncompact_value(value, column_types[i]) for i, value in enumerate(values)
-            )
-
-        results = [_row(row) for row in payload.get("data", [])]
+        coerce_row = _jsoncompact_row_coercer([ch_type for _, ch_type in meta])
+        results = [coerce_row(row) for row in payload.get("data", [])]
         return ClickhouseResult(
             results=results,
             meta=meta,
@@ -634,15 +685,8 @@ class ClickhouseConnectPool(ClickhousePool):
 
             payload = json.loads(raw)
             meta = [(column["name"], column["type"]) for column in payload.get("meta", [])]
-            column_types = [ch_type for _, ch_type in meta]
-
-            def _row(values: Sequence[Any]) -> tuple[Any, ...]:
-                return tuple(
-                    _coerce_jsoncompact_value(value, column_types[i])
-                    for i, value in enumerate(values)
-                )
-
-            results = [_row(row) for row in payload.get("data", [])]
+            coerce_row = _jsoncompact_row_coercer([ch_type for _, ch_type in meta])
+            results = [coerce_row(row) for row in payload.get("data", [])]
             totals = payload.get("totals")
             # WITH TOTALS always carries a totals array in JSONCompact. Missing or
             # empty totals used to skip the trailing row and crash the reader
@@ -652,7 +696,7 @@ class ClickhouseConnectPool(ClickhousePool):
                     "WITH TOTALS response missing totals row",
                     code=-1,
                 )
-            results.append(_row(totals))
+            results.append(coerce_row(totals))
             return ClickhouseResult(
                 results=results,
                 meta=meta,

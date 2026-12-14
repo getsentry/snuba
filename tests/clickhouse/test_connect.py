@@ -824,6 +824,28 @@ def test_coerce_jsoncompact_restores_tuple_floats() -> None:
     assert math.isnan(_coerce_jsoncompact_value({"k": "nan", "b": 0}, named)[0])
 
 
+def test_jsoncompact_row_coercer_resolves_each_column_once() -> None:
+    from snuba.clickhouse.connect import _jsoncompact_coercer, _jsoncompact_row_coercer
+
+    # Types whose values arrive in the right shape need no per-value work.
+    assert _jsoncompact_coercer("String") is None
+    assert _jsoncompact_coercer("Nullable(Int64)") is None
+    assert _jsoncompact_coercer("Array(String)") is None
+    assert _jsoncompact_coercer("Map(String, String)") is None
+
+    coerce_row = _jsoncompact_row_coercer(
+        ["String", "Nullable(Float64)", "Array(Float64)", "Map(String, Float64)", "DateTime"]
+    )
+    assert coerce_row(["a", 1, [1, 2], {"k": 3}, "2023-01-02 03:04:05"]) == (
+        "a",
+        1.0,
+        [1.0, 2.0],
+        {"k": 3.0},
+        datetime(2023, 1, 2, 3, 4, 5),
+    )
+    assert coerce_row([None, None, None, None, None]) == (None, None, None, None, None)
+
+
 def test_execute_coerces_named_tuple_denormals() -> None:
     import math
 
