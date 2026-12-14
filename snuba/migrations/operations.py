@@ -8,10 +8,13 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any
 
+import sentry_sdk
 import structlog
 
 from snuba import settings
 from snuba.clickhouse.columns import Column
+from snuba.clickhouse.error_codes import ErrorCodes
+from snuba.clickhouse.errors import ClickhouseError
 from snuba.clickhouse.pool import ClickhousePool
 
 # this import needs to be exactly like this in order to facilitate use of
@@ -286,7 +289,42 @@ class RenameTable(SqlOperation):
         return f"RENAME TABLE {self.__old_table_name} TO {self.__new_table_name}{on_cluster};"
 
 
-class DropTable(SqlOperation):
+def _is_max_drop_size_exceeded(e: ClickhouseError) -> bool:
+    # ON CLUSTER DDL can come back from the initiator under a different code with
+    # the per-host error embedded in the message, so match on the name too.
+    return (
+        e.code == ErrorCodes.TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT
+        or ErrorCodes.TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT.name in str(e)
+    )
+
+
+class SkipOnMaxDropSizeExceeded(SqlOperation, ABC):
+    """
+    Base class for DROP/TRUNCATE operations. If ClickHouse refuses the operation
+    because the table is larger than the server's `max_table_size_to_drop`
+    setting (set in production, not in local dev), the table is left in place
+    and the migration continues instead of failing. The skip is logged and
+    reported to Sentry so the table can be cleaned up by hand.
+    """
+
+    def execute(self) -> None:
+        try:
+            super().execute()
+        except ClickhouseError as e:
+            if not _is_max_drop_size_exceeded(e):
+                raise
+            logger.warning(
+                "Skipped operation: table exceeds max_table_size_to_drop. "
+                "The table and its data were left in place; drop it manually if "
+                "a later migration needs to recreate it with a different schema.",
+                sql=self.format_sql(),
+                storage_set=self.storage_set.value,
+                target=self.target.value,
+            )
+            sentry_sdk.capture_exception(e)
+
+
+class DropTable(SkipOnMaxDropSizeExceeded):
     def __init__(
         self,
         storage_set: StorageSetKey,
@@ -301,7 +339,7 @@ class DropTable(SqlOperation):
         return f"DROP TABLE IF EXISTS {self.table_name}{on_cluster} SYNC;"
 
 
-class TruncateTable(SqlOperation):
+class TruncateTable(SkipOnMaxDropSizeExceeded):
     def __init__(
         self,
         storage_set: StorageSetKey,

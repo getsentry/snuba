@@ -6,6 +6,8 @@ from unittest.mock import Mock, patch
 import pytest
 
 from snuba.clickhouse.columns import Column, String, UInt
+from snuba.clickhouse.error_codes import ErrorCodes
+from snuba.clickhouse.errors import ClickhouseError
 from snuba.clusters.cluster import ClickhouseCluster, get_cluster
 from snuba.clusters.storage_sets import StorageSetKey
 from snuba.migrations import migration
@@ -803,3 +805,52 @@ class TestOnCluster:
 
         # Should command once (detected ON CLUSTER)
         mock_connection.command.assert_called_once()
+
+
+class TestMaxDropSizeExceeded:
+    """DROP/TRUNCATE refused for max_table_size_to_drop is skipped, not raised."""
+
+    def _setup(self, mock_get_cluster: Mock, error: Exception) -> Mock:
+        mock_cluster = _make_mock_cluster(single_node=False)
+        mock_cluster.get_local_nodes.return_value = [Mock()]
+        mock_connection = Mock()
+        mock_connection.command.side_effect = error
+        mock_cluster.get_node_connection.return_value = mock_connection
+        mock_get_cluster.return_value = mock_cluster
+        return mock_connection
+
+    @pytest.mark.parametrize("op_class", [DropTable, TruncateTable])
+    @patch("snuba.migrations.operations.sentry_sdk")
+    @patch("snuba.migrations.operations.get_cluster")
+    def test_skipped_on_error_code(
+        self, mock_get_cluster: Mock, mock_sentry: Mock, op_class: type
+    ) -> None:
+        error = ClickhouseError(
+            "Table or Partition in default.test_table was not dropped", code=359
+        )
+        conn = self._setup(mock_get_cluster, error)
+        op_class(StorageSetKey.EVENTS, "test_table", target=OperationTarget.LOCAL).execute()
+        conn.command.assert_called_once()
+        mock_sentry.capture_exception.assert_called_once_with(error)
+
+    @patch("snuba.migrations.operations.sentry_sdk")
+    @patch("snuba.migrations.operations.get_cluster")
+    def test_skipped_when_wrapped_by_on_cluster(
+        self, mock_get_cluster: Mock, mock_sentry: Mock
+    ) -> None:
+        error = ClickhouseError(
+            "There was an error on [host:9000]: Code: 359. DB::Exception: "
+            "(TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT)",
+            code=ErrorCodes.UNFINISHED,
+        )
+        self._setup(mock_get_cluster, error)
+        DropTable(StorageSetKey.EVENTS, "test_table", target=OperationTarget.LOCAL).execute()
+        mock_sentry.capture_exception.assert_called_once_with(error)
+
+    @patch("snuba.migrations.operations.sentry_sdk")
+    @patch("snuba.migrations.operations.get_cluster")
+    def test_other_errors_still_raise(self, mock_get_cluster: Mock, mock_sentry: Mock) -> None:
+        self._setup(mock_get_cluster, ClickhouseError("boom", code=ErrorCodes.UNKNOWN_TABLE))
+        with pytest.raises(ClickhouseError):
+            DropTable(StorageSetKey.EVENTS, "test_table", target=OperationTarget.LOCAL).execute()
+        mock_sentry.capture_exception.assert_not_called()
