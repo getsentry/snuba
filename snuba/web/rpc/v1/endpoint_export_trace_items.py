@@ -28,7 +28,8 @@ from snuba.datasets.pluggable_dataset import PluggableDataset
 from snuba.query import OrderBy, OrderByDirection, SelectedExpression
 from snuba.query.data_source.simple import Entity
 from snuba.query.dsl import Functions as f
-from snuba.query.dsl import column, literal
+from snuba.query.dsl import and_cond, column, literal, or_cond
+from snuba.query.expressions import Expression
 from snuba.query.logical import Query
 from snuba.query.query_settings import HTTPQuerySettings
 from snuba.request import Request as SnubaRequest
@@ -225,6 +226,41 @@ def _next_page_token(
     return PageToken(end_pagination=True)
 
 
+def _keyset_cursor_condition(cursor: KeysetCursor) -> Expression:
+    """Rows after the cursor, in the same order as the ORDER BY in _build_query.
+
+    The storage's UUIDColumnProcessor and HexIntColumnProcessor rewrite trace_id and
+    item_id in this condition, either into hex strings or leaving the raw columns,
+    depending on the rest of the filter. The ORDER BY is never rewritten. So:
+
+    - trace_id is compared through toUUID, which takes the raw UUID or its hex string.
+      ClickHouse sorts UUIDs by their second half first, so comparing the hex strings
+      would skip or repeat items that share a second across traces.
+    - item_id is compared on its own, which HexIntColumnProcessor turns into a
+      UInt128 comparison, instead of inside a tuple, where a raw item_id would be
+      compared with a hex string.
+    """
+    row = f.tuple(
+        column("project_id"),
+        column("item_type"),
+        column("timestamp"),
+        f.toUUID(column("trace_id")),
+    )
+    last_seen = f.tuple(
+        literal(cursor.last_seen_project_id),
+        literal(cursor.last_seen_item_type),
+        literal(cursor.last_seen_timestamp),
+        f.toUUID(literal(cursor.last_seen_trace_id)),
+    )
+    return or_cond(
+        f.greater(row, last_seen),
+        and_cond(
+            f.equals(row, last_seen),
+            f.greater(column("item_id"), literal(cursor.last_seen_item_id)),
+        ),
+    )
+
+
 def _is_flextime_export(in_msg: ExportTraceItemsRequest) -> bool:
     if not in_msg.meta.HasField("downsampled_storage_config"):
         return False
@@ -313,24 +349,7 @@ def _build_query(
     )
 
     page_token_filter = (
-        [
-            f.greater(
-                f.tuple(
-                    column("project_id"),
-                    column("item_type"),
-                    column("timestamp"),
-                    column("trace_id"),
-                    column("item_id"),
-                ),
-                f.tuple(
-                    literal(page_token.keyset_cursor.last_seen_project_id),
-                    literal(page_token.keyset_cursor.last_seen_item_type),
-                    literal(page_token.keyset_cursor.last_seen_timestamp),
-                    literal(page_token.keyset_cursor.last_seen_trace_id),
-                    literal(page_token.keyset_cursor.last_seen_item_id),
-                ),
-            )
-        ]
+        [_keyset_cursor_condition(page_token.keyset_cursor)]
         if page_token is not None and page_token.keyset_cursor is not None
         else []
     )
