@@ -28,6 +28,19 @@ from snuba.migrations.table_engines import TableEngine
 logger = structlog.get_logger().bind(module=__name__)
 
 
+# ClickHouse errors that should not fail a migration. When an operation hits one,
+# it is logged and reported to Sentry and the migration carries on, instead of
+# stopping and leaving the migration IN_PROGRESS.
+NON_FATAL_ERROR_CODES: frozenset[ErrorCodes] = frozenset(
+    {
+        # Production sets max_table_size_to_drop. A DROP/TRUNCATE of a table that
+        # already holds data leaves the table in place; drop it by hand if a later
+        # migration needs to recreate it with a different schema.
+        ErrorCodes.TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT,
+    }
+)
+
+
 class OperationMissingNodes(Exception):
     pass
 
@@ -136,15 +149,9 @@ class SqlOperation(ABC):
         if settings.LOG_MIGRATIONS:
             logger.info(f"Executing op: {sql}")
             logger.info(f"Executing on {self.target.value} node: {node}")
-        try:
-            connection.command(sql, settings=self._settings)
-            # No polling needed - alter_sync=2 and mutations_sync=2 ensure ClickHouse
-            # blocks until all replicas confirm completion
-        except Exception:
-            logger.exception(
-                f"Failed to execute operation on {self.storage_set}, target: {self.target}\n{sql}\n{self._settings}"
-            )
-            raise
+        # No polling needed - alter_sync=2 and mutations_sync=2 ensure ClickHouse
+        # blocks until all replicas confirm completion
+        self._run_command(connection, sql)
 
     def _execute_per_node(self) -> None:
         """Execute SQL on each node individually (for operations that don't support ON CLUSTER)."""
@@ -157,13 +164,25 @@ class SqlOperation(ABC):
             connection = cluster.get_node_connection(ClickhouseClientSettings.MIGRATE, node)
             if settings.LOG_MIGRATIONS:
                 logger.info(f"Executing on {self.target.value} node: {node}")
-            try:
-                connection.command(sql, settings=self._settings)
-            except Exception:
+            self._run_command(connection, sql)
+
+    def _run_command(self, connection: ClickhousePool, sql: str) -> None:
+        try:
+            connection.command(sql, settings=self._settings)
+        except Exception as e:
+            if not (isinstance(e, ClickhouseError) and e.code in NON_FATAL_ERROR_CODES):
                 logger.exception(
                     f"Failed to execute operation on {self.storage_set}, target: {self.target}\n{sql}\n{self._settings}"
                 )
                 raise
+            logger.warning(
+                "Skipped migration operation after non-fatal ClickHouse error",
+                error_code=ErrorCodes(e.code).name,
+                sql=sql,
+                storage_set=self.storage_set.value,
+                target=self.target.value,
+            )
+            sentry_sdk.capture_exception(e)
 
     @abstractmethod
     def format_sql(self) -> str:
@@ -289,42 +308,7 @@ class RenameTable(SqlOperation):
         return f"RENAME TABLE {self.__old_table_name} TO {self.__new_table_name}{on_cluster};"
 
 
-def _is_max_drop_size_exceeded(e: ClickhouseError) -> bool:
-    # ON CLUSTER DDL can come back from the initiator under a different code with
-    # the per-host error embedded in the message, so match on the name too.
-    return (
-        e.code == ErrorCodes.TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT
-        or ErrorCodes.TABLE_SIZE_EXCEEDS_MAX_DROP_SIZE_LIMIT.name in str(e)
-    )
-
-
-class SkipOnMaxDropSizeExceeded(SqlOperation, ABC):
-    """
-    Base class for DROP/TRUNCATE operations. If ClickHouse refuses the operation
-    because the table is larger than the server's `max_table_size_to_drop`
-    setting (set in production, not in local dev), the table is left in place
-    and the migration continues instead of failing. The skip is logged and
-    reported to Sentry so the table can be cleaned up by hand.
-    """
-
-    def execute(self) -> None:
-        try:
-            super().execute()
-        except ClickhouseError as e:
-            if not _is_max_drop_size_exceeded(e):
-                raise
-            logger.warning(
-                "Skipped operation: table exceeds max_table_size_to_drop. "
-                "The table and its data were left in place; drop it manually if "
-                "a later migration needs to recreate it with a different schema.",
-                sql=self.format_sql(),
-                storage_set=self.storage_set.value,
-                target=self.target.value,
-            )
-            sentry_sdk.capture_exception(e)
-
-
-class DropTable(SkipOnMaxDropSizeExceeded):
+class DropTable(SqlOperation):
     def __init__(
         self,
         storage_set: StorageSetKey,
@@ -339,7 +323,7 @@ class DropTable(SkipOnMaxDropSizeExceeded):
         return f"DROP TABLE IF EXISTS {self.table_name}{on_cluster} SYNC;"
 
 
-class TruncateTable(SkipOnMaxDropSizeExceeded):
+class TruncateTable(SqlOperation):
     def __init__(
         self,
         storage_set: StorageSetKey,
