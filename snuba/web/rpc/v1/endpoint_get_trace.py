@@ -373,13 +373,16 @@ def _build_snuba_request(
     limit: int | None,
     page_token: EndpointGetTracePageToken | None,
 ) -> SnubaRequest:
+    query_settings = setup_trace_query_settings() if request.meta.debug else HTTPQuerySettings()
+    # A page can hold up to 10k items, and the next page asks for different rows, so
+    # writing it to the short-lived result cache costs time and Redis bandwidth for
+    # an entry that is almost never read.
+    query_settings.set_skip_result_cache(True)
     return SnubaRequest(
         id=uuid.UUID(request.meta.request_id),
         original_body=MessageToDict(request),
         query=_build_query(request, item, limit, page_token),
-        query_settings=(
-            setup_trace_query_settings() if request.meta.debug else HTTPQuerySettings()
-        ),
+        query_settings=query_settings,
         attribution_info=AttributionInfo(
             referrer=request.meta.referrer,
             team="eap",

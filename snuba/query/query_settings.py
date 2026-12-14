@@ -70,6 +70,10 @@ class QuerySettings(ABC):
     def get_skip_transform_order_by(self) -> bool:
         pass
 
+    @abstractmethod
+    def get_skip_result_cache(self) -> bool:
+        pass
+
 
 # TODO: I don't like that there are two different classes for the same thing
 # this could probably be replaces with a `source` attribute on the class
@@ -109,6 +113,7 @@ class HTTPQuerySettings(QuerySettings):
         self.__asynchronous = asynchronous
         self.__apply_default_subscriptable_mapping = apply_default_subscriptable_mapping
         self.__skip_transform_order_by = skip_transform_order_by
+        self.__skip_result_cache = False
 
     def get_turbo(self) -> bool:
         return self.__turbo
@@ -151,6 +156,14 @@ class HTTPQuerySettings(QuerySettings):
 
     def set_skip_transform_order_by(self, value: bool) -> None:
         self.__skip_transform_order_by = value
+
+    def get_skip_result_cache(self) -> bool:
+        return self.__skip_result_cache
+
+    def set_skip_result_cache(self, value: bool) -> None:
+        """Skip the read-through Redis result cache, for queries whose results
+        are too large to be worth caching and are almost never repeated."""
+        self.__skip_result_cache = value
 
     """
     Tiers indicate which storage tier to direct the query to. This is used by the TimeSeriesEndpoint and the TraceItemTableEndpoint
@@ -242,4 +255,7 @@ class SubscriptionQuerySettings(QuerySettings):
         return True
 
     def get_skip_transform_order_by(self) -> bool:
+        return False
+
+    def get_skip_result_cache(self) -> bool:
         return False

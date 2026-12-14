@@ -630,6 +630,36 @@ def test_bypass_cache_referrer() -> None:
 
 @pytest.mark.events_db
 @pytest.mark.redis_db
+def test_skip_result_cache_query_setting() -> None:
+    query, storage, attribution_info = _build_test_query("count(distinct(project_id))")
+
+    query_metadata_list: list[ClickhouseQueryMetadata] = []
+    stats: dict[str, Any] = {"clickhouse_table": "errors_local"}
+    query_settings = HTTPQuerySettings()
+    query_settings.set_skip_result_cache(True)
+
+    with mock.patch("snuba.web.db_query._get_cache_partition") as get_cache_partition:
+        result = db_query(
+            clickhouse_query=query,
+            query_settings=query_settings,
+            attribution_info=attribution_info,
+            dataset_name="events",
+            query_metadata_list=query_metadata_list,
+            formatted_query=format_query(query),
+            reader=storage.get_cluster().get_reader(),
+            timer=Timer("foo"),
+            stats=stats,
+            trace_id="trace_id",
+            robust=False,
+        )
+
+    get_cache_partition.assert_not_called()
+    assert len(query_metadata_list) == 1
+    assert result.result["profile"] is not None
+
+
+@pytest.mark.events_db
+@pytest.mark.redis_db
 def test_db_query_fail() -> None:
     query, storage, attribution_info = _build_test_query("count(non_existent_column)")
 

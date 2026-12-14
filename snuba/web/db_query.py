@@ -327,8 +327,9 @@ def execute_query_with_readthrough_caching(
     query_id: str,
     referrer: str,
 ) -> Result:
-    if referrer in settings.BYPASS_CACHE_REFERRERS and get_option(
-        "enable_bypass_cache_referrers", False
+    if query_settings.get_skip_result_cache() or (
+        referrer in settings.BYPASS_CACHE_REFERRERS
+        and get_option("enable_bypass_cache_referrers", False)
     ):
         query_id = f"randomized-{uuid.uuid4().hex}"
         clickhouse_query_settings["query_id"] = query_id
