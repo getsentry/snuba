@@ -11,6 +11,7 @@ from snuba.clickhouse.pool import ClickhouseResult
 from snuba.clusters import cluster
 from snuba.clusters.storage_sets import StorageSetKey
 from snuba.datasets.readiness_state import ReadinessState
+from snuba.migrations.clickhouse import CLICKHOUSE_SERVER_MIN_VERSION
 from snuba.migrations.connect import (
     check_clickhouse_connections,
     get_clickhouse_clusters_for_migration_group,
@@ -143,7 +144,7 @@ def _cluster_with_pool(pool: mock.Mock) -> mock.Mock:
     return cluster_mock
 
 
-def _pool_returning_version(version: str = "25.8.16.10001") -> mock.Mock:
+def _pool_returning_version(version: str = CLICKHOUSE_SERVER_MIN_VERSION) -> mock.Mock:
     pool = mock.Mock()
     pool.execute.return_value = ClickhouseResult(results=[[version]])
     return pool
@@ -153,7 +154,7 @@ def test_check_clickhouse_connections_retries_transient_errors_then_succeeds() -
     pool = mock.Mock()
     pool.execute.side_effect = [
         ClickhouseError("connection reset by peer", code=-1),
-        ClickhouseResult(results=[["25.8.16.10001"]]),
+        ClickhouseResult(results=[[CLICKHOUSE_SERVER_MIN_VERSION]]),
     ]
 
     with mock.patch("snuba.migrations.connect.time.sleep") as sleep:
@@ -169,7 +170,7 @@ def test_check_clickhouse_connections_retries_are_per_cluster() -> None:
     flaky = mock.Mock()
     flaky.execute.side_effect = [
         ClickhouseError("connection reset by peer", code=-1),
-        ClickhouseResult(results=[["25.8.16.10001"]]),
+        ClickhouseResult(results=[[CLICKHOUSE_SERVER_MIN_VERSION]]),
     ]
 
     with mock.patch("snuba.migrations.connect.time.sleep"):
@@ -199,8 +200,8 @@ def test_check_clickhouse_connections_raises_after_max_attempts() -> None:
 
 @pytest.mark.parametrize(
     "version",
-    ["10.0.0.0", "23.8.11.29", "25.3.8.10041"],
-    ids=["ancient", "former-min-23.8", "former-supported-25.3"],
+    ["10.0.0.0", "23.8.11.29", "25.3.8.10041", "25.8.16.10001"],
+    ids=["ancient", "former-min-23.8", "former-supported-25.3", "former-min-25.8"],
 )
 def test_check_clickhouse_connections_does_not_retry_invalid_version(version: str) -> None:
     pool = _pool_returning_version(version)
