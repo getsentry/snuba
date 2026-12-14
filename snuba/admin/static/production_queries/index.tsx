@@ -183,27 +183,6 @@ function ProjectsList(props: { projects: string[] }) {
   );
 }
 
-function renderThrottleStatus(isThrottled: boolean, reasonHeader: string[]) {
-  return isThrottled ? (
-    <Text
-      as="div"
-      style={{ color: "darkorange", fontFamily: "Arial", fontSize: "medium" }}
-    >
-      Quota Allowance - Throttled <br />
-      <ol>
-        {reasonHeader.map((line, index) => (
-          <li key={index}>{line}</li>
-        ))}
-      </ol>
-    </Text>
-  ) : (
-    <Text as="div" style={{ color: "green", fontFamily: "Arial", fontSize: "medium" }}>
-      Quota Allowance - Not throttled <br />
-      SnQL Query executed with 10 threads.
-    </Text>
-  );
-}
-
 function renderPolicyDetails(props: { queryResult: QueryResult }) {
   return (
     <>
@@ -224,33 +203,12 @@ function renderPolicyDetails(props: { queryResult: QueryResult }) {
 }
 
 function QueryResultQuotaAllowance(props: { queryResult: QueryResult }) {
-  const isThrottled: boolean =
-    (props.queryResult.quota_allowance &&
-      Object.values(props.queryResult.quota_allowance).some(
-        (policy) => policy.max_threads < 10
-      )) ||
-    false;
-  let reasonHeader: string[] = [];
-  if (isThrottled) {
-    props.queryResult.quota_allowance &&
-      Object.keys(props.queryResult.quota_allowance).forEach((policyName) => {
-        const policy = props.queryResult.quota_allowance![policyName];
-        if (policy.max_threads < 10 && policy.explanation.reason != null) {
-          reasonHeader.push(
-            policyName +
-            ": " +
-            policy.explanation.reason +
-            ". SnQL Query executed with " +
-            policy.max_threads +
-            " threads."
-          );
-        }
-      });
-  }
   return (
     <Disclosure>
       <Disclosure.Title>
-        {renderThrottleStatus(isThrottled, reasonHeader)}
+        <Text as="div" style={{ fontFamily: "Arial", fontSize: "medium" }}>
+          Quota Allowance
+        </Text>
       </Disclosure.Title>
       <Disclosure.Content>{renderPolicyDetails(props)}</Disclosure.Content>
     </Disclosure>

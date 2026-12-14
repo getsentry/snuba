@@ -205,4 +205,41 @@ mod tests {
             }
         }
     }
+
+    /// Garbage on the topic must come back as an `Err` (so it can be DLQed), never a panic.
+    #[test]
+    fn test_invalid_json_is_an_error() {
+        let processor_config = ProcessorConfig::default();
+        let payloads: [&[u8]; 3] = [
+            b"",
+            b"not json",
+            b"this is definitely not json, and it is longer than fifty bytes",
+        ];
+
+        for (python_class_name, _topic_name, processor_fn_type) in PROCESSORS {
+            for raw in payloads {
+                let metadata = KafkaMessageMetadata {
+                    partition: 0,
+                    offset: 1,
+                    timestamp: DateTime::from(SystemTime::now()),
+                };
+                let payload = KafkaPayload::new(None, None, Some(raw.to_vec()));
+
+                let is_err = match processor_fn_type {
+                    ProcessingFunctionType::ProcessingFunction(processor_fn) => {
+                        processor_fn(payload, metadata, &processor_config).is_err()
+                    }
+                    ProcessingFunctionType::ProcessingFunctionWithReplacements(processor_fn) => {
+                        processor_fn(payload, metadata, &processor_config).is_err()
+                    }
+                };
+
+                assert!(
+                    is_err,
+                    "{python_class_name} accepted invalid payload {:?}",
+                    String::from_utf8_lossy(raw)
+                );
+            }
+        }
+    }
 }

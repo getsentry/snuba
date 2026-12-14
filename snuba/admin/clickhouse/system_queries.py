@@ -438,6 +438,7 @@ def run_system_query_on_host_with_sql(
     sudo_mode: bool,
     clusterless_mode: bool,
     user: AdminUser,
+    revert_after: str | None = None,
 ) -> ClickhouseResult:
     if sudo_mode:
         can_sudo = any(
@@ -485,6 +486,7 @@ def run_system_query_on_host_with_sql(
                     "storage_name": storage_name,
                     "sudo_mode": sudo_mode,
                     "clusterless_mode": clusterless_mode,
+                    "revert_after": revert_after or "never",
                 },
                 notify=sudo_mode,
             )

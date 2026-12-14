@@ -1167,7 +1167,6 @@ def test_convert_rpc_exception_to_proto_packs_details() -> None:
         "allocation_policies_recommendations": {
             "RejectionPolicy": {
                 "can_run": False,
-                "max_threads": 0,
                 "explanation": {
                     "reason": "policy rejects all queries",
                     "storage_key": "doesntmatter",
@@ -1825,6 +1824,19 @@ class TestRegexpComparisonFilterIntegration:
                     key=AttributeKey(type=AttributeKey.TYPE_STRING, name=self.ATTR),
                     op=ComparisonFilter.OP_REGEXP,
                     value=AttributeValue(val_str=r"DB\..*"),
+                    ignore_case=True,
+                )
+            )
+        ) == ["red"]
+
+    def test_regexp_ignore_case_keeps_uppercase_escapes(self) -> None:
+        # Lowercasing the pattern would turn \S (non-space) into \s (space).
+        assert self._execute(
+            TraceItemFilter(
+                comparison_filter=ComparisonFilter(
+                    key=AttributeKey(type=AttributeKey.TYPE_STRING, name=self.ATTR),
+                    op=ComparisonFilter.OP_REGEXP,
+                    value=AttributeValue(val_str=r"^DB\.\S+$"),
                     ignore_case=True,
                 )
             )

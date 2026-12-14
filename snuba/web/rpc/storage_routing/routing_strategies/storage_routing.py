@@ -36,13 +36,15 @@ from snuba.configs.configuration import (
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.downsampled_storage_tiers import Tier
 from snuba.query.allocation_policies import (
-    MAX_THRESHOLD,
     AllocationPolicy,
     PolicyData,
     QueryResultOrError,
     QuotaAllowance,
 )
-from snuba.query.allocation_policies.resolver import get_active_allocation_policies
+from snuba.query.allocation_policies.resolver import (
+    get_active_allocation_policies,
+    get_max_threads,
+)
 from snuba.query.allocation_policies.utils import get_max_bytes_to_read
 from snuba.query.query_settings import HTTPQuerySettings
 from snuba.state import record_query
@@ -63,6 +65,8 @@ _END_ESTIMATION_MARK = "end_sampling_in_storage_estimation"
 DEFAULT_STORAGE_ROUTING_CONFIG_PREFIX = "StorageRouting"
 MetricsBackendType = Callable[[str, int | float, dict[str, str] | None, str | None], None]
 RoutedRequestType = TimeSeriesRequest | TraceItemTableRequest
+# All routing strategies share one allocation_policies entry: they protect the same resource.
+EAP_RESOURCE_IDENTIFIER = ResourceIdentifier("EAP")
 ClickhouseQuerySettings = dict[str, Any]
 _TIER_BY_CONFIG_VALUE = {tier.value: tier for tier in Tier if tier != Tier.TIER_NO_TIER}
 
@@ -387,9 +391,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
     def get_allocation_policies(
         self, tenant_ids: dict[str, str | int] | None = None
     ) -> list[AllocationPolicy]:
-        # All routing strategies share allocation policies: they protect the same
-        # resource (EAP). The list is configured via allocation_policies.
-        return get_active_allocation_policies(ResourceIdentifier("EAP"), tenant_ids)
+        return get_active_allocation_policies(EAP_RESOURCE_IDENTIFIER, tenant_ids)
 
     def get_delete_allocation_policies(self) -> list[AllocationPolicy]:
         return []
@@ -453,6 +455,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
         recommendations: dict[str, QuotaAllowance],
         policies: list[AllocationPolicy],
         load_info: LoadInfo | None,
+        tenant_ids: dict[str, str | int],
     ) -> CombinedAllocationPoliciesRecommendations:
         # decides how to combine the recommendations from the allocation policies
         settings = {}
@@ -462,18 +465,13 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
         if max_bytes_to_read != 0:
             settings["max_bytes_to_read"] = max_bytes_to_read
 
-        can_run = True
-        thread_cap = MAX_THRESHOLD
-        for policy in policies:
-            qa = recommendations[policy.class_name()]
-            decision = qa.decision(policy, load_info)
-            can_run = can_run and not decision.is_rejected
-            if decision.is_rejected:
-                thread_cap = 0
-            else:
-                thread_cap = min(thread_cap, qa.threads_for(decision, policy))
-
-        settings["max_threads"] = thread_cap
+        can_run = all(
+            not recommendations[policy.class_name()].decision(policy, load_info).is_rejected
+            for policy in policies
+        )
+        settings["max_threads"] = (
+            get_max_threads(EAP_RESOURCE_IDENTIFIER, tenant_ids) if can_run else 0
+        )
 
         return CombinedAllocationPoliciesRecommendations(
             can_run=can_run,
@@ -525,6 +523,7 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
                         routing_context.allocation_policies_recommendations,
                         self.get_allocation_policies(routing_context.tenant_ids),
                         routing_context.cluster_load_info,
+                        routing_context.tenant_ids,
                     )
                 )
 

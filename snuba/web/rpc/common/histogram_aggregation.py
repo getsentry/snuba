@@ -8,11 +8,13 @@ An aggregation reads them when its filter reads `sentry.metric_type` and lets `h
 type only OTLP histograms have, through. Every other request produces the same SQL as before.
 
 Relay stores an OTLP histogram data point as one trace metric row that holds the bucket
-bounds and the bucket counts as parallel arrays, the point's count, sum, min and max, plus one
+bounds and the bucket counts as parallel arrays, the point's count, min and max, plus one
 `exemplar` row per exemplar. Each bucket is spread over `histogram_points_per_bucket` evenly
 spaced points inside the row and the percentiles run over those points with -ArrayIf
-combinators, so the generated SQL stays small. Count adds up the bucket counts. Sum reads the
-point's sum, so it reads no arrays. A row without buckets is one point at `sentry.value`.
+combinators, so the generated SQL stays small. Count adds up the bucket counts. Sum reads
+`sentry.value`, which Relay sets to the point's sum, or to the bucket midpoints' estimate of
+it when OTLP has no sum, so it reads no arrays. A row without buckets is one point at
+`sentry.value`.
 """
 
 import re
@@ -51,8 +53,6 @@ _VALUE = AttributeKey(name="sentry.value", type=AttributeKey.TYPE_DOUBLE)
 _LOWERS = AttributeKey(name="sentry._internal.bucket_lowers", type=AttributeKey.TYPE_ARRAY_DOUBLE)
 _UPPERS = AttributeKey(name="sentry._internal.bucket_uppers", type=AttributeKey.TYPE_ARRAY_DOUBLE)
 _COUNTS = AttributeKey(name="sentry._internal.bucket_counts", type=AttributeKey.TYPE_ARRAY_INT)
-_HISTOGRAM_COUNT = AttributeKey(name="sentry._internal.histogram_count", type=AttributeKey.TYPE_INT)
-_HISTOGRAM_SUM = AttributeKey(name="sentry._internal.histogram_sum", type=AttributeKey.TYPE_DOUBLE)
 _MIN = AttributeKey(name="sentry._internal.histogram_min", type=AttributeKey.TYPE_DOUBLE)
 _MAX = AttributeKey(name="sentry._internal.histogram_max", type=AttributeKey.TYPE_DOUBLE)
 
@@ -194,24 +194,6 @@ def _row_count(attribute_key_to_expression: Callable[[AttributeKey], Expression]
     )
 
 
-def _row_sum(attribute_key_to_expression: Callable[[AttributeKey], Expression]) -> FunctionCall:
-    """
-    The point's sum. OTLP's sum is optional, and without it Relay sets `sentry.value` to the
-    bucket midpoints' average, so `sentry.value` times the count estimates it. A row without
-    either is one observation at `sentry.value`.
-    """
-    point_sum = attribute_key_to_expression(_HISTOGRAM_SUM)
-    point_count = attribute_key_to_expression(_HISTOGRAM_COUNT)
-    value = attribute_key_to_expression(_VALUE)
-    return f.multiIf(
-        get_field_existence_expression(point_sum),
-        point_sum,
-        get_field_existence_expression(point_count),
-        f.multiply(value, point_count),
-        value,
-    )
-
-
 def _integer_weight(weight: Expression) -> FunctionCall:
     # quantileBFloat16Weighted only takes integer weights, scaling by 1000 keeps the
     # fractional ones (a bucket's count split over its points, sampling weights below 1)
@@ -307,7 +289,7 @@ def bucket_aggregation_to_expression(
 
     weight = sampling_weight if sampling_weight is not None else literal(1.0)
     row_count = f.multiply(_row_count(attribute_key_to_expression), weight)
-    row_sum = f.multiply(_row_sum(attribute_key_to_expression), weight)
+    row_sum = f.multiply(attribute_key_to_expression(_VALUE), weight)
 
     alias_dict = {"alias": aggregation.label} if aggregation.label else {}
     match aggregation.aggregate:

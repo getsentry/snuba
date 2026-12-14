@@ -45,9 +45,7 @@ def test_eq() -> None:
 
 @pytest.mark.redis_db
 def test_passthrough_allows_queries() -> None:
-    set_component_config(DEFAULT_PASSTHROUGH_POLICY, "max_threads", 420)
     assert DEFAULT_PASSTHROUGH_POLICY.get_quota_allowance({}, "deadbeef").can_run
-    assert DEFAULT_PASSTHROUGH_POLICY.get_quota_allowance({}, "deadbeef").max_threads == 420
 
 
 class RejectingEverythingAllocationPolicy(PassthroughPolicy):
@@ -56,24 +54,6 @@ class RejectingEverythingAllocationPolicy(PassthroughPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
-            max_threads=0,
-            explanation={},
-            is_throttled=True,
-            throttle_threshold=MAX_THRESHOLD,
-            rejection_threshold=MAX_THRESHOLD,
-            quota_used=0,
-            quota_unit=NO_UNITS,
-            suggestion=NO_SUGGESTION,
-        )
-
-
-class ThrottleEverythingAllocationPolicy(PassthroughPolicy):
-    def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
-    ) -> QuotaAllowance:
-        return QuotaAllowance(
-            can_run=True,
-            max_threads=1,
             explanation={},
             is_throttled=True,
             throttle_threshold=MAX_THRESHOLD,
@@ -164,12 +144,9 @@ def test_bad_config_keys() -> None:
         str(err.value)
         == "'is_enforced' value needs to be of type int (not str) for PassthroughPolicy!"
     )
-    with pytest.raises(InvalidConfig) as err:
-        set_component_config(policy, "max_threads", "bad_value")
-    assert (
-        str(err.value)
-        == "'max_threads' value needs to be of type int (not str) for PassthroughPolicy!"
-    )
+    # max_threads is no longer a policy config
+    with pytest.raises(InvalidConfig):
+        set_component_config(policy, "max_threads", 4)
 
     with pytest.raises(InvalidConfig) as err:
         policy.get_config_value("does_not_exist")
@@ -218,7 +195,7 @@ class TestAllocationPolicyLogs(TestCase):
             configs = policy.get_current_configs()
 
         # the bad configs are not returned
-        assert len(configs) == 4
+        assert len(configs) == 3
 
         # the bad configs are logged
         assert len(captured.records) == 3
@@ -304,16 +281,10 @@ def test_default_config_overrides(policy: AllocationPolicy) -> None:
     set_component_config(policy, config_key="is_pardonable", value=1)
     assert policy.is_pardonable == 1
 
-    assert policy.max_threads == 10
-    set_component_config(policy, config_key="max_threads", value=4)
-    assert policy.max_threads == 4
-    set_component_config(policy, config_key="max_threads", value=10)
-    assert policy.max_threads == 10
-
 
 @pytest.mark.redis_db
 def test_get_current_configs(policy: AllocationPolicy) -> None:
-    assert len(policy_configs := policy.get_current_configs()) == 4
+    assert len(policy_configs := policy.get_current_configs()) == 3
     assert all(
         config in policy_configs
         for config in [
@@ -341,14 +312,6 @@ def test_get_current_configs(policy: AllocationPolicy) -> None:
                 "value": 1,
                 "params": {},
             },
-            {
-                "name": "max_threads",
-                "type": "int",
-                "default": 10,
-                "description": "The max threads Clickhouse can use for the query.",
-                "value": 10,
-                "params": {},
-            },
         ]
     )
 
@@ -357,8 +320,7 @@ def test_get_current_configs(policy: AllocationPolicy) -> None:
         policy, config_key="my_param_config", value=100, params={"org": 10, "ref": "test"}
     )
     set_component_config(policy, config_key="is_enforced", value=0)
-    set_component_config(policy, config_key="max_threads", value=4)
-    assert len(policy_configs := policy.get_current_configs()) == 5
+    assert len(policy_configs := policy.get_current_configs()) == 4
     assert {
         "name": "my_param_config",
         "type": "int",
@@ -375,16 +337,7 @@ def test_get_current_configs(policy: AllocationPolicy) -> None:
         "value": 0,
         "params": {},
     } in policy_configs
-    assert {
-        "name": "max_threads",
-        "type": "int",
-        "default": 10,
-        "description": "The max threads Clickhouse can use for the query.",
-        "value": 4,
-        "params": {},
-    } in policy_configs
     assert policy.is_enforced == 0
-    assert policy.max_threads == 4
 
 
 @pytest.mark.redis_db
@@ -409,32 +362,20 @@ def test_bad_defaults() -> None:
 
 @pytest.mark.redis_db
 def test_is_not_enforced() -> None:
-    MAX_THREADS = 100
     reject_policy = RejectingEverythingAllocationPolicy(
         StorageKey("some_storage"),
         my_param_config=420,
         is_enforced=1,
-        max_threads=MAX_THREADS,
-    )
-    throttle_policy = ThrottleEverythingAllocationPolicy(
-        StorageKey("some_storage"),
-        is_enforced=1,
-        max_threads=MAX_THREADS,
     )
     tenant_ids: dict[str, int | str] = {
         "organization_id": 123,
         "referrer": "some_referrer",
     }
-    quota_allowance = reject_policy.get_quota_allowance(tenant_ids, "deadbeef")
-    assert not quota_allowance.can_run and quota_allowance.max_threads == 0
+    assert not reject_policy.get_quota_allowance(tenant_ids, "deadbeef").can_run
 
     set_component_config(reject_policy, config_key="is_enforced", value=0)
     # policy not enforced so we don't reject the query
-    reject_policy.get_quota_allowance(tenant_ids, "deadbeef")
-
-    assert throttle_policy.get_quota_allowance(tenant_ids, "deadbeef").max_threads == 1
-    set_component_config(throttle_policy, config_key="is_enforced", value=0)
-    assert throttle_policy.get_quota_allowance(tenant_ids, "deadbeef").max_threads == 1
+    assert reject_policy.get_quota_allowance(tenant_ids, "deadbeef").can_run
 
     rejected_metrics = get_recorded_metric_calls(
         "increment", "allocation_policy.db_request_rejected"
@@ -445,14 +386,6 @@ def test_is_not_enforced() -> None:
     assert rejected_metrics[0].tags["org_id"] == "123"
     assert rejected_metrics[0].tags["project_id"] == "no_project_id"
     assert rejected_metrics[1].tags["is_enforced"] == "False"
-    throttled_metrics = get_recorded_metric_calls(
-        "increment", "allocation_policy.db_request_throttled"
-    )
-    assert len(throttled_metrics) == 2, throttled_metrics
-    assert throttled_metrics[0].tags["policy_class"] == "ThrottleEverythingAllocationPolicy"
-    assert throttled_metrics[0].tags["is_enforced"] == "True"
-    assert throttled_metrics[0].tags["org_id"] == "123"
-    assert throttled_metrics[1].tags["is_enforced"] == "False"
 
 
 @pytest.mark.redis_db
@@ -473,7 +406,6 @@ def test_is_pardonable_overrides_can_run_when_idle() -> None:
     assert reject_policy.get_quota_allowance(tenant_ids, "deadbeef").can_run is False
     pardoned = reject_policy.get_quota_allowance(tenant_ids, "deadbeef", idle)
     assert pardoned.can_run is False
-    assert pardoned.max_threads == 0
     assert pardoned.explanation["idle_pardon"] == idle.to_dict()
 
     pardoned_metrics = get_recorded_metric_calls(

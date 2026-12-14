@@ -5,7 +5,6 @@ from unittest.mock import Mock, patch
 
 import pytest
 from google.protobuf.json_format import MessageToDict
-from google.protobuf.timestamp_pb2 import Timestamp
 from sentry_protos.snuba.v1.endpoint_delete_trace_items_pb2 import (
     DeleteTraceItemsRequest,
     DeleteTraceItemsResponse,
@@ -76,16 +75,12 @@ def setup_teardown(eap: None, redis_db: None) -> None:
 @pytest.mark.redis_db
 class TestEndpointDeleteTrace(BaseApiTest):
     def test_missing_trace_id_raises_exception(self) -> None:
-        ts = Timestamp()
-        ts.GetCurrentTime()
         message = DeleteTraceItemsRequest(
             meta=RequestMeta(
                 project_ids=[1, 2, 3],
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
                 request_id=_REQUEST_ID,
             ),
             # trace_id and filters are intentionally omitted
@@ -94,17 +89,30 @@ class TestEndpointDeleteTrace(BaseApiTest):
         with pytest.raises(BadSnubaRPCRequestException):
             EndpointDeleteTraceItems().execute(message)
 
-    def test_valid_trace_id_returns_success_response(self, setup_teardown: Any) -> None:
-        ts = Timestamp()
-        ts.GetCurrentTime()
+    @pytest.mark.parametrize("field", ["start_timestamp", "end_timestamp"])
+    def test_time_window_rejected(self, field: str) -> None:
         message = DeleteTraceItemsRequest(
             meta=RequestMeta(
                 project_ids=[1, 2, 3],
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
+                request_id=_REQUEST_ID,
+            ),
+            trace_ids=[_TRACE_ID],
+        )
+        getattr(message.meta, field).GetCurrentTime()
+
+        with pytest.raises(BadSnubaRPCRequestException, match="not supported for deletion"):
+            EndpointDeleteTraceItems().execute(message)
+
+    def test_valid_trace_id_returns_success_response(self, setup_teardown: Any) -> None:
+        message = DeleteTraceItemsRequest(
+            meta=RequestMeta(
+                project_ids=[1, 2, 3],
+                organization_id=1,
+                cogs_category="something",
+                referrer="something",
                 request_id=_REQUEST_ID,
             ),
             trace_ids=[_TRACE_ID],
@@ -123,16 +131,12 @@ class TestEndpointDeleteTrace(BaseApiTest):
     def test_valid_trace_id_produces_bulk_delete_message(
         self, produce_delete_query_mock: Mock, setup_teardown: Any
     ) -> None:
-        ts = Timestamp()
-        ts.GetCurrentTime()
         message = DeleteTraceItemsRequest(
             meta=RequestMeta(
                 project_ids=[1, 2, 3],
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
                 request_id=_REQUEST_ID,
             ),
             trace_ids=[_TRACE_ID],
@@ -156,17 +160,12 @@ class TestEndpointDeleteTrace(BaseApiTest):
     # though).
     @pytest.mark.xfail
     def test_filters_with_equals_operation_accepted(self) -> None:
-        ts = Timestamp()
-        ts.GetCurrentTime()
-
         message = DeleteTraceItemsRequest(
             meta=RequestMeta(
                 project_ids=[1, 2, 3],
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
                 request_id=_REQUEST_ID,
                 trace_item_type=TraceItemType.TRACE_ITEM_TYPE_OCCURRENCE,
             ),
@@ -194,8 +193,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
 
     def test_filters_with_in_operation_accepted(self) -> None:
         """Test that filters with OP_IN are properly converted to attribute_conditions"""
-        ts = Timestamp()
-        ts.GetCurrentTime()
 
         message = DeleteTraceItemsRequest(
             meta=RequestMeta(
@@ -203,8 +200,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
                 request_id=_REQUEST_ID,
                 trace_item_type=TraceItemType.TRACE_ITEM_TYPE_OCCURRENCE,
             ),
@@ -236,8 +231,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
 
     def test_filters_with_unsupported_operation_rejected(self) -> None:
         """Test that filters with operations other than OP_EQUALS/OP_IN are rejected"""
-        ts = Timestamp()
-        ts.GetCurrentTime()
 
         message = DeleteTraceItemsRequest(
             meta=RequestMeta(
@@ -245,8 +238,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
                 request_id=_REQUEST_ID,
                 trace_item_type=TraceItemType.TRACE_ITEM_TYPE_OCCURRENCE,
             ),
@@ -271,8 +262,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
 
     def test_filters_with_and_filter_rejected(self) -> None:
         """Test that AND/OR/NOT filters are rejected"""
-        ts = Timestamp()
-        ts.GetCurrentTime()
 
         from sentry_protos.snuba.v1.trace_item_filter_pb2 import AndFilter
 
@@ -282,8 +271,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
                 request_id=_REQUEST_ID,
                 trace_item_type=TraceItemType.TRACE_ITEM_TYPE_OCCURRENCE,
             ),
@@ -316,8 +303,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
 
     def test_filters_without_item_type_rejected(self) -> None:
         """Test that filters without item_type in metadata are rejected"""
-        ts = Timestamp()
-        ts.GetCurrentTime()
 
         message = DeleteTraceItemsRequest(
             meta=RequestMeta(
@@ -325,8 +310,6 @@ class TestEndpointDeleteTrace(BaseApiTest):
                 organization_id=1,
                 cogs_category="something",
                 referrer="something",
-                start_timestamp=ts,
-                end_timestamp=ts,
                 request_id=_REQUEST_ID,
                 # trace_item_type is intentionally omitted (defaults to UNSPECIFIED)
             ),

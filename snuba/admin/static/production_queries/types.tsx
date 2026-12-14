@@ -13,7 +13,6 @@ type QueryResult = {
 
 type QuotaAllowancePolicy = {
   can_run: boolean;
-  max_threads: number;
   explanation: {
     reason?: string;
     overrides?: Record<string, unknown>;

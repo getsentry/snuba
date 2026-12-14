@@ -278,6 +278,26 @@ def test_sudo_system_query(admin_api: FlaskClient) -> None:
 
 
 @pytest.mark.redis_db
+def test_sudo_system_query_rejects_long_revert_after(admin_api: FlaskClient) -> None:
+    response = admin_api.post(
+        "/run_clickhouse_system_query",
+        headers={"Content-Type": "application/json", USER_HEADER_KEY: "test"},
+        data=json.dumps(
+            {
+                "host": "localhost",
+                "port": 8123,
+                "storage": "errors_ro",
+                "sql": "SYSTEM STOP MERGES",
+                "sudo": True,
+                "revert_after": "x" * 65,
+            }
+        ),
+    )
+    assert response.status_code == 400
+    assert "revert_after" in json.loads(response.data)["error"]
+
+
+@pytest.mark.redis_db
 @pytest.mark.events_db
 def test_query_trace(admin_api: FlaskClient) -> None:
     table, _, _ = get_node_for_table(admin_api, "errors_ro")
