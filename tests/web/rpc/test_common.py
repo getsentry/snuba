@@ -1829,6 +1829,19 @@ class TestRegexpComparisonFilterIntegration:
             )
         ) == ["red"]
 
+    def test_regexp_ignore_case_keeps_uppercase_escapes(self) -> None:
+        # Lowercasing the pattern would turn \S (non-space) into \s (space).
+        assert self._execute(
+            TraceItemFilter(
+                comparison_filter=ComparisonFilter(
+                    key=AttributeKey(type=AttributeKey.TYPE_STRING, name=self.ATTR),
+                    op=ComparisonFilter.OP_REGEXP,
+                    value=AttributeValue(val_str=r"^DB\.\S+$"),
+                    ignore_case=True,
+                )
+            )
+        ) == ["red"]
+
     def test_regexp_on_array_key(self) -> None:
         assert self._execute(
             TraceItemFilter(
