@@ -40,16 +40,13 @@ local migrate_stage(stage_name, region) = [
   },
 ];
 
-// Code deploys in these regions commit the image to materialized-ops and wait
-// for ArgoCD instead of patching the cluster. Turn on ArgoCD auto-sync for the
-// region's snuba app before adding a region here. DEPLOY_CRONJOBS is false
-// where no CronJob matches the job's label selector, since ARGOCD_ONLY fails a
-// selector that matches nothing.
-local argocd_env(region, deploy_cronjobs) =
+// Turn on ArgoCD auto-sync for a region's snuba app before enabling it here.
+local argocd_env(region, deploy_cronjobs, wait_timeout_mins) =
   if region == 's4s2' then
     {
       ARGOCD_ONLY: 'true',
       ARGOCD_SERVICE: 'snuba',
+      ARGOCD_WAIT_TIMEOUT_MINS: std.toString(wait_timeout_mins),
       DEPLOY_CRONJOBS: if deploy_cronjobs then 'true' else 'false',
     }
   else
@@ -134,7 +131,7 @@ local deploy_canary_stage(region) =
                 DATADOG_APP_KEY: '{{SECRET:[devinfra][sentry_datadog_app_key]}}',
                 DATADOG_MONITOR_IDS: saas_datadog_monitor_ids[region],
                 LABEL_SELECTOR: 'service=snuba,is_canary=true',
-              } + argocd_env(region, false),
+              } + argocd_env(region, false, 15),
               tasks: [
                 gocdtasks.script(importstr '../bash/deploy-py.sh'),
                 gocdtasks.script(importstr '../bash/canary-ddog-health-check.sh'),
@@ -159,7 +156,7 @@ local deploy_canary_stage(region) =
                 DATADOG_APP_KEY: '{{SECRET:[devinfra][sentry_datadog_app_key]}}',
                 DATADOG_MONITOR_IDS: saas_datadog_monitor_ids[region],
                 LABEL_SELECTOR: 'service=snuba,is_canary=true',
-              } + argocd_env(region, false),
+              } + argocd_env(region, false, 15),
               tasks: [
                 gocdtasks.script(importstr '../bash/deploy-py.sh'),
                 gocdtasks.script(importstr '../bash/canary-ddog-health-check.sh'),
@@ -236,7 +233,7 @@ function(region) {
             elastic_profile_id: 'snuba',
             environment_variables: {
               LABEL_SELECTOR: 'service=snuba',
-            } + argocd_env(region, !getsentry.is_st(region)),
+            } + argocd_env(region, !getsentry.is_st(region), 25),
             tasks: [
               gocdtasks.script(importstr '../bash/deploy-py.sh'),
             ],
