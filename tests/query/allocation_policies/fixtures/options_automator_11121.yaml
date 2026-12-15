@@ -1,7 +1,7 @@
 # Effective snuba options per target from getsentry/sentry-options-automator#11121
-# (7934c12d06e969fff0c7c236a98cc840b9e836bd), with default merged in.
-# The de org-scoped override uses a synthetic organization_id. single_tenant stands
-# for the single-tenant targets, which all share the same effective values.
+# (e137257200a6050766da40f378e85c805187b88d), with default merged in.
+# single_tenant stands for the single-tenant targets, which all share the same
+# effective values.
 de:
   allocation_policies:
     EAP:
@@ -18,14 +18,6 @@ de:
       - name: ConcurrentQueriesPerRefPolicy
         enforce: never
         limit: 100
-    - match:
-        organization_id:
-        - 1001
-      max_threads: 16
-      policies:
-      - name: BytesScannedPerOrgRefPolicy
-        limit: 5000000000000
-        enforce: pardon
     - match:
         referrer:
         - subscriptions_executor
@@ -46,9 +38,6 @@ s4s2:
     EAP:
     - match: {}
       max_threads: 64
-      policies:
-      - name: ConcurrentQueriesPerOrgPolicy
-        enforce: never
   storage_routing.enable_get_cluster_loadinfo: true
   storage_routing.enable_allocation_policy_downsample: true
 us:

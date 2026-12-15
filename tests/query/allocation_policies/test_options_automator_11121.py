@@ -49,8 +49,6 @@ with open(_FIXTURE) as f:
     TARGETS: dict[str, dict[str, Any]] = yaml.safe_load(f)
 
 ORG = 1
-# Synthetic id standing in for the org-scoped override in the de config.
-DE_GUARDED_ORG = 1001
 REFERRER = "api.explore.timeseries"
 AUTH_TOKEN_REFERRER = "api.auth-token.events"
 SUBSCRIPTION_REFERRER = "subscriptions_executor"
@@ -224,23 +222,13 @@ def _route(
         ),
         pytest.param("de", "EAP", _tenant(), EAP_NEVER, 16, id="de EAP"),
         pytest.param(
-            "de",
-            "EAP",
-            _tenant(org=DE_GUARDED_ORG),
-            {**EAP_NEVER, "BytesScannedPerOrgRefPolicy": PARDON},
-            16,
-            id="de EAP guarded org",
-        ),
-        pytest.param(
             "de", "EAP", _tenant(SUBSCRIPTION_REFERRER), PASSTHROUGH, 16, id="de EAP subscriptions"
         ),
         *(
             pytest.param("de", storage, _tenant(), PASSTHROUGH, 10, id=f"de {storage}")
             for storage in ["errors", "errors_ro", "discover", "search_issues", "outcomes_raw"]
         ),
-        pytest.param(
-            "s4s2", "EAP", _tenant(), {"ConcurrentQueriesPerOrgPolicy": NEVER}, 64, id="s4s2 EAP"
-        ),
+        pytest.param("s4s2", "EAP", _tenant(), PASSTHROUGH, 64, id="s4s2 EAP"),
         *(
             pytest.param("s4s2", storage, _tenant(), PASSTHROUGH, 10, id=f"s4s2 {storage}")
             for storage in ["eap_items", "errors", "outcomes_raw"]
