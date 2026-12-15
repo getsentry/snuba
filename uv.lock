@@ -955,10 +955,13 @@ wheels = [
 
 [[package]]
 name = "redis"
-version = "4.5.4"
+version = "5.3.1"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
+dependencies = [
+    { name = "pyjwt" },
+]
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/redis-4.5.4-py3-none-any.whl", hash = "sha256:2c19e6767c474f2e85167909061d525ed65bea9301c0770bb151e041b7ac89a2" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/redis-5.3.1-py3-none-any.whl", hash = "sha256:dc1909bd24669cc31b5f67a039700b16ec30571096c5f1f0d9d2324bff31af97" },
 ]
 
 [[package]]
@@ -1306,7 +1309,7 @@ requires-dist = [
     { name = "python-dateutil", specifier = ">=2.8.2" },
     { name = "python-rapidjson", specifier = ">=1.8" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "redis", specifier = ">=4.5.4" },
+    { name = "redis", specifier = ">=5.3.1" },
     { name = "rust-snuba", editable = "rust_snuba" },
     { name = "sentry-arroyo", specifier = ">=2.46.0" },
     { name = "sentry-conventions", specifier = ">=0.38.0" },
