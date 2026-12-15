@@ -40,6 +40,18 @@ local migrate_stage(stage_name, region) = [
   },
 ];
 
+// Turn on ArgoCD auto-sync for a region's snuba app before enabling it here.
+local argocd_env(region, deploy_cronjobs, wait_timeout_mins) =
+  if region == 's4s2' then
+    {
+      ARGOCD_ONLY: 'true',
+      ARGOCD_SERVICE: 'snuba',
+      ARGOCD_WAIT_TIMEOUT_MINS: std.toString(wait_timeout_mins),
+      DEPLOY_CRONJOBS: if deploy_cronjobs then 'true' else 'false',
+    }
+  else
+    {};
+
 local saas_datadog_monitor_ids = {
   us: '311884335 311884334',
   de: '311884404 311884405',
@@ -119,7 +131,7 @@ local deploy_canary_stage(region) =
                 DATADOG_APP_KEY: '{{SECRET:[devinfra][sentry_datadog_app_key]}}',
                 DATADOG_MONITOR_IDS: saas_datadog_monitor_ids[region],
                 LABEL_SELECTOR: 'service=snuba,is_canary=true',
-              },
+              } + argocd_env(region, false, 15),
               tasks: [
                 gocdtasks.script(importstr '../bash/deploy-py.sh'),
                 gocdtasks.script(importstr '../bash/canary-ddog-health-check.sh'),
@@ -144,7 +156,7 @@ local deploy_canary_stage(region) =
                 DATADOG_APP_KEY: '{{SECRET:[devinfra][sentry_datadog_app_key]}}',
                 DATADOG_MONITOR_IDS: saas_datadog_monitor_ids[region],
                 LABEL_SELECTOR: 'service=snuba,is_canary=true',
-              },
+              } + argocd_env(region, false, 15),
               tasks: [
                 gocdtasks.script(importstr '../bash/deploy-py.sh'),
                 gocdtasks.script(importstr '../bash/canary-ddog-health-check.sh'),
@@ -221,7 +233,7 @@ function(region) {
             elastic_profile_id: 'snuba',
             environment_variables: {
               LABEL_SELECTOR: 'service=snuba',
-            },
+            } + argocd_env(region, !getsentry.is_st(region), 25),
             tasks: [
               gocdtasks.script(importstr '../bash/deploy-py.sh'),
             ],
