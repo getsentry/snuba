@@ -70,7 +70,7 @@ def _get_tier_from_downgrade_level(initial_tier: Tier, level: int) -> Tier:
     return ladder[min(idx + level, len(ladder) - 1)]
 
 
-def _project_id_and_org_conditions(meta: RequestMeta) -> Expression:
+def project_id_and_org_conditions(meta: RequestMeta) -> Expression:
     return and_cond(
         in_cond(
             column("project_id"),
@@ -257,7 +257,7 @@ class OutcomesTierPolicy(AllocationPolicy):
                 )
             ],
             condition=and_cond(
-                _project_id_and_org_conditions(meta),
+                project_id_and_org_conditions(meta),
                 timestamp_in_range_condition(
                     meta.start_timestamp.seconds,
                     meta.end_timestamp.seconds,

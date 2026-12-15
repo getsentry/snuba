@@ -76,3 +76,20 @@ allocation_policies:
 - **config** — the `Configuration` entries in the component's
   `_additional_config_definitions` (plus the base `is_active` / `is_enforced`),
   with their `param_types` giving the params.
+
+## EAP routing policies
+
+`OutcomesTierPolicy` and `OutcomesFlexTimePolicy` are attached under the `EAP`
+resource in `allocation_policies` match blocks and accept block kwargs:
+
+- `OutcomesTierPolicy`: `enforce` (`always` | `never`),
+  `max_items_before_downsampling`, `min_timerange_to_query_outcomes`.
+- `OutcomesFlexTimePolicy`: `enforce` (`always` | `never`),
+  `max_items_to_query`.
+
+During rollout, when a threshold kwarg is omitted from the matching block, both
+policies temporarily fall back to the legacy `configurable_component_overrides`
+keys under `eap_items.OutcomesBasedRoutingStrategy.*` /
+`eap_items.OutcomesFlexTimeRoutingStrategy.*` (and `storage_routing_*` mapped
+options) before using the code default. That fallback is removed once routing
+strategies are deleted.

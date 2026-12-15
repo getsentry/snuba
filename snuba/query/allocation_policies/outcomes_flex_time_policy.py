@@ -13,7 +13,6 @@ from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta
 
 from snuba.attribution.appid import AppID
 from snuba.attribution.attribution_info import AttributionInfo
-from snuba.clickhouse.query import Expression
 from snuba.configs.configuration import (
     CONFIGURABLE_COMPONENT_OVERRIDES_KEY,
     Configuration,
@@ -31,9 +30,10 @@ from snuba.query.allocation_policies import (
     QuotaAllowance,
 )
 from snuba.query.allocation_policies.bytes_scanned_policy import Enforce
+from snuba.query.allocation_policies.outcomes_tier_policy import project_id_and_org_conditions
 from snuba.query.data_source.simple import Entity
 from snuba.query.dsl import Functions as f
-from snuba.query.dsl import and_cond, column, in_cond, literal, literals_array
+from snuba.query.dsl import and_cond, column
 from snuba.query.logical import Query
 from snuba.query.query_settings import HTTPQuerySettings
 from snuba.request import Request as SnubaRequest
@@ -43,19 +43,6 @@ if TYPE_CHECKING:
     from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import RoutingContext
 
 DEFAULT_MAX_ITEMS_TO_QUERY = 100_000_000
-
-
-def _project_id_and_org_conditions(meta: RequestMeta) -> Expression:
-    return and_cond(
-        in_cond(
-            column("project_id"),
-            literals_array(
-                alias=None,
-                literals=[literal(pid) for pid in meta.project_ids],
-            ),
-        ),
-        f.equals(column("org_id"), meta.organization_id),
-    )
 
 
 class OutcomesFlexTimePolicy(AllocationPolicy):
@@ -168,7 +155,7 @@ class OutcomesFlexTimePolicy(AllocationPolicy):
                 )
             ],
             condition=and_cond(
-                _project_id_and_org_conditions(meta),
+                project_id_and_org_conditions(meta),
                 timestamp_in_range_condition(
                     time_window.start_timestamp.seconds,
                     time_window.end_timestamp.seconds,
