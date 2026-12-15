@@ -51,6 +51,7 @@ def _columns(codecs: Sequence[str] | None) -> Sequence[Column[Modifiers]]:
     return [
         Column("timestamp", DateTime(Modifiers(codecs=codecs))),
         Column("dataset", String(Modifiers(low_cardinality=True, codecs=codecs))),
+        Column("item_type", UInt(8, Modifiers(codecs=codecs))),
         Column("referrer", String(Modifiers(low_cardinality=True, codecs=codecs))),
         Column("status", String(Modifiers(low_cardinality=True, codecs=codecs))),
         Column("organization", UInt(64, Modifiers(codecs=codecs))),
@@ -60,9 +61,9 @@ def _columns(codecs: Sequence[str] | None) -> Sequence[Column[Modifiers]]:
     ]
 
 
-# The dist tables match the local tables from 0009, which compress every
-# column with ZSTD(3). The view's column list carries no codecs: it only names
-# the columns it writes to the local table.
+# The dist tables match the local tables from 0009, with item_type from 0010.
+# Those compress every column with ZSTD(3). The view's column list carries no
+# codecs: it only names the columns it writes to the local table.
 dist_table_columns = _columns(["ZSTD(3)"])
 view_columns = _columns(None)
 
@@ -95,6 +96,7 @@ HOURLY_QUERY = f"""
 SELECT
     toStartOfHour(querylog_local.timestamp) AS timestamp,
     dataset,
+    item_type,
     referrer,
     status,
     ifNull(organization, 0) AS organization,
@@ -110,7 +112,7 @@ WHERE querylog_local.timestamp >= (
         FROM {HOURLY.local_table} AS watermark
     )
   AND querylog_local.timestamp < toStartOfHour(now() - {LATENESS})
-GROUP BY timestamp, dataset, referrer, status, organization
+GROUP BY timestamp, dataset, item_type, referrer, status, organization
 """
 
 # A day is written once the hourly table holds its last hour, so the window
@@ -125,6 +127,7 @@ DAILY_QUERY = f"""
 SELECT
     toStartOfDay({HOURLY.local_table}.timestamp) AS timestamp,
     dataset,
+    item_type,
     referrer,
     status,
     organization,
@@ -140,7 +143,7 @@ WHERE {HOURLY.local_table}.timestamp >= (
         SELECT toStartOfDay(max(hourly.timestamp) + INTERVAL 1 HOUR)
         FROM {HOURLY.local_table} AS hourly
     )
-GROUP BY timestamp, dataset, referrer, status, organization
+GROUP BY timestamp, dataset, item_type, referrer, status, organization
 """
 
 # The hourly rollup comes first: the daily view reads its table and depends on
@@ -151,8 +154,9 @@ ROLLUPS = ((HOURLY, HOURLY_QUERY), (DAILY, DAILY_QUERY))
 class Migration(migration.ClickhouseNodeMigration):
     """
     Add the dist tables and the refreshable materialized views for the hourly
-    and daily rollups of bytes scanned from querylog. The local tables they
-    write to were added in 0009.
+    and daily rollups of bytes scanned from querylog, grouped by dataset,
+    item_type, referrer, status and organization. The local tables they write
+    to were added in 0009, and item_type in 0010.
 
     The hourly view reads querylog_local. The daily view reads the hourly
     table and waits for the hourly view through DEPENDS ON.
