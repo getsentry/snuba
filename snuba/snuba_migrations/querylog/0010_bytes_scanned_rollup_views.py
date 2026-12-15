@@ -28,9 +28,15 @@ class Rollup:
         return f"{self.name}_mv"
 
 
+# Querylog rows arrive through Kafka up to about 20 minutes after their
+# timestamp. A bucket is only written once it is older than this, so every row
+# that belongs to it has landed.
+LATENESS = "INTERVAL 30 MINUTE"
+
+# The hourly refresh runs once LATENESS has passed for the hour that just ended.
 HOURLY = Rollup(
     name="querylog_bytes_scanned_hourly",
-    refresh="EVERY 1 HOUR OFFSET 10 MINUTE",
+    refresh="EVERY 1 HOUR OFFSET 30 MINUTE",
 )
 
 # The daily rollup is built from the hourly table, not from querylog.
@@ -61,17 +67,30 @@ dist_table_columns = _columns(["ZSTD(3)"])
 view_columns = _columns(None)
 
 
-# Each refresh recomputes the last few complete buckets, not only the newest
-# one. Querylog rows arrive through Kafka and can land after their bucket has
-# closed, and a refresh can be skipped (for example during a restart). The
-# destinations are ReplacingMergeTree tables keyed on the group columns, so the
-# row with the latest refreshed_at replaces the earlier ones.
+# Each refresh writes every complete bucket that is not in its destination
+# table yet, and nothing else. The window starts one bucket after the newest
+# bucket in the destination (the watermark) and ends at the last bucket that is
+# complete. A normal refresh writes exactly one bucket. A refresh that runs
+# after skipped ones (for example after a restart) writes every missed bucket
+# once. A bucket is never written twice, so rows are not rewritten, and none is
+# skipped.
+#
+# Rows that land more than LATENESS after their bucket closes are not counted.
+#
+# The destinations are still ReplacingMergeTree tables versioned by
+# refreshed_at, so a bucket that is written again (by a manual backfill, or by
+# another replica running the same refresh) is counted once when read with
+# FINAL.
 #
 # The output column is named timestamp, like the source column. A SELECT alias
 # takes priority over a column of the same name in WHERE, so the source column
-# is always qualified with its table name.
+# is always qualified with its table name, and the watermark subqueries alias
+# their table.
 
-HOURLY_QUERY = """
+# max() over an empty table returns 1970-01-01, so on the first refresh, or
+# after an outage longer than a day, the window starts at most one day back
+# instead of scanning all of querylog.
+HOURLY_QUERY = f"""
 SELECT
     toStartOfHour(querylog_local.timestamp) AS timestamp,
     dataset,
@@ -82,13 +101,25 @@ SELECT
     count() AS query_count,
     now() AS refreshed_at
 FROM querylog_local
-WHERE querylog_local.timestamp >= toStartOfHour(now()) - INTERVAL 3 HOUR
-  AND querylog_local.timestamp < toStartOfHour(now())
+WHERE querylog_local.timestamp >= (
+        SELECT greatest(
+            max(watermark.timestamp) + INTERVAL 1 HOUR,
+            toStartOfHour(now()) - INTERVAL 1 DAY
+        )
+        FROM {HOURLY.local_table} AS watermark
+    )
+  AND querylog_local.timestamp < toStartOfHour(now() - {LATENESS})
 GROUP BY timestamp, dataset, referrer, status, organization
 """
 
-# FINAL collapses the hourly table to one row per group, so each hour is
-# counted once even when its earlier copies have not been merged away yet.
+# A day is written once the hourly table holds its last hour, so the window
+# ends at the start of the day of the newest hourly bucket plus one hour. If
+# the hourly view falls behind, the daily view waits for it instead of summing
+# a partial day. The hourly table is kept for 90 days, so the first refresh
+# reads at most that much.
+#
+# FINAL collapses the hourly table to one row per group, in case an hour was
+# written more than once.
 DAILY_QUERY = f"""
 SELECT
     toStartOfDay({HOURLY.local_table}.timestamp) AS timestamp,
@@ -100,8 +131,14 @@ SELECT
     sum({HOURLY.local_table}.query_count) AS query_count,
     now() AS refreshed_at
 FROM {HOURLY.local_table} FINAL
-WHERE {HOURLY.local_table}.timestamp >= toStartOfDay(now()) - INTERVAL 2 DAY
-  AND {HOURLY.local_table}.timestamp < toStartOfDay(now())
+WHERE {HOURLY.local_table}.timestamp >= (
+        SELECT max(watermark.timestamp) + INTERVAL 1 DAY
+        FROM {DAILY.local_table} AS watermark
+    )
+  AND {HOURLY.local_table}.timestamp < (
+        SELECT toStartOfDay(max(hourly.timestamp) + INTERVAL 1 HOUR)
+        FROM {HOURLY.local_table} AS hourly
+    )
 GROUP BY timestamp, dataset, referrer, status, organization
 """
 
