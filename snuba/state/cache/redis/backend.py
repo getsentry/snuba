@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable
+from typing import cast
 
 import sentry_sdk
 from redis import ResponseError
@@ -64,7 +65,7 @@ class RedisCache(Cache[TValue]):
         )
 
     def get(self, key: str) -> TValue | None:
-        value = self.__client.get(self.__build_key(key))
+        value = cast(bytes | None, self.__client.get(self.__build_key(key)))
         if value is None:
             return None
 
@@ -90,7 +91,7 @@ class RedisCache(Cache[TValue]):
 
         cached_value = None
         try:
-            cached_value = self.__client.get(result_key)
+            cached_value = cast(bytes | None, self.__client.get(result_key))
         except Exception as e:
             if settings.RAISE_ON_READTHROUGH_CACHE_REDIS_FAILURES:
                 raise e

@@ -1,3 +1,5 @@
+from typing import cast
+
 import pytest
 
 from snuba.manual_jobs import JobSpec
@@ -30,7 +32,7 @@ def test_job_state_keys_expire() -> None:
     ):
         key = build_key(JOB_ID)
         assert _redis_client.exists(key) == 1, f"{key} was not written"
-        ttl = _redis_client.ttl(key)
+        ttl = cast(int, _redis_client.ttl(key))
         assert ttl > 0, f"{key} has no expiry"
         # Check the value, not only that some expiry is set, so that a wrong
         # unit does not pass.
@@ -46,10 +48,10 @@ def test_job_log_expiry_is_refreshed_on_each_line() -> None:
     log_key = _build_job_log_key(JOB_ID)
     _push_job_log_line(JOB_ID, "first line")
     _redis_client.expire(log_key, 60)
-    assert _redis_client.ttl(log_key) <= 60
+    assert cast(int, _redis_client.ttl(log_key)) <= 60
 
     _push_job_log_line(JOB_ID, "second line")
-    assert _redis_client.ttl(log_key) > 60
+    assert cast(int, _redis_client.ttl(log_key)) > 60
 
 
 @pytest.mark.redis_db

@@ -169,7 +169,7 @@ def rate_limit_start_request(
     bucket_shard = hash(query_id) % rate_limit_shard_factor
     query_bucket = _get_bucket_key(rate_limit_prefix, rate_limit_params.bucket, bucket_shard)
 
-    with rds.pipeline(transaction=False) as pipe:
+    with rds.pipeline(transaction=False) as pipe:  # type: ignore[no-untyped-call]
         # cleanup old query timestamps past our retention window
         #
         # it is fine to only perform this cleanup for the shard of the current
@@ -291,7 +291,7 @@ def rate_limit_finish_request(
     max_query_duration_s = max_query_duration_s or state.max_query_duration_s
 
     try:
-        with rds.pipeline() as pipe:
+        with rds.pipeline() as pipe:  # type: ignore[no-untyped-call]
             if was_rate_limited:
                 pipe.zrem(query_bucket, query_id)  # not allowed / not counted
                 pipe.expire(query_bucket, max_query_duration_s)

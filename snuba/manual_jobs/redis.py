@@ -46,7 +46,7 @@ def _acquire_job_lock(job_id: str) -> bool:
 
 def _push_job_log_line(job_id: str, line: str) -> bool:
     key = _build_job_log_key(job_id)
-    with _redis_client.pipeline(transaction=False) as pipeline:
+    with _redis_client.pipeline(transaction=False) as pipeline:  # type: ignore[no-untyped-call]
         pipeline.rpush(key, line)
         pipeline.ltrim(key, -MANUAL_JOB_LOG_MAX_LINES, -1)
         pipeline.expire(key, MANUAL_JOB_STATE_TTL_SECONDS)
@@ -83,11 +83,11 @@ def _set_job_type(job_id: str, job_type: str) -> None:
 
 
 def _get_job_type(job_id: str) -> str:
-    return typing.cast(str, _redis_client.get(name=_build_job_type_key(job_id)).decode())
+    return typing.cast(bytes, _redis_client.get(name=_build_job_type_key(job_id))).decode()
 
 
 def _get_job_types_multi(job_ids_keys: Sequence[str]) -> list[str]:
-    with _redis_client.pipeline(transaction=False) as pipeline:
+    with _redis_client.pipeline(transaction=False) as pipeline:  # type: ignore[no-untyped-call]
         for job_id_key in job_ids_keys:
             pipeline.get(job_id_key)
         redis_statuses = pipeline.execute()
@@ -99,7 +99,7 @@ def _get_job_status_multi(job_ids_keys: Sequence[str]) -> list[JobStatus]:
     if len(job_ids_keys) == 0:
         return []
 
-    with _redis_client.pipeline(transaction=False) as pipeline:
+    with _redis_client.pipeline(transaction=False) as pipeline:  # type: ignore[no-untyped-call]
         for job_id_key in job_ids_keys:
             pipeline.get(job_id_key)
         redis_statuses = pipeline.execute()

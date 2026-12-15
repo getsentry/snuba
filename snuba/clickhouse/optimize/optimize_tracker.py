@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from datetime import datetime
+from typing import cast
 
 from snuba.redis import RedisClientType
 
@@ -49,7 +50,7 @@ class OptimizedPartitionTracker:
         Get the partitions from a given bucket.
         """
         partitions_set: set[str] = set()
-        partitions = self.__redis_client.smembers(bucket)
+        partitions = cast(set[bytes], self.__redis_client.smembers(bucket))
         if partitions:
             for partition in partitions:
                 assert isinstance(partition, bytes)
@@ -73,7 +74,7 @@ class OptimizedPartitionTracker:
         """
         Update the partitions in the bucket.
         """
-        with self.__redis_client.pipeline() as pipe:
+        with self.__redis_client.pipeline() as pipe:  # type: ignore[no-untyped-call]
             pipe.sadd(bucket, *encoded_part_names)
             pipe.expireat(bucket, self.__key_expire_time)
             pipe.execute()
@@ -120,7 +121,7 @@ class OptimizedPartitionTracker:
         Delete the sets of partitions which had to be optimized and
         which have already been optimized.
         """
-        with self.__redis_client.pipeline() as pipe:
+        with self.__redis_client.pipeline() as pipe:  # type: ignore[no-untyped-call]
             pipe.delete(self.__all_bucket)
             pipe.delete(self.__completed_bucket)
             pipe.execute()

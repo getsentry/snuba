@@ -217,9 +217,3 @@ module = [
     "googleapiclient.http",
 ]
 ignore_missing_imports = true
-
-# redis-py 5 ships types that mark sync results as Awaitable and leave
-# pipeline() untyped; keep it untyped as it was on 4.x.
-[[tool.mypy.overrides]]
-module = ["redis", "redis.*"]
-follow_imports = "skip"

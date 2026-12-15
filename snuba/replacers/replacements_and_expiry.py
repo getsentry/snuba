@@ -4,6 +4,7 @@ import logging
 import time
 from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
+from typing import cast
 
 from snuba import environment
 from snuba.redis import RedisClientKey, get_redis_client
@@ -29,7 +30,7 @@ def set_config_auto_replacements_bypass_projects(
         projects_within_expiry = get_config_auto_replacements_bypass_projects(curr_time)
         start = time.time()
         expiry_window = get_option(REPLACEMENTS_EXPIRY_WINDOW_MINUTES_KEY, 5)
-        with redis_client.pipeline() as pipeline:
+        with redis_client.pipeline() as pipeline:  # type: ignore[no-untyped-call]
             for project_id in new_project_ids:
                 if project_id not in projects_within_expiry:
                     expiry = curr_time + timedelta(minutes=expiry_window)
@@ -56,7 +57,10 @@ def _retrieve_projects_from_redis() -> Mapping[int, datetime]:
         start = time.time()
         projects = {
             int(k.decode("utf-8")): datetime.fromisoformat(v.decode("utf-8"))
-            for k, v in redis_client.hgetall(config_auto_replacements_bypass_projects_hash).items()
+            for k, v in cast(
+                dict[bytes, bytes],
+                redis_client.hgetall(config_auto_replacements_bypass_projects_hash),
+            ).items()
         }
         metrics.timing(
             "retrieve_projects_from_redis_duration",
@@ -76,7 +80,7 @@ def get_config_auto_replacements_bypass_projects(
     curr_projects = _retrieve_projects_from_redis()
     start = time.time()
     valid_projects = {}
-    with redis_client.pipeline() as pipeline:
+    with redis_client.pipeline() as pipeline:  # type: ignore[no-untyped-call]
         for project_id in curr_projects:
             if curr_projects[project_id] < curr_time:
                 pipeline.hdel(config_auto_replacements_bypass_projects_hash, project_id)

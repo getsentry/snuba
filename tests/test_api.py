@@ -5,7 +5,7 @@ import time
 import uuid
 from collections.abc import Callable, Generator, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -143,7 +143,7 @@ class SimpleAPITest(BaseApiTest):
     def redis_db_size(self, redis_client: RedisClientType) -> int:
         # dbsize could be an integer for a single node cluster or a dictionary
         # with one key value pair per node for a multi node cluster
-        dbsize: int | dict[str, int] = redis_client.dbsize()
+        dbsize = cast(int | dict[str, int], redis_client.dbsize())
         if isinstance(dbsize, dict):
             return sum(dbsize.values())
         return dbsize

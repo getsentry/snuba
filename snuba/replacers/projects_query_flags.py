@@ -51,7 +51,7 @@ class ProjectsQueryFlags:
         key, type_key = ProjectsQueryFlags._build_project_needs_final_key_and_type_key(
             project_id, state_name
         )
-        with redis_client.pipeline() as p:
+        with redis_client.pipeline() as p:  # type: ignore[no-untyped-call]
             p.set(key, time.time(), ex=settings.REPLACER_KEY_TTL)
             p.set(type_key, replacement_type, ex=settings.REPLACER_KEY_TTL)
             p.execute()
@@ -81,7 +81,7 @@ class ProjectsQueryFlags:
         ) = ProjectsQueryFlags._build_project_exclude_groups_key_and_type_key(
             project_id, state_name
         )
-        with redis_client.pipeline() as p:
+        with redis_client.pipeline() as p:  # type: ignore[no-untyped-call]
             # the redis key size limit is defined as 2 times the clickhouse query size
             # limit. there is an explicit check in the query processor for the same
             # limit
@@ -128,7 +128,7 @@ class ProjectsQueryFlags:
         s_project_ids = set(project_ids)
 
         try:
-            with redis_client.pipeline() as p:
+            with redis_client.pipeline() as p:  # type: ignore[no-untyped-call]
                 with traces.start_span(
                     name="build_redis_pipeline", attributes={SENTRY_OP: "function"}
                 ):

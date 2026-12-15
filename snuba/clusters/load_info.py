@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, fields
 from functools import wraps
-from typing import Any
+from typing import Any, cast
 
 import sentry_sdk
 
@@ -86,7 +86,7 @@ def cache(
 
                 redis_client = get_redis_client(RedisClientKey.CACHE)
 
-                cached_result = redis_client.get(cache_key)
+                cached_result = cast(bytes | None, redis_client.get(cache_key))
                 if cached_result:
                     load_info = LoadInfo.from_dict(json.loads(cached_result))
                     _record_duration(
