@@ -67,13 +67,13 @@ dist_table_columns = _columns(["ZSTD(3)"])
 view_columns = _columns(None)
 
 
-# Each refresh writes every complete bucket that is not in its destination
+# Each refresh writes the complete buckets that are not in its destination
 # table yet, and nothing else. The window starts one bucket after the newest
 # bucket in the destination (the watermark) and ends at the last bucket that is
-# complete. A normal refresh writes exactly one bucket. A refresh that runs
-# after skipped ones (for example after a restart) writes every missed bucket
-# once. A bucket is never written twice, so rows are not rewritten, and none is
-# skipped.
+# complete. A normal refresh writes exactly one bucket. A bucket is never
+# written twice, so rows are not rewritten. A refresh that runs after skipped
+# ones (for example after a restart) writes the missed buckets once, up to the
+# limit below for the hourly view.
 #
 # Rows that land more than LATENESS after their bucket closes are not counted.
 #
@@ -87,9 +87,10 @@ view_columns = _columns(None)
 # is always qualified with its table name, and the watermark subqueries alias
 # their table.
 
-# max() over an empty table returns 1970-01-01, so on the first refresh, or
-# after an outage longer than a day, the window starts at most one day back
-# instead of scanning all of querylog.
+# A refresh never goes back more than 2 hours, so it reads at most 2 hours of
+# querylog: on the first refresh, when the hourly table is empty (max() then
+# returns 1970-01-01), and after skipped refreshes. Hours more than 2 hours old
+# that were missed during an outage are not written.
 HOURLY_QUERY = f"""
 SELECT
     toStartOfHour(querylog_local.timestamp) AS timestamp,
@@ -104,7 +105,7 @@ FROM querylog_local
 WHERE querylog_local.timestamp >= (
         SELECT greatest(
             max(watermark.timestamp) + INTERVAL 1 HOUR,
-            toStartOfHour(now()) - INTERVAL 1 DAY
+            toStartOfHour(now()) - INTERVAL 2 HOUR
         )
         FROM {HOURLY.local_table} AS watermark
     )
