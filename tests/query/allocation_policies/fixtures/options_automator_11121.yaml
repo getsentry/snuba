@@ -1,0 +1,111 @@
+# Effective snuba options per target from getsentry/sentry-options-automator#11121
+# (7934c12d06e969fff0c7c236a98cc840b9e836bd), with default merged in.
+# The de org-scoped override uses a synthetic organization_id. single_tenant stands
+# for the single-tenant targets, which all share the same effective values.
+de:
+  allocation_policies:
+    EAP:
+    - match: {}
+      thresholds:
+        downsample:
+          cluster_load: 50
+      max_threads: 16
+      policies:
+      - name: BytesScannedPerOrgRefPolicy
+        enforce: never
+      - name: ConcurrentQueriesPerOrgPolicy
+        enforce: never
+      - name: ConcurrentQueriesPerRefPolicy
+        enforce: never
+        limit: 100
+    - match:
+        organization_id:
+        - 1001
+      max_threads: 16
+      policies:
+      - name: BytesScannedPerOrgRefPolicy
+        limit: 5000000000000
+        enforce: pardon
+    - match:
+        referrer:
+        - subscriptions_executor
+        - subscription_processor.comparison_query
+        - subscription
+      remove:
+      - BytesScannedPerOrgRefPolicy
+      - ConcurrentQueriesPerOrgPolicy
+      - ConcurrentQueriesPerRefPolicy
+  storage_routing.enable_get_cluster_loadinfo: true
+  storage_routing.enable_allocation_policy_downsample: true
+single_tenant:
+  allocation_policies: {}
+  storage_routing.enable_get_cluster_loadinfo: false
+  storage_routing.enable_allocation_policy_downsample: false
+s4s2:
+  allocation_policies:
+    EAP:
+    - match: {}
+      max_threads: 64
+      policies:
+      - name: ConcurrentQueriesPerOrgPolicy
+        enforce: never
+  storage_routing.enable_get_cluster_loadinfo: true
+  storage_routing.enable_allocation_policy_downsample: true
+us:
+  allocation_policies:
+    EAP:
+    - match: {}
+      thresholds:
+        reject:
+          cluster_load: 200
+          concurrent_queries: 50
+        downsample:
+          cluster_load: 100
+      max_threads: 16
+      policies:
+      - name: BytesScannedPerOrgRefPolicy
+        enforce: never
+      - name: ConcurrentQueriesPerOrgPolicy
+        enforce: never
+      - name: ConcurrentQueriesPerRefPolicy
+        enforce: never
+        limit: 100
+    - match:
+        referrer:
+        - api.auth-token.events
+      thresholds:
+        reject:
+          cluster_load: 200
+          concurrent_queries: 50
+        downsample:
+          cluster_load: 100
+      max_threads: 16
+      policies:
+      - name: BytesScannedPerOrgRefPolicy
+        limit: 20000000000000
+    - match:
+        referrer:
+        - subscriptions_executor
+        - subscription_processor.comparison_query
+        - subscription
+      remove:
+      - BytesScannedPerOrgRefPolicy
+      - ConcurrentQueriesPerOrgPolicy
+      - ConcurrentQueriesPerRefPolicy
+    functions:
+    - match: {}
+      max_threads: 1
+    outcomes_cross_org_hourly:
+    - match: {}
+      max_threads: 16
+    outcomes_daily:
+    - match: {}
+      max_threads: 16
+    outcomes_hourly:
+    - match: {}
+      max_threads: 16
+    outcomes_raw:
+    - match: {}
+      max_threads: 16
+  storage_routing.enable_get_cluster_loadinfo: true
+  storage_routing.enable_allocation_policy_downsample: true
