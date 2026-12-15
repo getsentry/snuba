@@ -1,5 +1,143 @@
 # Changelog
 
+## 26.12.0
+
+### Breaking Changes 🛠
+
+- (clickhouse) Raise minimum ClickHouse version to 26.8 by @pbhandari with @sentry-junior in [#8832](https://github.com/getsentry/snuba/pull/8832)
+
+### New Features ✨
+
+#### Admin
+
+- Let sudo system queries record a revert window by @pbhandari and @onewland with @sentry-junior in [#8821](https://github.com/getsentry/snuba/pull/8821)
+- Add a dark theme by @ElioDiNino in [#8785](https://github.com/getsentry/snuba/pull/8785)
+- Restyle the admin's frame after Sentry by @ElioDiNino in [#8777](https://github.com/getsentry/snuba/pull/8777)
+- Add a re-run button to system query results by @onewland with @claude in [#8725](https://github.com/getsentry/snuba/pull/8725)
+
+#### Allocation Policies
+
+- Accept block-level max_threads in the option schema by @pbhandari with @sentry-junior in [#8825](https://github.com/getsentry/snuba/pull/8825)
+- Raise BytesScannedPolicy default limit to 4 TB by @dezzeddi in [#8730](https://github.com/getsentry/snuba/pull/8730)
+- Add ConcurrentQueriesPer*Policy by @dezzeddi in [#8712](https://github.com/getsentry/snuba/pull/8712)
+- Add BytesScannedPer*Policy with per-block settings by @dezzeddi in [#8691](https://github.com/getsentry/snuba/pull/8691)
+
+#### Deletes
+
+- Send the delete Sentry Logs in every region by @dezzeddi in [#8786](https://github.com/getsentry/snuba/pull/8786)
+- Send a Sentry Log for each stage of an issue delete by @dezzeddi in [#8732](https://github.com/getsentry/snuba/pull/8732)
+
+#### Eap
+
+- Allow block column setting jobs on eap_items_2_local by @onewland with @claude in [#8752](https://github.com/getsentry/snuba/pull/8752)
+- Honour and emit routing_hint on TimeSeries endpoint by @pbhandari in [#8754](https://github.com/getsentry/snuba/pull/8754)
+
+#### Storage Routing
+
+- Time cluster load lookups and cap the probe at 500ms by @volokluev with @sentry-junior in [#8789](https://github.com/getsentry/snuba/pull/8789)
+- Add dedicated downsample thresholds separate from reject by @pbhandari in [#8735](https://github.com/getsentry/snuba/pull/8735)
+
+#### Tracemetrics
+
+- Allow sentry.value filters on histograms by @k-fish with @claude and @sentry-junior in [#8830](https://github.com/getsentry/snuba/pull/8830)
+- Allow OTLP histogram metrics using bucket arrays by @k-fish with @cursoragent and @sentry-junior in [#8757](https://github.com/getsentry/snuba/pull/8757)
+
+#### Other
+
+- (subscriptions) Publish routing_hint with EAP subscription results by @pbhandari in [#8755](https://github.com/getsentry/snuba/pull/8755)
+
+### Bug Fixes 🐛
+
+#### Admin
+
+- Say why System Queries rejected a query by @aidtya with @claude in [#8801](https://github.com/getsentry/snuba/pull/8801)
+- Show Copy Tables to users with System Queries access by @ElioDiNino in [#8787](https://github.com/getsentry/snuba/pull/8787)
+- Use the region's querylog table in predefined queries by @aidtya with @claude in [#8794](https://github.com/getsentry/snuba/pull/8794)
+
+#### Eap
+
+- Use matchCaseInsensitive for case-insensitive REGEXP by @pbhandari with @sentry-junior in [#8831](https://github.com/getsentry/snuba/pull/8831)
+- Reject time window on DeleteTraceItems requests by @pbhandari in [#8827](https://github.com/getsentry/snuba/pull/8827)
+- Default GetTrace limit to 10k like other endpoints by @dezzeddi in [#8770](https://github.com/getsentry/snuba/pull/8770)
+- Apply virtual columns to coalesced reads of their name by @ElioDiNino with @sentry-junior in [#8739](https://github.com/getsentry/snuba/pull/8739)
+- Split cluster loadinfo SQL for ClickHouse 25.8 vs 26.8 by @pbhandari in [#8693](https://github.com/getsentry/snuba/pull/8693)
+
+#### Other
+
+- (api) Start Granian workers with spawn instead of fork by @ElioDiNino with @sentry-junior in [#8697](https://github.com/getsentry/snuba/pull/8697)
+- (ci) Drop fix-encoding-pragma hook removed in pre-commit-hooks v6 by @pbhandari with @sentry-junior in [#8817](https://github.com/getsentry/snuba/pull/8817)
+- (deletes) Rename the errors-path delete log project_id to project_ids by @dezzeddi in [#8775](https://github.com/getsentry/snuba/pull/8775)
+- (errors) Don't panic on invalid payloads shorter than 50 bytes by @pbhandari in [#8823](https://github.com/getsentry/snuba/pull/8823)
+- (export) Page ExportTraceItems in the same order as its ORDER BY by @billyvg with @claude in [#8822](https://github.com/getsentry/snuba/pull/8822)
+- (lw-deletes) Retry deletes on ClickHouse transport errors by @onewland with @sentry-junior in [#8750](https://github.com/getsentry/snuba/pull/8750)
+- (sentry) Load the idna codec before the SDK starts threads by @natemoo-re with @sentry-junior in [#8678](https://github.com/getsentry/snuba/pull/8678)
+- (tests) Wait for the scheduler's partition assignment (EAP-944) by @ElioDiNino in [#8721](https://github.com/getsentry/snuba/pull/8721)
+- (tracemetrics) Read OTLP histogram sums from sentry.value by @k-fish with @sentry-junior in [#8826](https://github.com/getsentry/snuba/pull/8826)
+- Don't generate random session ids for eap items by @elramen in [#8577](https://github.com/getsentry/snuba/pull/8577)
+
+### Internal Changes 🔧
+
+#### Admin
+
+- Show querylog results in the System Queries table by @ElioDiNino in [#8793](https://github.com/getsentry/snuba/pull/8793)
+- Remove Mantine and Bootstrap by @ElioDiNino in [#8784](https://github.com/getsentry/snuba/pull/8784)
+- Move the EAP and Operations pages to Scraps by @ElioDiNino in [#8783](https://github.com/getsentry/snuba/pull/8783)
+- Move the Snuba tool pages to Scraps by @ElioDiNino in [#8782](https://github.com/getsentry/snuba/pull/8782)
+- Move ClickHouse Tracing to Scraps by @ElioDiNino in [#8781](https://github.com/getsentry/snuba/pull/8781)
+- Move the ClickHouse pages to Scraps by @ElioDiNino in [#8780](https://github.com/getsentry/snuba/pull/8780)
+- Move the shared admin components to Scraps by @ElioDiNino in [#8779](https://github.com/getsentry/snuba/pull/8779)
+- Upgrade to React 19 and add Sentry's Scraps by @ElioDiNino in [#8776](https://github.com/getsentry/snuba/pull/8776)
+
+#### Allocation Policies
+
+- Move max_threads out of policies into match blocks by @pbhandari in [#8818](https://github.com/getsentry/snuba/pull/8818)
+- Remove old concurrency policies by @dezzeddi in [#8724](https://github.com/getsentry/snuba/pull/8724)
+- Remove BytesScannedRejectingPolicy by @dezzeddi in [#8723](https://github.com/getsentry/snuba/pull/8723)
+- Drop unused metrics from cluster LoadInfo by @pbhandari with @sentry-junior in [#8711](https://github.com/getsentry/snuba/pull/8711)
+- Remove BytesScannedWindow and DeleteConcurrentRateLimit policies by @dezzeddi in [#8694](https://github.com/getsentry/snuba/pull/8694)
+
+#### Deps
+
+- Bump getsentry/craft from 3.14.1 to 3.15.0 in the github-actions group by @dependabot in [#8834](https://github.com/getsentry/snuba/pull/8834)
+- Bump the github-actions group across 1 directory with 2 updates by @dependabot in [#8815](https://github.com/getsentry/snuba/pull/8815)
+- Bump https://github.com/pre-commit/pre-commit-hooks from v5.0.0 to 6.0.0 in the pre-commit group by @dependabot in [#8814](https://github.com/getsentry/snuba/pull/8814)
+- Bump astral-sh/setup-uv from 10.4.0 to 10.4.2 by @dependabot in [#8812](https://github.com/getsentry/snuba/pull/8812)
+- Bump actions/setup-node from 7.1.0 to 7.2.0 by @dependabot in [#8810](https://github.com/getsentry/snuba/pull/8810)
+- Cover every package ecosystem in Dependabot config by @ElioDiNino in [#8809](https://github.com/getsentry/snuba/pull/8809)
+- Bump yaml from 1.10.2 to 1.10.3 in /snuba/admin by @dependabot in [#8797](https://github.com/getsentry/snuba/pull/8797)
+- Bump cross-spawn from 7.0.6 to 7.1.2 in /snuba/admin by @ElioDiNino with @dependabot in [#8771](https://github.com/getsentry/snuba/pull/8771)
+- Bump devservices to 1.5.5 by @ElioDiNino with @sentry-junior in [#8749](https://github.com/getsentry/snuba/pull/8749)
+- Bump github/codeql-action/analyze from 3ea37a44b6e4e6847c46edae209410d258d548d1 to 38112626f97ac1fd7acf3df7ebca51f4677c1b38 by @dependabot in [#8744](https://github.com/getsentry/snuba/pull/8744)
+- Bump github/codeql-action/autobuild from 3ea37a44b6e4e6847c46edae209410d258d548d1 to 38112626f97ac1fd7acf3df7ebca51f4677c1b38 by @dependabot in [#8743](https://github.com/getsentry/snuba/pull/8743)
+- Bump github/codeql-action/init from 3ea37a44b6e4e6847c46edae209410d258d548d1 to 38112626f97ac1fd7acf3df7ebca51f4677c1b38 by @dependabot in [#8742](https://github.com/getsentry/snuba/pull/8742)
+- Bump astral-sh/setup-uv from 10.3.3 to 10.4.0 by @dependabot in [#8747](https://github.com/getsentry/snuba/pull/8747)
+- Bump actions/dependency-review-action from 5.0.0 to 5.0.1 by @dependabot in [#8741](https://github.com/getsentry/snuba/pull/8741)
+- Bump github/codeql-action/analyze from 0911ee96d2d6c8def97122c36c5cadd93829a4b4 to 3ea37a44b6e4e6847c46edae209410d258d548d1 by @dependabot in [#8709](https://github.com/getsentry/snuba/pull/8709)
+- Bump github/codeql-action/autobuild from 0911ee96d2d6c8def97122c36c5cadd93829a4b4 to 3ea37a44b6e4e6847c46edae209410d258d548d1 by @dependabot in [#8707](https://github.com/getsentry/snuba/pull/8707)
+- Bump github/codeql-action/init from 0911ee96d2d6c8def97122c36c5cadd93829a4b4 to 3ea37a44b6e4e6847c46edae209410d258d548d1 by @dependabot in [#8708](https://github.com/getsentry/snuba/pull/8708)
+
+#### Sentry
+
+- Run the sentry job on 2 shards without API changes by @joshuarli with @sentry-junior in [#8761](https://github.com/getsentry/snuba/pull/8761)
+- Run Sentry's snuba tests in one pytest invocation per shard by @joshuarli with @sentry-junior in [#8594](https://github.com/getsentry/snuba/pull/8594)
+
+#### Other
+
+- (clickhouse) Default CI and devservices to ClickHouse 26.8.36.3 by @joshuarli and @MeredithAnya with @sentry-junior in [#8790](https://github.com/getsentry/snuba/pull/8790)
+- (codeowners) Add owners-snuba to release workflow by @ElioDiNino in [#8816](https://github.com/getsentry/snuba/pull/8816)
+- (consumers) Remove the unused dlq-consumer (EAP-944) by @ElioDiNino in [#8690](https://github.com/getsentry/snuba/pull/8690)
+- (fixtures) Skip no-op DDL and truncates in the ClickHouse DB fixtures by @joshuarli with @sentry-junior in [#8763](https://github.com/getsentry/snuba/pull/8763)
+- (gocd) Wait on Required checks instead of each test job by @joshuarli with @sentry-junior in [#8769](https://github.com/getsentry/snuba/pull/8769)
+- (lw-deletions) Remove off-peak consumer backpressure by @onewland in [#8727](https://github.com/getsentry/snuba/pull/8727)
+- (rust) Bump pyo3 to 0.29 by @pbhandari with @sentry-junior in [#8828](https://github.com/getsentry/snuba/pull/8828)
+- (tests) Run the Python tests in parallel with pytest-xdist by @joshuarli with @sentry-junior and @getsantry in [#8764](https://github.com/getsentry/snuba/pull/8764)
+- Bump sentry-conventions to 0.38.0 by @getsentry-bot with @sentry-junior in [#8813](https://github.com/getsentry/snuba/pull/8813)
+- Bump sentry-kafka-schemas to 3.0.3 by @pbhandari with @sentry-junior in [#8788](https://github.com/getsentry/snuba/pull/8788)
+- Reland action-enforce-license-compliance bump for Sentry CLI v4 by @ElioDiNino with @sentry-junior in [#8808](https://github.com/getsentry/snuba/pull/8808)
+- Add a single Required checks job for branch protection by @joshuarli with @sentry-junior in [#8768](https://github.com/getsentry/snuba/pull/8768)
+- Bump sentry-conventions to 0.37.0 by @getsentry-bot with @sentry-junior in [#8759](https://github.com/getsentry/snuba/pull/8759)
+- Bump sentry-conventions to 0.34.0 by @getsentry-bot with @sentry-junior in [#8734](https://github.com/getsentry/snuba/pull/8734)
+
 ## 26.11.0
 
 ### New Features ✨
