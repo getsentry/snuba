@@ -2,7 +2,7 @@ import logging
 import os
 import traceback
 from collections.abc import Mapping, Sequence
-from typing import Any, cast
+from typing import Any
 
 import simplejson
 
@@ -78,7 +78,7 @@ def _update_job_status_if_async(job_id: str, job_status: JobStatus) -> JobStatus
 
 
 def get_job_status(job_id: str) -> JobStatus:
-    redis_status = cast(bytes | None, _redis_client.get(name=_build_job_status_key(job_id)))
+    redis_status = _redis_client.get(name=_build_job_status_key(job_id))
     status = _update_job_status_if_async(
         job_id,
         JobStatus(redis_status.decode("utf-8")) if redis_status else JobStatus.NOT_STARTED,
@@ -141,12 +141,11 @@ def run_job(job_spec: JobSpec) -> JobStatus:
 
 
 def view_job_logs(job_id: str) -> Sequence[str]:
-    job_logs_length = cast(int, _redis_client.llen(name=_build_job_log_key(job_id)))
+    job_logs_length = _redis_client.llen(name=_build_job_log_key(job_id))
     if job_logs_length == 0:
         return []
     assert job_logs_length <= MANUAL_JOB_LOG_MAX_LINES, "Job logs are too long to display"
-    job_logs = cast(
-        list[bytes],
-        _redis_client.lrange(name=_build_job_log_key(job_id), start=0, end=job_logs_length - 1),
+    job_logs = _redis_client.lrange(
+        name=_build_job_log_key(job_id), start=0, end=job_logs_length - 1
     )
     return [log.decode("utf-8") for log in job_logs]

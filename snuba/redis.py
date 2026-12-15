@@ -62,17 +62,14 @@ def _initialize_redis_cluster(config: settings.RedisClusterConfig) -> RedisClien
         startup_nodes = config["cluster_startup_nodes"]
         if startup_nodes is None:
             startup_nodes = [{"host": config["host"], "port": config["port"]}]
-        startup_cluster_nodes = [ClusterNode(n["host"], n["port"]) for n in startup_nodes]  # type: ignore[no-untyped-call]
-        return cast(
-            RedisCluster,
-            RetryingRedisCluster(
-                startup_nodes=startup_cluster_nodes,
-                socket_keepalive=True,
-                password=config["password"],
-                max_connections_per_node=True,
-                reinitialize_steps=config["reinitialize_steps"],
-                socket_timeout=config.get("socket_timeout", settings.REDIS_SOCKET_TIMEOUT),
-            ),
+        startup_cluster_nodes = [ClusterNode(n["host"], n["port"]) for n in startup_nodes]
+        return RetryingRedisCluster(
+            startup_nodes=startup_cluster_nodes,
+            socket_keepalive=True,
+            password=config["password"],
+            max_connections_per_node=True,
+            reinitialize_steps=config["reinitialize_steps"],
+            socket_timeout=config.get("socket_timeout", settings.REDIS_SOCKET_TIMEOUT),
         )
     return SingleNodeRedis(
         _retries=2,

@@ -366,7 +366,7 @@ class TestSnQLApi(BaseApiTest):
 
         hsh = "0" * 32
         group_id = int(hsh[:16], 16)
-        pipeline_mock.side_effect = ClusterDownError("stuff")  # type: ignore[no-untyped-call]
+        pipeline_mock.side_effect = ClusterDownError("stuff")
         response = self.post(
             "/events/snql",
             data=json.dumps(

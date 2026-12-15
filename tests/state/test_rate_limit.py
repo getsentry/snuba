@@ -4,7 +4,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -197,9 +197,7 @@ class TestRateLimit:
         bucket = f"{state.ratelimit_prefix}{params.bucket}"
 
         def count() -> int:
-            return cast(
-                int, get_redis_client(RedisClientKey.RATE_LIMITER).zcount(bucket, "-inf", "+inf")
-            )
+            return int(get_redis_client(RedisClientKey.RATE_LIMITER).zcount(bucket, "-inf", "+inf"))
 
         with rate_limit(params):
             assert count() == 1
@@ -220,7 +218,7 @@ class TestRateLimit:
         with rate_limit(params):
             pass
 
-        ttl = cast(int, get_redis_client(RedisClientKey.RATE_LIMITER).ttl(bucket))
+        ttl = get_redis_client(RedisClientKey.RATE_LIMITER).ttl(bucket)
         assert 0 < ttl <= 3600 + 60 + 1
 
 

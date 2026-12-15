@@ -11,7 +11,6 @@ from functools import partial
 from typing import (
     Any,
     TypeVar,
-    cast,
 )
 
 import simplejson as json
@@ -522,7 +521,7 @@ class ReplacerWorker:
         self._reset_offset_check(key)
 
         if key not in self.__last_offset_processed_per_partition:
-            processed_offset = cast(bytes | None, redis_client.get(key))
+            processed_offset = redis_client.get(key)
             try:
                 self.__last_offset_processed_per_partition[key] = (
                     -1 if processed_offset is None else int(processed_offset)

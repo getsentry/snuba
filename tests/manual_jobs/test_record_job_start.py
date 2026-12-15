@@ -1,4 +1,3 @@
-from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -17,6 +16,6 @@ def test_record_job_start_time_correctly() -> None:
         mock_datetime.utcnow.return_value.isoformat.return_value = "2024-10-23T01:12:23.456789"
         run_job(job_spec)
         assert (
-            cast(bytes, _redis_client.get(name=_build_start_time_key(JOB_ID))).decode()
+            _redis_client.get(name=_build_start_time_key(JOB_ID)).decode()
             == "2024-10-23T01:12:23.456789"
         )

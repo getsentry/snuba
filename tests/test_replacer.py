@@ -158,7 +158,7 @@ class TestReplacer:
 
     def test_latest_replacement_time_by_projects(self) -> None:
         project_ids = [1, 2, 3]
-        p = redis_client.pipeline()  # type: ignore[no-untyped-call]
+        p = redis_client.pipeline()
 
         exclude_groups_keys = [
             ProjectsQueryFlags._build_project_exclude_groups_key_and_type_key(

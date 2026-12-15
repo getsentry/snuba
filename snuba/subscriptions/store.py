@@ -1,7 +1,6 @@
 import abc
 import time
 from collections.abc import Iterable
-from typing import cast
 from uuid import UUID
 
 from snuba import environment
@@ -56,14 +55,13 @@ class RedisSubscriptionDataStore(SubscriptionDataStore):
         Stores subscription data in Redis. Will overwrite any existing
         subscriptions with the same id.
         """
-        # redis-py types hash fields and values as str, but sends bytes unchanged.
-        self.client.hset(self.__key, key.hex.encode("utf-8"), self.codec.encode(data))  # type: ignore[arg-type]
+        self.client.hset(self.__key, key.hex.encode("utf-8"), self.codec.encode(data))
 
     def delete(self, key: UUID) -> None:
         """
         Removes a subscription from the Redis store.
         """
-        self.client.hdel(self.__key, key.hex.encode("utf-8"))  # type: ignore[arg-type]
+        self.client.hdel(self.__key, key.hex.encode("utf-8"))
 
     def all(self) -> Iterable[tuple[UUID, SubscriptionData]]:
         """
@@ -73,7 +71,7 @@ class RedisSubscriptionDataStore(SubscriptionDataStore):
         start = time.time()
         res = [
             (UUID(key.decode("utf-8")), self.codec.decode(val))
-            for key, val in cast(dict[bytes, bytes], self.client.hgetall(self.__key)).items()
+            for key, val in self.client.hgetall(self.__key).items()
         ]
         fetch_time = time.time() - start
 
