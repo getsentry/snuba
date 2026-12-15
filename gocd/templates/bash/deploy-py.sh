@@ -39,6 +39,7 @@ IMAGE_TAG="${GO_REVISION_SNUBA_REPO}"
   --container-name="querylog-consumer" \
   --container-name="replays-consumer" \
   --container-name="transactions-consumer-new" \
+  --container-name="uptime-results-consumer" \
 && k8s-deploy \
   --label-selector="${LABEL_SELECTOR}" \
   --image="us-docker.pkg.dev/sentryio/snuba-mr/image:${IMAGE_TAG}" \
