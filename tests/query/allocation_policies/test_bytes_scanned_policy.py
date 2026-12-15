@@ -106,11 +106,11 @@ def test_base_without_key_cannot_be_built() -> None:
 @pytest.mark.redis_db
 def test_rejects_once_limit_is_scanned() -> None:
     policy = _policy()
-    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
+    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None)
     assert allowance.can_run
 
     assert _scan(policy, TENANT_IDS, LIMIT) == LIMIT
-    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
+    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None)
     assert not allowance.can_run
     assert allowance.quota_used == LIMIT
     assert allowance.rejection_threshold == LIMIT
@@ -145,8 +145,8 @@ def test_key_by(
 ) -> None:
     policy = _policy(key_by=key_by)
     _scan(policy, TENANT_IDS, LIMIT)
-    assert not policy.get_quota_allowance(same_key, QUERY_ID).can_run
-    assert policy.get_quota_allowance(other_key, QUERY_ID).can_run
+    assert not policy.get_quota_allowance(same_key, QUERY_ID, routing_context=None).can_run
+    assert policy.get_quota_allowance(other_key, QUERY_ID, routing_context=None).can_run
 
 
 @pytest.mark.parametrize(
@@ -186,15 +186,15 @@ def test_different_windows_count_separately() -> None:
     short = _policy(key_by="ref", time_window_minutes=10)
     long = _policy(key_by="ref", time_window_minutes=60)
     _scan(short, TENANT_IDS, LIMIT)
-    assert not short.get_quota_allowance(TENANT_IDS, QUERY_ID).can_run
-    assert long.get_quota_allowance(TENANT_IDS, QUERY_ID).can_run
+    assert not short.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None).can_run
+    assert long.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None).can_run
 
 
 @pytest.mark.redis_db
 def test_rejection_suggestion_names_window() -> None:
     policy = _policy(time_window_minutes=2)
     _scan(policy, TENANT_IDS, LIMIT)
-    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
+    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None)
     assert not allowance.can_run
     assert "2 minutes" in allowance.suggestion
 
@@ -204,8 +204,8 @@ def test_per_key_policies_count_separately() -> None:
     org_ref = _policy(key_by="org_ref")
     org = _policy(key_by="org", limit=LIMIT * 10)
     _scan(org_ref, TENANT_IDS, LIMIT)
-    assert not org_ref.get_quota_allowance(TENANT_IDS, QUERY_ID).can_run
-    assert org.get_quota_allowance(TENANT_IDS, QUERY_ID).can_run
+    assert not org_ref.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None).can_run
+    assert org.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None).can_run
 
 
 @pytest.mark.parametrize(
@@ -219,7 +219,9 @@ def test_per_key_policies_count_separately() -> None:
 )
 @pytest.mark.redis_db
 def test_missing_tenant_id_rejects(key_by: str, tenant_ids: dict[str, str | int]) -> None:
-    allowance = _policy(key_by=key_by).get_quota_allowance(tenant_ids, QUERY_ID)
+    allowance = _policy(key_by=key_by).get_quota_allowance(
+        tenant_ids, QUERY_ID, routing_context=None
+    )
     assert not allowance.can_run
     assert allowance.explanation["__name__"] == "InvalidTenantsForAllocationPolicy"
 
@@ -229,16 +231,19 @@ def test_cross_org_query_is_skipped() -> None:
     policy = _policy()
     tenant_ids: dict[str, str | int] = {"cross_org_query": 1, "referrer": "some_referrer"}
     assert _scan(policy, tenant_ids, LIMIT * 100) == 0
-    assert policy.get_quota_allowance(tenant_ids, QUERY_ID).can_run
+    assert policy.get_quota_allowance(tenant_ids, QUERY_ID, routing_context=None).can_run
 
 
 @pytest.mark.redis_db
 def test_timeout_counts_share_of_limit() -> None:
     policy = _policy(timeout_penalty=0.5)
     assert _timeout(policy, TENANT_IDS) == LIMIT // 2
-    assert policy.get_quota_allowance(TENANT_IDS, QUERY_ID).quota_used == LIMIT // 2
+    assert (
+        policy.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None).quota_used
+        == LIMIT // 2
+    )
     _timeout(policy, TENANT_IDS)
-    assert not policy.get_quota_allowance(TENANT_IDS, QUERY_ID).can_run
+    assert not policy.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None).can_run
 
 
 @pytest.mark.redis_db
@@ -250,7 +255,7 @@ def test_other_errors_count_nothing() -> None:
         TENANT_IDS, QUERY_ID, QueryResultOrError(query_result=None, error=error)
     )
     assert recorded == 0
-    assert policy.get_quota_allowance(TENANT_IDS, QUERY_ID).quota_used == 0
+    assert policy.get_quota_allowance(TENANT_IDS, QUERY_ID, routing_context=None).quota_used == 0
 
 
 @pytest.mark.parametrize(
@@ -300,7 +305,7 @@ def test_enforce_over_limit(
     allowance, so check what they will see, not just can_run."""
     policy = _policy(enforce=enforce, thresholds=THRESHOLDS)
     _scan(policy, TENANT_IDS, LIMIT)
-    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID, load_info)
+    allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID, load_info, routing_context=None)
     assert allowance.can_run is can_run
     assert allowance.decision(policy, load_info) is decision
 

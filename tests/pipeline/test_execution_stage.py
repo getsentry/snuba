@@ -1,4 +1,5 @@
 import uuid
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -51,7 +52,7 @@ class MockAllocationPolicy(AllocationPolicy):
         return []
 
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,
