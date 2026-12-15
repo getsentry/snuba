@@ -1,13 +1,15 @@
-#!/bin/bash
+#!/bin/sh
+set -eu
 
-eval $(regions-project-env-vars --region="${SENTRY_REGION}")
+env_vars=$(regions-project-env-vars --region="${SENTRY_REGION}")
+eval "${env_vars}"
 
-IMAGE_TAG="${GO_REVISION_SNUBA_REPO}"
+IMAGE="us-docker.pkg.dev/sentryio/snuba-mr/image:${GO_REVISION_SNUBA_REPO}"
 
-/devinfra/scripts/get-cluster-credentials \
-&& k8s-deploy \
-  --label-selector="${LABEL_SELECTOR}" \
-  --image="us-docker.pkg.dev/sentryio/snuba-mr/image:${IMAGE_TAG}" \
+/devinfra/scripts/get-cluster-credentials
+
+# Containers of the Deployments that every code deploy updates.
+set -- \
   --container-name="snuba" \
   --container-name="eap-items-subscriptions-executor" \
   --container-name="eap-items-subscriptions-scheduler" \
@@ -39,15 +41,31 @@ IMAGE_TAG="${GO_REVISION_SNUBA_REPO}"
   --container-name="querylog-consumer" \
   --container-name="replays-consumer" \
   --container-name="transactions-consumer-new" \
-  --container-name="uptime-results-consumer" \
-&& k8s-deploy \
-  --label-selector="${LABEL_SELECTOR}" \
-  --image="us-docker.pkg.dev/sentryio/snuba-mr/image:${IMAGE_TAG}" \
-  --type="cronjob" \
-  --container-name="optimize" \
-  --container-name="cleanup" \
-&& k8s-deploy \
-  --label-selector="${LABEL_SELECTOR}" \
-  --image="us-docker.pkg.dev/sentryio/snuba-mr/image:${IMAGE_TAG}" \
-  --type="rollout" \
-  --container-name="api"
+  --container-name="uptime-results-consumer"
+
+deploy() {
+  k8s-deploy --label-selector="${LABEL_SELECTOR}" --image="${IMAGE}" "$@"
+}
+
+deploy_cronjobs() {
+  deploy --type="cronjob" --container-name="optimize" --container-name="cleanup" "$@"
+}
+
+if [ "${ARGOCD_ONLY:-}" = "true" ]; then
+# k8s-deploy commits the image to materialized-ops and waits for ArgoCD.
+# ARGOCD_ONLY can't deploy Rollouts, so the api goes out through the
+# snuba-api-production Deployment that the Rollout's workloadRef points at,
+# and Argo Rollouts runs its canary steps from there. The two waits add up to
+# 35 minutes, inside the 2400 deploy-primary job timeout.
+  : "${DEPLOY_CRONJOBS:?}"
+  deploy --wait-timeout-mins=25 "$@" --container-name="api"
+# A selector that matches nothing fails in ARGOCD_ONLY, so the pipeline
+# sets DEPLOY_CRONJOBS=false where no CronJob matches.
+  if [ "${DEPLOY_CRONJOBS}" = "true" ]; then
+    deploy_cronjobs --wait-timeout-mins=10
+  fi
+else
+  deploy "$@"
+  deploy_cronjobs
+  deploy --type="rollout" --container-name="api"
+fi

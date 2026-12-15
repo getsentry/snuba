@@ -40,6 +40,21 @@ local migrate_stage(stage_name, region) = [
   },
 ];
 
+// Code deploys in these regions commit the image to materialized-ops and wait
+// for ArgoCD instead of patching the cluster. Turn on ArgoCD auto-sync for the
+// region's snuba app before adding a region here. DEPLOY_CRONJOBS is false
+// where no CronJob matches the job's label selector, since ARGOCD_ONLY fails a
+// selector that matches nothing.
+local argocd_env(region, deploy_cronjobs) =
+  if region == 's4s2' then
+    {
+      ARGOCD_ONLY: 'true',
+      ARGOCD_SERVICE: 'snuba',
+      DEPLOY_CRONJOBS: if deploy_cronjobs then 'true' else 'false',
+    }
+  else
+    {};
+
 local saas_datadog_monitor_ids = {
   us: '311884335 311884334',
   de: '311884404 311884405',
@@ -119,7 +134,7 @@ local deploy_canary_stage(region) =
                 DATADOG_APP_KEY: '{{SECRET:[devinfra][sentry_datadog_app_key]}}',
                 DATADOG_MONITOR_IDS: saas_datadog_monitor_ids[region],
                 LABEL_SELECTOR: 'service=snuba,is_canary=true',
-              },
+              } + argocd_env(region, false),
               tasks: [
                 gocdtasks.script(importstr '../bash/deploy-py.sh'),
                 gocdtasks.script(importstr '../bash/canary-ddog-health-check.sh'),
@@ -144,7 +159,7 @@ local deploy_canary_stage(region) =
                 DATADOG_APP_KEY: '{{SECRET:[devinfra][sentry_datadog_app_key]}}',
                 DATADOG_MONITOR_IDS: saas_datadog_monitor_ids[region],
                 LABEL_SELECTOR: 'service=snuba,is_canary=true',
-              },
+              } + argocd_env(region, false),
               tasks: [
                 gocdtasks.script(importstr '../bash/deploy-py.sh'),
                 gocdtasks.script(importstr '../bash/canary-ddog-health-check.sh'),
@@ -221,7 +236,7 @@ function(region) {
             elastic_profile_id: 'snuba',
             environment_variables: {
               LABEL_SELECTOR: 'service=snuba',
-            },
+            } + argocd_env(region, !getsentry.is_st(region)),
             tasks: [
               gocdtasks.script(importstr '../bash/deploy-py.sh'),
             ],
