@@ -61,7 +61,7 @@ PASSTHROUGH = {"PassthroughPolicy": "passthrough"}
 EAP_NEVER = {
     "BytesScannedPerOrgRefPolicy": NEVER,
     "ConcurrentQueriesPerOrgPolicy": NEVER,
-    "ConcurrentQueriesPerRefPolicy": NEVER,
+    "ConcurrentQueriesPerOrgRefPolicy": NEVER,
 }
 
 # Storages whose entries the PR removes. They resolve to a passthrough policy

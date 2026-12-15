@@ -1,5 +1,5 @@
 # Effective snuba options per target from getsentry/sentry-options-automator#11121
-# (d2d08bc7fc0d92e829de59af4ce67372b942c629), with default merged in.
+# (8514d0a68ebd62f22c07acd925a2c1d909548c2b), with default merged in.
 # single_tenant stands for the single-tenant targets, which all share the same
 # effective values.
 de:
@@ -15,7 +15,7 @@ de:
         enforce: never
       - name: ConcurrentQueriesPerOrgPolicy
         enforce: never
-      - name: ConcurrentQueriesPerRefPolicy
+      - name: ConcurrentQueriesPerOrgRefPolicy
         enforce: never
         limit: 100
     - match:
@@ -26,7 +26,7 @@ de:
       remove:
       - BytesScannedPerOrgRefPolicy
       - ConcurrentQueriesPerOrgPolicy
-      - ConcurrentQueriesPerRefPolicy
+      - ConcurrentQueriesPerOrgRefPolicy
   storage_routing.enable_get_cluster_loadinfo: true
   storage_routing.enable_allocation_policy_downsample: true
 single_tenant:
@@ -56,7 +56,7 @@ us:
         enforce: never
       - name: ConcurrentQueriesPerOrgPolicy
         enforce: never
-      - name: ConcurrentQueriesPerRefPolicy
+      - name: ConcurrentQueriesPerOrgRefPolicy
         enforce: never
         limit: 100
     - match:
@@ -81,7 +81,7 @@ us:
       remove:
       - BytesScannedPerOrgRefPolicy
       - ConcurrentQueriesPerOrgPolicy
-      - ConcurrentQueriesPerRefPolicy
+      - ConcurrentQueriesPerOrgRefPolicy
     functions:
     - match: {}
       max_threads: 1
