@@ -1,0 +1,21 @@
+version: v1
+kind: readable_storage
+name: querylog_daily
+storage:
+  key: querylog_daily
+  set_key: querylog
+readiness_state: partial
+schema:
+  columns:
+    [
+      { name: timestamp, type: DateTime },
+      { name: dataset, type: String, args: { schema_modifiers: [low_cardinality] } },
+      { name: referrer, type: String, args: { schema_modifiers: [low_cardinality] } },
+      { name: status, type: String, args: { schema_modifiers: [low_cardinality] } },
+      { name: organization, type: UInt, args: { size: 64 } },
+      { name: bytes_scanned, type: UInt, args: { size: 64 } },
+      { name: query_count, type: UInt, args: { size: 64 } },
+      { name: refreshed_at, type: DateTime },
+    ]
+  local_table_name: querylog_bytes_scanned_daily_local
+  dist_table_name: querylog_bytes_scanned_daily_dist
