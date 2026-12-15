@@ -42,7 +42,7 @@ class Enforce(StrEnum):
 
     @property
     def is_enforced(self) -> bool:
-        return self is not Enforce.NEVER
+        return self in (Enforce.ALWAYS, Enforce.PARDON)
 
     @property
     def is_pardonable(self) -> bool:
