@@ -52,7 +52,7 @@ class Enforce(StrEnum):
         its rejections are recorded as pardoned or rejected, which shows how
         much load it would turn away if we enforced it.
         """
-        return self is not Enforce.ALWAYS
+        return self in (Enforce.PARDON, Enforce.NEVER)
 
 
 class BytesScannedPolicy(AllocationPolicy):
