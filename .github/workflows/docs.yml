@@ -5,6 +5,11 @@ on:
     branches:
       - master
 
+# Serialize deploys: concurrent runs race on the force-push to gh-pages.
+concurrency:
+  group: docs-gh-pages
+  cancel-in-progress: false
+
 jobs:
   docs:
     name: Sphinx
