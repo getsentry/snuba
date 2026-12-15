@@ -77,11 +77,11 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
 
     @property
     def is_enforced(self) -> bool:
-        return self._enforce is not Enforce.NEVER
+        return self._enforce.is_enforced
 
     @property
     def is_pardonable(self) -> bool:
-        return self._enforce is Enforce.PARDON
+        return self._enforce.is_pardonable
 
     # Abstract hook of the old AllocationPolicy base. Refactor once the old dynamic
     # policy config is removed.

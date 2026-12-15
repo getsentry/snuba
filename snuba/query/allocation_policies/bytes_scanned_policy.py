@@ -40,6 +40,20 @@ class Enforce(StrEnum):
     PARDON = "pardon"
     NEVER = "never"
 
+    @property
+    def is_enforced(self) -> bool:
+        return self is not Enforce.NEVER
+
+    @property
+    def is_pardonable(self) -> bool:
+        """Whether a rejection goes through the idle-pardon check.
+
+        Includes NEVER: the policy never rejects, but we still run the check so
+        its rejections are recorded as pardoned or rejected, which shows how
+        much load it would turn away if we enforced it.
+        """
+        return self is not Enforce.ALWAYS
+
 
 class BytesScannedPolicy(AllocationPolicy):
     """Rejects queries once a key has scanned `limit` bytes in a sliding `time_window_minutes`.
@@ -95,11 +109,11 @@ class BytesScannedPolicy(AllocationPolicy):
 
     @property
     def is_enforced(self) -> bool:
-        return self._enforce is not Enforce.NEVER
+        return self._enforce.is_enforced
 
     @property
     def is_pardonable(self) -> bool:
-        return self._enforce is Enforce.PARDON
+        return self._enforce.is_pardonable
 
     def _quota(self, key: str) -> Quota:
         return Quota(
