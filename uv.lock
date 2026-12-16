@@ -1115,13 +1115,13 @@ wheels = [
 
 [[package]]
 name = "sentry-redis-tools"
-version = "0.5.1"
+version = "0.6.0"
 source = { registry = "https://pypi.devinfra.sentry.io/simple" }
 dependencies = [
     { name = "redis" },
 ]
 wheels = [
-    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_redis_tools-0.5.1-py2.py3-none-any.whl", hash = "sha256:1ea34c1a8d735ea1044eb661457157f9212b1411ca31e73acf66f8cb0c9cf9a0" },
+    { url = "https://pypi.devinfra.sentry.io/wheels/sentry_redis_tools-0.6.0-py2.py3-none-any.whl", hash = "sha256:5124e84de5a8829025f86f759ca32b0c10e024f0673a72a1f0bfe2d54dcd1cd4" },
 ]
 
 [[package]]
@@ -1313,7 +1313,7 @@ requires-dist = [
     { name = "sentry-kafka-schemas", specifier = ">=3.0.3" },
     { name = "sentry-options", specifier = ">=1.2.1" },
     { name = "sentry-protos", specifier = ">=0.130.0" },
-    { name = "sentry-redis-tools", specifier = ">=0.5.1" },
+    { name = "sentry-redis-tools", specifier = ">=0.6.0" },
     { name = "sentry-relay", specifier = ">=0.9.25" },
     { name = "sentry-sdk", specifier = ">=2.74.0" },
     { name = "sentry-usage-accountant", specifier = ">=0.0.11" },
