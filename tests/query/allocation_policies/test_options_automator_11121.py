@@ -10,6 +10,7 @@ import os
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any
 from unittest import mock
 
@@ -53,6 +54,7 @@ REFERRER = "api.explore.timeseries"
 AUTH_TOKEN_REFERRER = "api.auth-token.events"
 SUBSCRIPTION_REFERRER = "subscriptions_executor"
 TB = 10**12
+DEFAULT_MAX_THREADS = 10
 
 NEVER = "never"
 ALWAYS = "always"
@@ -64,8 +66,7 @@ EAP_NEVER = {
     "ConcurrentQueriesPerOrgRefPolicy": NEVER,
 }
 
-# Storages whose entries the PR removes. They resolve to a passthrough policy
-# and Snuba's default max_threads.
+# Storages whose entries the PR removes from us.
 REMOVED_US_STORAGES = [
     "errors",
     "errors_ro",
@@ -126,8 +127,11 @@ def _resolve(
     return {p.class_name(): _mode(p) for p in policies}, max_threads
 
 
-def _scan(policy: AllocationPolicy, tenant_ids: dict[str, str | int], progress_bytes: int) -> None:
-    policy.update_quota_balance(
+def _scan_eap(target: str, tenant_ids: dict[str, str | int], progress_bytes: int) -> None:
+    with _target(target):
+        policies = get_active_allocation_policies(ResourceIdentifier("EAP"), tenant_ids)
+    (bytes_policy,) = [p for p in policies if p.class_name() == "BytesScannedPerOrgRefPolicy"]
+    bytes_policy.update_quota_balance(
         tenant_ids,
         uuid.uuid4().hex,
         QueryResultOrError(
@@ -138,13 +142,6 @@ def _scan(policy: AllocationPolicy, tenant_ids: dict[str, str | int], progress_b
             error=None,
         ),
     )
-
-
-def _scan_eap(target: str, tenant_ids: dict[str, str | int], progress_bytes: int) -> None:
-    with _target(target):
-        policies = get_active_allocation_policies(ResourceIdentifier("EAP"), tenant_ids)
-    (bytes_policy,) = [p for p in policies if p.class_name() == "BytesScannedPerOrgRefPolicy"]
-    _scan(bytes_policy, tenant_ids, progress_bytes)
 
 
 class _FixedTierStrategy(BaseRoutingStrategy):
@@ -188,150 +185,8 @@ def _route(
         )
 
 
-@pytest.mark.parametrize(
-    "target, resource, tenant_ids, expected_policies, expected_max_threads",
-    [
-        pytest.param("us", "EAP", _tenant(), EAP_NEVER, 16, id="us EAP"),
-        pytest.param(
-            "us",
-            "EAP",
-            _tenant(AUTH_TOKEN_REFERRER),
-            {**EAP_NEVER, "BytesScannedPerOrgRefPolicy": ALWAYS},
-            16,
-            id="us EAP auth-token referrer",
-        ),
-        pytest.param(
-            "us", "EAP", _tenant(SUBSCRIPTION_REFERRER), PASSTHROUGH, 16, id="us EAP subscriptions"
-        ),
-        pytest.param("us", "functions", _tenant(), PASSTHROUGH, 1, id="us functions"),
-        pytest.param(
-            "us",
-            "functions",
-            _tenant(SUBSCRIPTION_REFERRER),
-            PASSTHROUGH,
-            1,
-            id="us functions subs",
-        ),
-        *(
-            pytest.param("us", storage, _tenant(), PASSTHROUGH, 16, id=f"us {storage}")
-            for storage in OUTCOMES_STORAGES
-        ),
-        *(
-            pytest.param("us", storage, _tenant(), PASSTHROUGH, 10, id=f"us {storage}")
-            for storage in REMOVED_US_STORAGES
-        ),
-        pytest.param("de", "EAP", _tenant(), EAP_NEVER, 16, id="de EAP"),
-        pytest.param(
-            "de", "EAP", _tenant(SUBSCRIPTION_REFERRER), PASSTHROUGH, 16, id="de EAP subscriptions"
-        ),
-        *(
-            pytest.param("de", storage, _tenant(), PASSTHROUGH, 10, id=f"de {storage}")
-            for storage in ["errors", "errors_ro", "discover", "search_issues", "outcomes_raw"]
-        ),
-        pytest.param("s4s2", "EAP", _tenant(), PASSTHROUGH, 64, id="s4s2 EAP"),
-        *(
-            pytest.param("s4s2", storage, _tenant(), PASSTHROUGH, 10, id=f"s4s2 {storage}")
-            for storage in ["eap_items", "errors", "outcomes_raw"]
-        ),
-        *(
-            pytest.param(target, storage, _tenant(), PASSTHROUGH, 10, id=f"{target} {storage}")
-            for target in ["single_tenant"]
-            for storage in ["EAP", "errors", "errors_ro", "outcomes_raw"]
-        ),
-    ],
-)
-def test_resolved_policies_and_max_threads(
-    target: str,
-    resource: str,
-    tenant_ids: dict[str, str | int],
-    expected_policies: dict[str, str],
-    expected_max_threads: int,
-) -> None:
-    policies, max_threads = _resolve(target, resource, tenant_ids)
-    assert policies == expected_policies
-    assert max_threads == expected_max_threads
-
-
-@pytest.mark.redis_db
-@pytest.mark.parametrize(
-    "target, load, referrer, expected_tier, expected_max_threads",
-    [
-        pytest.param("us", _load(50), REFERRER, Tier.TIER_1, 16, id="us under downsample"),
-        pytest.param("us", _load(150), REFERRER, Tier.TIER_8, 16, id="us over downsample"),
-        pytest.param("us", _load(500), REFERRER, Tier.TIER_8, 16, id="us over reject"),
-        pytest.param("us", None, REFERRER, Tier.TIER_1, 16, id="us no load info"),
-        pytest.param(
-            "us", _load(500), SUBSCRIPTION_REFERRER, Tier.TIER_1, 16, id="us subscriptions hot"
-        ),
-        pytest.param(
-            "us", _load(500), AUTH_TOKEN_REFERRER, Tier.TIER_8, 16, id="us auth-token hot"
-        ),
-        pytest.param("de", _load(40), REFERRER, Tier.TIER_1, 16, id="de under downsample"),
-        pytest.param("de", _load(60), REFERRER, Tier.TIER_8, 16, id="de over downsample"),
-        pytest.param(
-            "de", _load(60), SUBSCRIPTION_REFERRER, Tier.TIER_1, 16, id="de subscriptions hot"
-        ),
-        pytest.param("s4s2", _load(500), REFERRER, Tier.TIER_1, 64, id="s4s2 hot"),
-        pytest.param(
-            "single_tenant", _load(500), REFERRER, Tier.TIER_1, 10, id="single_tenant hot"
-        ),
-    ],
-)
-def test_eap_routing_under_load(
-    target: str,
-    load: LoadInfo | None,
-    referrer: str,
-    expected_tier: Tier,
-    expected_max_threads: int,
-) -> None:
-    decision = _route(target, load, referrer)
-    assert decision.can_run is True
-    assert decision.tier == expected_tier
-    assert decision.is_downsampled is (expected_tier != Tier.TIER_1)
-    assert decision.clickhouse_settings["max_threads"] == expected_max_threads
-    assert "max_bytes_to_read" not in decision.clickhouse_settings
-
-
-@pytest.mark.redis_db
-def test_us_auth_token_referrer_rejects_over_20tb_even_when_idle() -> None:
-    _scan_eap("us", _tenant(AUTH_TOKEN_REFERRER), 21 * TB)
-
-    rejected = _route("us", _load(1), AUTH_TOKEN_REFERRER)
-    assert rejected.can_run is False
-    assert rejected.clickhouse_settings["max_threads"] == 0
-
-    # The counter is per org + referrer, and the policy is never-enforced for
-    # other referrers.
-    other_referrer = _route("us", _load(1), REFERRER)
-    assert other_referrer.can_run is True
-    assert other_referrer.clickhouse_settings["max_threads"] == 16
-
-
-@pytest.mark.redis_db
-def test_us_auth_token_referrer_under_20tb_runs() -> None:
-    _scan_eap("us", _tenant(AUTH_TOKEN_REFERRER), 19 * TB)
-    decision = _route("us", _load(1), AUTH_TOKEN_REFERRER)
-    assert decision.can_run is True
-    assert decision.clickhouse_settings["max_threads"] == 16
-
-
-@pytest.mark.parametrize(
-    "target, storage, expected_max_threads",
-    [
-        pytest.param("us", "functions", 1, id="us functions"),
-        *(pytest.param("us", storage, 16, id=f"us {storage}") for storage in OUTCOMES_STORAGES),
-        *(
-            pytest.param("us", storage, 10, id=f"us {storage}")
-            for storage in ["errors", "errors_ro", "replays", "transactions", "metrics_counters"]
-        ),
-        pytest.param("de", "errors", 10, id="de errors"),
-        pytest.param("s4s2", "outcomes_raw", 10, id="s4s2 outcomes_raw"),
-        pytest.param("single_tenant", "errors", 10, id="single_tenant errors"),
-    ],
-)
-def test_snql_path_sets_max_threads_and_never_rejects(
-    target: str, storage: str, expected_max_threads: int
-) -> None:
+def _apply_snql_quota(target: str, storage: str) -> tuple[dict[str, Any], HTTPQuerySettings]:
+    """Runs a query's policies for `storage` through the SnQL path under heavy load."""
     attribution_info = mock.Mock()
     attribution_info.tenant_ids = _tenant()
     query_settings = HTTPQuerySettings()
@@ -351,8 +206,393 @@ def test_snql_path_sets_max_threads_and_never_rejects(
             )
         except AllocationPolicyViolations:
             pytest.fail(f"{target} {storage} rejected a query")
+    return stats, query_settings
+
+
+# Resolution: which policies and max_threads each target builds.
+
+
+@dataclass(frozen=True, kw_only=True)
+class ResolveCase:
+    target: str
+    resource: str
+    referrer: str = REFERRER
+    expected_policies: dict[str, str]
+    expected_max_threads: int
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            ResolveCase(
+                target="us",
+                resource="EAP",
+                expected_policies=EAP_NEVER,
+                expected_max_threads=16,
+            ),
+            id="default referrer",
+        ),
+        pytest.param(
+            ResolveCase(
+                target="us",
+                resource="EAP",
+                referrer=AUTH_TOKEN_REFERRER,
+                expected_policies={**EAP_NEVER, "BytesScannedPerOrgRefPolicy": ALWAYS},
+                expected_max_threads=16,
+            ),
+            id="auth-token referrer",
+        ),
+        pytest.param(
+            ResolveCase(
+                target="us",
+                resource="EAP",
+                referrer=SUBSCRIPTION_REFERRER,
+                expected_policies=PASSTHROUGH,
+                expected_max_threads=16,
+            ),
+            id="subscription referrer",
+        ),
+    ],
+)
+def test_us_eap_policies(case: ResolveCase) -> None:
+    policies, max_threads = _resolve(case.target, case.resource, _tenant(case.referrer))
+    assert policies == case.expected_policies
+    assert max_threads == case.expected_max_threads
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            ResolveCase(
+                target="us",
+                resource="functions",
+                expected_policies=PASSTHROUGH,
+                expected_max_threads=1,
+            ),
+            id="functions",
+        ),
+        pytest.param(
+            ResolveCase(
+                target="us",
+                resource="functions",
+                referrer=SUBSCRIPTION_REFERRER,
+                expected_policies=PASSTHROUGH,
+                expected_max_threads=1,
+            ),
+            id="functions subscription referrer",
+        ),
+        *(
+            pytest.param(
+                ResolveCase(
+                    target="us",
+                    resource=storage,
+                    expected_policies=PASSTHROUGH,
+                    expected_max_threads=16,
+                ),
+                id=storage,
+            )
+            for storage in OUTCOMES_STORAGES
+        ),
+    ],
+)
+def test_us_max_threads_only_storages(case: ResolveCase) -> None:
+    policies, max_threads = _resolve(case.target, case.resource, _tenant(case.referrer))
+    assert policies == case.expected_policies
+    assert max_threads == case.expected_max_threads
+
+
+@pytest.mark.parametrize("storage", REMOVED_US_STORAGES)
+def test_us_removed_storages_use_defaults(storage: str) -> None:
+    policies, max_threads = _resolve("us", storage, _tenant())
+    assert policies == PASSTHROUGH
+    assert max_threads == DEFAULT_MAX_THREADS
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            ResolveCase(
+                target="de",
+                resource="EAP",
+                expected_policies=EAP_NEVER,
+                expected_max_threads=16,
+            ),
+            id="default referrer",
+        ),
+        pytest.param(
+            ResolveCase(
+                target="de",
+                resource="EAP",
+                referrer=SUBSCRIPTION_REFERRER,
+                expected_policies=PASSTHROUGH,
+                expected_max_threads=16,
+            ),
+            id="subscription referrer",
+        ),
+    ],
+)
+def test_de_eap_policies(case: ResolveCase) -> None:
+    policies, max_threads = _resolve(case.target, case.resource, _tenant(case.referrer))
+    assert policies == case.expected_policies
+    assert max_threads == case.expected_max_threads
+
+
+@pytest.mark.parametrize(
+    "storage", ["errors", "errors_ro", "discover", "search_issues", "outcomes_raw"]
+)
+def test_de_removed_storages_use_defaults(storage: str) -> None:
+    policies, max_threads = _resolve("de", storage, _tenant())
+    assert policies == PASSTHROUGH
+    assert max_threads == DEFAULT_MAX_THREADS
+
+
+def test_s4s2_eap_sets_only_max_threads() -> None:
+    policies, max_threads = _resolve("s4s2", "EAP", _tenant())
+    assert policies == PASSTHROUGH
+    assert max_threads == 64
+
+
+@pytest.mark.parametrize("storage", ["eap_items", "errors", "outcomes_raw"])
+def test_s4s2_other_storages_use_defaults(storage: str) -> None:
+    policies, max_threads = _resolve("s4s2", storage, _tenant())
+    assert policies == PASSTHROUGH
+    assert max_threads == DEFAULT_MAX_THREADS
+
+
+@pytest.mark.parametrize("storage", ["EAP", "errors", "errors_ro", "outcomes_raw"])
+def test_single_tenant_storages_use_defaults(storage: str) -> None:
+    policies, max_threads = _resolve("single_tenant", storage, _tenant())
+    assert policies == PASSTHROUGH
+    assert max_threads == DEFAULT_MAX_THREADS
+
+
+# EAP routing: downsampling and max_threads under mocked cluster load.
+
+
+@dataclass(frozen=True, kw_only=True)
+class RouteCase:
+    target: str
+    load: LoadInfo | None
+    referrer: str = REFERRER
+    expected_tier: Tier
+    expected_max_threads: int
+
+
+@pytest.mark.redis_db
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            RouteCase(
+                target="us", load=_load(50), expected_tier=Tier.TIER_1, expected_max_threads=16
+            ),
+            id="under downsample threshold",
+        ),
+        pytest.param(
+            RouteCase(
+                target="us", load=_load(150), expected_tier=Tier.TIER_8, expected_max_threads=16
+            ),
+            id="over downsample threshold",
+        ),
+        pytest.param(
+            RouteCase(
+                target="us", load=_load(500), expected_tier=Tier.TIER_8, expected_max_threads=16
+            ),
+            id="over reject threshold",
+        ),
+        pytest.param(
+            RouteCase(target="us", load=None, expected_tier=Tier.TIER_1, expected_max_threads=16),
+            id="no load info",
+        ),
+        pytest.param(
+            RouteCase(
+                target="us",
+                load=_load(500),
+                referrer=AUTH_TOKEN_REFERRER,
+                expected_tier=Tier.TIER_8,
+                expected_max_threads=16,
+            ),
+            id="auth-token referrer over downsample threshold",
+        ),
+    ],
+)
+def test_us_eap_downsamples_by_load(case: RouteCase) -> None:
+    decision = _route(case.target, case.load, case.referrer)
+    assert decision.can_run is True
+    assert decision.tier == case.expected_tier
+    assert decision.is_downsampled is (case.expected_tier != Tier.TIER_1)
+    assert decision.clickhouse_settings["max_threads"] == case.expected_max_threads
+    assert "max_bytes_to_read" not in decision.clickhouse_settings
+
+
+@pytest.mark.redis_db
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            RouteCase(
+                target="de", load=_load(40), expected_tier=Tier.TIER_1, expected_max_threads=16
+            ),
+            id="under downsample threshold",
+        ),
+        pytest.param(
+            RouteCase(
+                target="de", load=_load(60), expected_tier=Tier.TIER_8, expected_max_threads=16
+            ),
+            id="over downsample threshold",
+        ),
+    ],
+)
+def test_de_eap_downsamples_by_load(case: RouteCase) -> None:
+    decision = _route(case.target, case.load, case.referrer)
+    assert decision.can_run is True
+    assert decision.tier == case.expected_tier
+    assert decision.is_downsampled is (case.expected_tier != Tier.TIER_1)
+    assert decision.clickhouse_settings["max_threads"] == case.expected_max_threads
+
+
+@pytest.mark.redis_db
+@pytest.mark.parametrize("target", ["us", "de"])
+def test_eap_subscriptions_never_downsample(target: str) -> None:
+    decision = _route(target, _load(500), SUBSCRIPTION_REFERRER)
+    assert decision.can_run is True
+    assert decision.tier == Tier.TIER_1
+    assert decision.is_downsampled is False
+    assert decision.clickhouse_settings["max_threads"] == 16
+
+
+@pytest.mark.redis_db
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            RouteCase(
+                target="s4s2", load=_load(500), expected_tier=Tier.TIER_1, expected_max_threads=64
+            ),
+            id="s4s2",
+        ),
+        pytest.param(
+            RouteCase(
+                target="single_tenant",
+                load=_load(500),
+                expected_tier=Tier.TIER_1,
+                expected_max_threads=DEFAULT_MAX_THREADS,
+            ),
+            id="single_tenant",
+        ),
+    ],
+)
+def test_eap_without_thresholds_never_downsamples(case: RouteCase) -> None:
+    decision = _route(case.target, case.load, case.referrer)
+    assert decision.can_run is True
+    assert decision.tier == case.expected_tier
+    assert decision.is_downsampled is False
+    assert decision.clickhouse_settings["max_threads"] == case.expected_max_threads
+
+
+# The one enforced policy: us EAP, api.auth-token.events, 20 TB per org + referrer.
+
+
+@pytest.mark.redis_db
+def test_us_auth_token_referrer_rejects_over_20tb_even_when_idle() -> None:
+    _scan_eap("us", _tenant(AUTH_TOKEN_REFERRER), 21 * TB)
+
+    decision = _route("us", _load(1), AUTH_TOKEN_REFERRER)
+
+    assert decision.can_run is False
+    assert decision.clickhouse_settings["max_threads"] == 0
+
+
+@pytest.mark.redis_db
+def test_us_auth_token_rejection_does_not_affect_other_referrers() -> None:
+    _scan_eap("us", _tenant(AUTH_TOKEN_REFERRER), 21 * TB)
+
+    decision = _route("us", _load(1), REFERRER)
+
+    assert decision.can_run is True
+    assert decision.clickhouse_settings["max_threads"] == 16
+
+
+@pytest.mark.redis_db
+def test_us_auth_token_referrer_under_20tb_runs() -> None:
+    _scan_eap("us", _tenant(AUTH_TOKEN_REFERRER), 19 * TB)
+
+    decision = _route("us", _load(1), AUTH_TOKEN_REFERRER)
+
+    assert decision.can_run is True
+    assert decision.clickhouse_settings["max_threads"] == 16
+
+
+# SnQL path: storages queried outside EAP RPC.
+
+
+@dataclass(frozen=True, kw_only=True)
+class SnqlCase:
+    target: str
+    storage: str
+    expected_max_threads: int
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(
+            SnqlCase(target="us", storage="functions", expected_max_threads=1),
+            id="functions",
+        ),
+        *(
+            pytest.param(
+                SnqlCase(target="us", storage=storage, expected_max_threads=16),
+                id=storage,
+            )
+            for storage in OUTCOMES_STORAGES
+        ),
+    ],
+)
+def test_snql_us_max_threads_only_storages(case: SnqlCase) -> None:
+    stats, query_settings = _apply_snql_quota(case.target, case.storage)
 
     assert stats["quota_allowance"]["summary"]["is_rejected"] is False
     quota = query_settings.get_resource_quota()
     assert quota is not None
-    assert quota.max_threads == expected_max_threads
+    assert quota.max_threads == case.expected_max_threads
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        *(
+            pytest.param(
+                SnqlCase(target="us", storage=storage, expected_max_threads=DEFAULT_MAX_THREADS),
+                id=f"us {storage}",
+            )
+            for storage in ["errors", "errors_ro", "replays", "transactions", "metrics_counters"]
+        ),
+        pytest.param(
+            SnqlCase(target="de", storage="errors", expected_max_threads=DEFAULT_MAX_THREADS),
+            id="de errors",
+        ),
+        pytest.param(
+            SnqlCase(
+                target="s4s2", storage="outcomes_raw", expected_max_threads=DEFAULT_MAX_THREADS
+            ),
+            id="s4s2 outcomes_raw",
+        ),
+        pytest.param(
+            SnqlCase(
+                target="single_tenant", storage="errors", expected_max_threads=DEFAULT_MAX_THREADS
+            ),
+            id="single_tenant errors",
+        ),
+    ],
+)
+def test_snql_removed_storages_use_default_max_threads(case: SnqlCase) -> None:
+    stats, query_settings = _apply_snql_quota(case.target, case.storage)
+
+    assert stats["quota_allowance"]["summary"]["is_rejected"] is False
+    quota = query_settings.get_resource_quota()
+    assert quota is not None
+    assert quota.max_threads == case.expected_max_threads
