@@ -11,6 +11,10 @@ schema:
       { name: request_body, type: String },
       { name: referrer, type: String },
       { name: dataset, type: String },
+      # The TraceItemType of an EAP RPC request (dataset eap or storage_routing).
+      # 0 for other datasets, and for EAP RPC requests that name no item type
+      # or several item types.
+      { name: item_type, type: UInt, args: { size: 8 } },
       {
         name: projects,
         type: Array,
