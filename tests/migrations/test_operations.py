@@ -16,6 +16,7 @@ from snuba.migrations.operations import (
     AddIndex,
     AddIndices,
     AddIndicesData,
+    AddSortingKeyColumn,
     CreateMaterializedView,
     CreateTable,
     DropColumn,
@@ -24,6 +25,7 @@ from snuba.migrations.operations import (
     DropTable,
     InsertIntoSelect,
     ModifyColumn,
+    ModifyOrderBy,
     ModifyTableSettings,
     ModifyTableTTL,
     OperationMissingNodes,
@@ -155,6 +157,31 @@ def test_add_column(mock_get_cluster: Mock) -> None:
             after="id",
         ).format_sql()
         == "ALTER TABLE test_table ADD COLUMN IF NOT EXISTS test Nullable(String) AFTER id;"
+    )
+
+
+@patch("snuba.migrations.operations.get_cluster")
+def test_add_sorting_key_column(mock_get_cluster: Mock) -> None:
+    mock_get_cluster.return_value = _make_single_node_mock_cluster()
+    assert (
+        AddSortingKeyColumn(
+            StorageSetKey.EVENTS,
+            "test_table",
+            Column("test", UInt(8)),
+            order_by="(id, test)",
+            after="id",
+        ).format_sql()
+        == "ALTER TABLE test_table ADD COLUMN IF NOT EXISTS test UInt8 AFTER id, "
+        "MODIFY ORDER BY (id, test);"
+    )
+
+
+@patch("snuba.migrations.operations.get_cluster")
+def test_modify_order_by(mock_get_cluster: Mock) -> None:
+    mock_get_cluster.return_value = _make_single_node_mock_cluster()
+    assert (
+        ModifyOrderBy(StorageSetKey.EVENTS, "test_table", "(id)").format_sql()
+        == "ALTER TABLE test_table MODIFY ORDER BY (id);"
     )
 
 
@@ -619,6 +646,28 @@ class TestOnCluster:
         sql = op.format_sql()
         assert "ON CLUSTER 'test_cluster'" in sql
         assert "ALTER TABLE test_table ON CLUSTER 'test_cluster' ADD COLUMN" in sql
+
+    @patch("snuba.migrations.operations.get_cluster")
+    def test_add_sorting_key_column_on_cluster(self, mock_get_cluster: Mock) -> None:
+        mock_get_cluster.return_value = _make_mock_cluster(single_node=False)
+        op = AddSortingKeyColumn(
+            StorageSetKey.EVENTS,
+            "test_table",
+            Column("new_col", UInt(8)),
+            order_by="(id, new_col)",
+        )
+        assert op.format_sql() == (
+            "ALTER TABLE test_table ON CLUSTER 'test_cluster' "
+            "ADD COLUMN IF NOT EXISTS new_col UInt8, MODIFY ORDER BY (id, new_col);"
+        )
+
+    @patch("snuba.migrations.operations.get_cluster")
+    def test_modify_order_by_on_cluster(self, mock_get_cluster: Mock) -> None:
+        mock_get_cluster.return_value = _make_mock_cluster(single_node=False)
+        op = ModifyOrderBy(StorageSetKey.EVENTS, "test_table", "(id)")
+        assert op.format_sql() == (
+            "ALTER TABLE test_table ON CLUSTER 'test_cluster' MODIFY ORDER BY (id);"
+        )
 
     @patch("snuba.migrations.operations.get_cluster")
     def test_drop_column_on_cluster(self, mock_get_cluster: Mock) -> None:
