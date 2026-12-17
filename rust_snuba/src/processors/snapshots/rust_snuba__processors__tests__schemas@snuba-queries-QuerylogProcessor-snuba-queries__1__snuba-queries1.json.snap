@@ -90,6 +90,7 @@ expression: snapshot_payload
     ],
     "dataset": "events",
     "duration_ms": 55,
+    "item_type": 0,
     "offset": 1,
     "organization": null,
     "partition": 0,
