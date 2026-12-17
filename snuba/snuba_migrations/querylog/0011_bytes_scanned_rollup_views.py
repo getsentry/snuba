@@ -118,8 +118,17 @@ GROUP BY timestamp, dataset, item_type, referrer, status, organization
 # A day is written once the hourly table holds its last hour, so the window
 # ends at the start of the day of the newest hourly bucket plus one hour. If
 # the hourly view falls behind, the daily view waits for it instead of summing
-# a partial day. The hourly table is kept for 90 days, so the first refresh
-# reads at most that much.
+# a partial day.
+#
+# The first day after a deploy is partial and is never rewritten. For example,
+# deployed at 14:10 on Dec 18 (the hourly view goes back at most 2 hours):
+#
+#   Dec 18  00:00 ......... 12:00 ##################### 24:00   partial
+#                           ^ first hourly bucket
+#   Dec 19  00:00 ############################################## 24:00   full
+#
+#   Dec 19 01:00 daily refresh writes Dec 18 = sum(12:00..23:00)
+#   Dec 20 01:00 daily refresh writes Dec 19 = sum(00:00..23:00)
 #
 # FINAL collapses the hourly table to one row per group, in case an hour was
 # written more than once.
