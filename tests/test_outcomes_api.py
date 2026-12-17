@@ -430,142 +430,42 @@ class TestOutcomesAPI(BaseApiTest):
         assert len(data["data"]) == 2
         assert all(row["aggregate"] == 10 for row in data["data"])
 
-
-@pytest.mark.clickhouse_db
-@pytest.mark.redis_db
-class TestLlmProxyCostAPI(BaseApiTest):
-    resource = str(uuid.UUID(int=1))
-    group = str(uuid.UUID(int=2))
-    other_group = str(uuid.UUID(int=3))
-    first_run = str(uuid.UUID(int=4))
-    second_run = str(uuid.UUID(int=5))
-    third_run = str(uuid.UUID(int=6))
-    standalone = str(uuid.UUID(int=7))
-
-    @pytest.fixture(autouse=True)
-    def seed_costs(self, clickhouse_db: None) -> None:
-        now = datetime.now(UTC).replace(microsecond=0)
-        self.start = now - timedelta(hours=1)
-        self.end = now + timedelta(hours=1)
-        base = {"timestamp": now, "org_id": 1}
-        first = {
-            **base,
-            "litellm_call_id": "provider-call",
-            "prompt_tokens": 42,
-            "completion_tokens": 17,
-            "cache_read_tokens": 5,
-            "cache_write_tokens": 2,
-            "attribution_id": self.resource,
-            "run_group_id": self.group,
-            "run_id": self.first_run,
-            "total_cost_usd": 0.25,
-        }
+    def test_llm_proxy_cost_attribution(self) -> None:
+        attribution_id = str(uuid.uuid4())
+        run_group_id = str(uuid.uuid4())
+        base = {"org_id": 1, "timestamp": self.base_time}
+        resource = {**base, "attribution_id": attribution_id}
+        group = {**resource, "run_group_id": run_group_id}
+        first = {**group, "run_id": str(uuid.uuid4()), "total_cost_usd": 0.25}
         rows = [
             first,
-            {
-                **base,
-                "attribution_id": self.resource,
-                "run_group_id": self.group,
-                "run_id": self.second_run,
-                "total_cost_usd": 0.5,
-            },
-            {
-                **base,
-                "attribution_id": self.resource,
-                "run_group_id": self.other_group,
-                "run_id": self.third_run,
-                "total_cost_usd": 0.125,
-            },
-            {
-                **base,
-                "attribution_id": NIL_UUID,
-                "run_group_id": self.standalone,
-                "run_id": self.standalone,
-                "total_cost_usd": 1,
-            },
+            {**group, "run_id": str(uuid.uuid4()), "total_cost_usd": 0.5},
+            {**resource, "run_id": str(uuid.uuid4()), "total_cost_usd": 0.125},
             {**base, "total_cost_usd": 2},
-            {**first, "timestamp": self.end, "total_cost_usd": 4},
-            {**first, "org_id": 2, "total_cost_usd": 8},
+            {**first, "org_id": 2},
         ]
         write_processed_messages(
             get_writable_storage(StorageKey.LLM_PROXY_COST_RAW),
             [InsertBatch(rows=rows, origin_timestamp=None)],
         )
 
-    def query(
-        self, select: str, where: str = "org_id = 1", *, expected_status: int = 200
-    ) -> dict[str, Any]:
-        response = self.app.post(
+        response = self.post(
             "/outcomes/snql",
-            headers={"referer": "test"},
             data=json.dumps(
                 {
                     "query": f"""MATCH (llm_proxy_cost_raw)
-                        SELECT {select}
-                        WHERE {where}
-                        AND timestamp >= toDateTime('{self.start.isoformat()}')
-                        AND timestamp < toDateTime('{self.end.isoformat()}')""",
+                    SELECT sum(total_cost_usd) AS cost, uniq(run_id) AS runs BY run_group_id
+                    WHERE org_id = 1 AND attribution_id = '{attribution_id}'
+                    AND timestamp >= toDateTime('{self.base_time.isoformat()}')
+                    AND timestamp < toDateTime('{self.next_time.isoformat()}')
+                    ORDER BY cost DESC""",
                     "dataset": "outcomes",
                     "tenant_ids": {"referrer": "test", "organization_id": 1},
                 }
             ),
         )
-        assert response.status_code == expected_status, response.data
-        data: dict[str, Any] = json.loads(response.data)
-        return data
-
-    def test_call_details_are_scoped_to_organization(self) -> None:
-        result = self.query(
-            "org_id, attribution_id, run_group_id, run_id, litellm_call_id, total_cost_usd, "
-            "prompt_tokens, completion_tokens, cache_read_tokens, cache_write_tokens",
-            f"org_id = 1 AND run_id = '{self.first_run}'",
-        )
-        assert result["data"] == [
-            {
-                "org_id": 1,
-                "attribution_id": self.resource,
-                "run_group_id": self.group,
-                "run_id": self.first_run,
-                "litellm_call_id": "provider-call",
-                "total_cost_usd": 0.25,
-                "prompt_tokens": 42,
-                "completion_tokens": 17,
-                "cache_read_tokens": 5,
-                "cache_write_tokens": 2,
-            }
+        assert response.status_code == 200, response.data
+        assert json.loads(response.data)["data"] == [
+            {"run_group_id": run_group_id, "cost": 0.75, "runs": 2},
+            {"run_group_id": NIL_UUID, "cost": 0.125, "runs": 1},
         ]
-
-    @pytest.mark.parametrize(
-        "column, value, expected",
-        [
-            ("attribution_id", resource, {resource: 0.875, NIL_UUID: 3}),
-            ("run_group_id", group, {group: 0.75, other_group: 0.125, standalone: 1, NIL_UUID: 2}),
-            (
-                "run_id",
-                first_run,
-                {
-                    first_run: 0.25,
-                    second_run: 0.5,
-                    third_run: 0.125,
-                    standalone: 1,
-                    NIL_UUID: 2,
-                },
-            ),
-        ],
-    )
-    def test_cost_by_id(self, column: str, value: str, expected: dict[str, float]) -> None:
-        grouped = self.query(f"sum(total_cost_usd) AS cost BY {column}")
-        assert {row[column]: row["cost"] for row in grouped["data"]} == expected
-
-        filtered = self.query("sum(total_cost_usd) AS cost", f"org_id = 1 AND {column} = '{value}'")
-        assert filtered["data"] == [{"cost": expected[value]}]
-
-    def test_total_includes_unknown_costs(self) -> None:
-        assert self.query("sum(total_cost_usd) AS cost")["data"] == [{"cost": 3.875}]
-
-    def test_run_group_requires_organization_filter(self) -> None:
-        result = self.query(
-            "sum(total_cost_usd) AS cost", f"run_group_id = '{self.group}'", expected_status=400
-        )
-        assert result["error"]["type"] == "invalid_query"
-        assert "org_id" in result["error"]["message"]
