@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from snuba.configs.configuration import Configuration, ResourceIdentifier
 from snuba.query.allocation_policies import (
@@ -20,6 +20,9 @@ from snuba.state.rate_limit import (
     rate_limit_finish_request,
     rate_limit_start_request,
 )
+
+if TYPE_CHECKING:
+    from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import RoutingContext
 
 DEFAULT_LIMIT = 22
 # Only the concurrent count is used, so finished queries need not be kept.
@@ -86,7 +89,10 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
     # Abstract hook of the old AllocationPolicy base. Refactor once the old dynamic
     # policy config is removed.
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self,
+        tenant_ids: dict[str, str | int],
+        query_id: str,
+        routing_context: RoutingContext | None,
     ) -> QuotaAllowance:
         if self.is_cross_org_query(tenant_ids):
             # Cross-org queries have no single org to count against.
