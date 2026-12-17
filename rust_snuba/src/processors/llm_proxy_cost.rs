@@ -62,15 +62,15 @@ struct LlmProxyCost {
     response_time_ms: f64,
     #[serde(default)]
     litellm_call_id: String,
-    #[serde(default, deserialize_with = "deserialize_attribution_id")]
+    #[serde(default, deserialize_with = "deserialize_hyphenated_uuid")]
     attribution_id: Uuid,
-    #[serde(default, deserialize_with = "deserialize_attribution_id")]
+    #[serde(default, deserialize_with = "deserialize_hyphenated_uuid")]
     run_group_id: Uuid,
-    #[serde(default, deserialize_with = "deserialize_attribution_id")]
+    #[serde(default, deserialize_with = "deserialize_hyphenated_uuid")]
     run_id: Uuid,
 }
 
-fn deserialize_attribution_id<'de, D: Deserializer<'de>>(
+fn deserialize_hyphenated_uuid<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Uuid, D::Error> {
     let value = String::deserialize(deserializer)?;
