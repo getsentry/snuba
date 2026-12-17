@@ -54,14 +54,16 @@ dependencies = [
 
 [tool.uv.sources]
 rust_snuba = { workspace = true }
+python-rapidjson = { index = "sentry-pypi" }
+simplejson = { index = "sentry-pypi" }
 
 [tool.uv.workspace]
 members = ["rust_snuba"]
 
 [tool.uv]
 # snuba is CPython-only (prod Docker image + .python-version), so constrain the
-# resolver to CPython. This skips PyPy-only deps that aren't on our internal mirror
-# (e.g. flask-compress requires brotlicffi under PyPy, which we don't stock).
+# resolver to CPython. This skips PyPy-only deps (e.g. flask-compress requires
+# brotlicffi under PyPy).
 environments = [
     "sys_platform == 'darwin' and platform_python_implementation == 'CPython'",
     "sys_platform == 'linux' and platform_python_implementation == 'CPython'",
@@ -73,17 +75,17 @@ required-environments = [
 
 
 [[tool.uv.index]]
-# We don't allow using public pypi - submit a PR to
-# https://github.com/getsentry/pypi to add a dependency.
-name = "sentry-pypi"
-url = "https://pypi.devinfra.sentry.io/simple"
+# Sentry's mirror of public PyPI, which screens packages with Socket.
+name = "sfw"
+url = "https://sfw.security.sentry.io/pypi/simple"
 default = true
 
 [[tool.uv.index]]
-# Org-level Dependabot registry. Declaring it here stops Dependabot from
-# passing it as `--default-index`; `explicit` keeps uv from ever using it.
-name = "sfw"
-url = "https://sfw.security.sentry.io/pypi/simple"
+# Internal PyPI, only for the packages in [tool.uv.sources]: public PyPI lacks
+# their wheels, or their compiled wheels, for macOS arm64, Linux x86_64, or
+# Linux aarch64. Build them in https://github.com/getsentry/pypi.
+name = "sentry-pypi"
+url = "https://pypi.devinfra.sentry.io/simple"
 explicit = true
 
 [build-system]
@@ -109,7 +111,6 @@ dev = [
     "pre-commit>=4.2.0",
     "pytest>=9.0.3",
     "pytest-cov>=4.1.0",
-    "pytest-watch>=4.2.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.14.0",
     "sentry-devenv>=1.28.0",
