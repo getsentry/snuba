@@ -1,10 +1,10 @@
 use crate::config::ProcessorConfig;
-use crate::processors::utils::StringToIntDatetime;
+use crate::processors::utils::{deserialize_hyphenated_uuid, StringToIntDatetime};
 use crate::types::{InsertBatch, KafkaMessageMetadata};
 use anyhow::Context;
 use schemars::JsonSchema;
 use sentry_arroyo::backends::kafka::types::KafkaPayload;
-use serde::{de, Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub fn process_message(
@@ -68,17 +68,6 @@ struct LlmProxyCost {
     run_group_id: Uuid,
     #[serde(default, deserialize_with = "deserialize_hyphenated_uuid")]
     run_id: Uuid,
-}
-
-fn deserialize_hyphenated_uuid<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Uuid, D::Error> {
-    let value = String::deserialize(deserializer)?;
-    // Uuid also accepts compact, braced and URN forms outside the Kafka schema.
-    if value.len() != uuid::fmt::Hyphenated::LENGTH {
-        return Err(de::Error::custom("expected a hyphenated UUID"));
-    }
-    Uuid::parse_str(&value).map_err(de::Error::custom)
 }
 
 #[cfg(test)]

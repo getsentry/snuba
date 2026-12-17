@@ -1,7 +1,8 @@
 use chrono::{DateTime, NaiveDateTime, Utc};
 use schemars::JsonSchema;
 use sentry_options::options;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use uuid::Uuid;
 
 /// One week in seconds. The eap_items table is partitioned by
 /// `(retention_days, toMonday(timestamp))`, so any event more than a week
@@ -108,6 +109,18 @@ pub fn enforce_retentions(
         None => retention_days,
     };
     (retention_days, downsampled_retention_days)
+}
+
+pub fn deserialize_hyphenated_uuid<'de, D>(deserializer: D) -> Result<Uuid, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = String::deserialize(deserializer)?;
+    // Uuid::parse_str also accepts compact, braced and URN forms.
+    if value.len() != uuid::fmt::Hyphenated::LENGTH {
+        return Err(de::Error::custom("expected a hyphenated UUID"));
+    }
+    Uuid::parse_str(&value).map_err(de::Error::custom)
 }
 
 fn ensure_valid_datetime<'de, D>(deserializer: D) -> Result<u32, D::Error>
