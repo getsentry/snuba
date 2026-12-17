@@ -1,5 +1,5 @@
 use crate::config::ProcessorConfig;
-use crate::processors::utils::{deserialize_hyphenated_uuid, StringToIntDatetime};
+use crate::processors::utils::{deserialize_uuid, StringToIntDatetime};
 use crate::types::{InsertBatch, KafkaMessageMetadata};
 use anyhow::Context;
 use schemars::JsonSchema;
@@ -62,11 +62,11 @@ struct LlmProxyCost {
     response_time_ms: f64,
     #[serde(default)]
     litellm_call_id: String,
-    #[serde(default, deserialize_with = "deserialize_hyphenated_uuid")]
+    #[serde(default, deserialize_with = "deserialize_uuid")]
     attribution_id: Uuid,
-    #[serde(default, deserialize_with = "deserialize_hyphenated_uuid")]
+    #[serde(default, deserialize_with = "deserialize_uuid")]
     run_group_id: Uuid,
-    #[serde(default, deserialize_with = "deserialize_hyphenated_uuid")]
+    #[serde(default, deserialize_with = "deserialize_uuid")]
     run_id: Uuid,
 }
 
@@ -145,12 +145,17 @@ mod tests {
         assert_eq!(standalone["run_id"], run_id);
 
         for (key, id) in ids {
+            let mut compact = data.clone();
+            compact[key] = json!(id.replace('-', ""));
+            assert_eq!(process(&compact).unwrap()[key], id.to_ascii_lowercase());
+
             for invalid in [
                 Value::Null,
                 json!(42),
                 json!(""),
                 json!("da701d36-cf95-5ba4-81e8-acf40db7986z"),
-                json!(id.replace('-', "")),
+                json!("da701d36cf955ba481e8acf40db7986z"),
+                json!(id.replacen('-', "", 1)),
                 json!(format!("{{{id}}}")),
                 json!(format!("urn:uuid:{id}")),
             ] {

@@ -111,14 +111,17 @@ pub fn enforce_retentions(
     (retention_days, downsampled_retention_days)
 }
 
-pub fn deserialize_hyphenated_uuid<'de, D>(deserializer: D) -> Result<Uuid, D::Error>
+pub fn deserialize_uuid<'de, D>(deserializer: D) -> Result<Uuid, D::Error>
 where
     D: Deserializer<'de>,
 {
     let value = String::deserialize(deserializer)?;
-    // Uuid::parse_str also accepts compact, braced and URN forms.
-    if value.len() != uuid::fmt::Hyphenated::LENGTH {
-        return Err(de::Error::custom("expected a hyphenated UUID"));
+    // Uuid::parse_str also accepts braced and URN forms.
+    if !matches!(
+        value.len(),
+        uuid::fmt::Simple::LENGTH | uuid::fmt::Hyphenated::LENGTH
+    ) {
+        return Err(de::Error::custom("expected a compact or hyphenated UUID"));
     }
     Uuid::parse_str(&value).map_err(de::Error::custom)
 }
