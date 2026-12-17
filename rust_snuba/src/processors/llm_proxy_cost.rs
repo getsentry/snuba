@@ -1,5 +1,5 @@
 use crate::config::ProcessorConfig;
-use crate::processors::utils::{deserialize_uuid, StringToIntDatetime};
+use crate::processors::utils::StringToIntDatetime;
 use crate::types::{InsertBatch, KafkaMessageMetadata};
 use anyhow::Context;
 use schemars::JsonSchema;
@@ -62,11 +62,11 @@ struct LlmProxyCost {
     response_time_ms: f64,
     #[serde(default)]
     litellm_call_id: String,
-    #[serde(default, deserialize_with = "deserialize_uuid")]
+    #[serde(default)]
     attribution_id: Uuid,
-    #[serde(default, deserialize_with = "deserialize_uuid")]
+    #[serde(default)]
     run_group_id: Uuid,
-    #[serde(default, deserialize_with = "deserialize_uuid")]
+    #[serde(default)]
     run_id: Uuid,
 }
 
@@ -156,8 +156,6 @@ mod tests {
                 json!("da701d36-cf95-5ba4-81e8-acf40db7986z"),
                 json!("da701d36cf955ba481e8acf40db7986z"),
                 json!(id.replacen('-', "", 1)),
-                json!(format!("{{{id}}}")),
-                json!(format!("urn:uuid:{id}")),
             ] {
                 let mut message = data.clone();
                 message[key] = invalid.clone();
