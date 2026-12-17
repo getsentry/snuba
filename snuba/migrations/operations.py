@@ -256,17 +256,34 @@ class CreateMaterializedView(SqlOperation):
         columns: Sequence[Column[MigrationModifiers]],
         query: str,
         target: OperationTarget = OperationTarget.UNSET,
+        refresh: str | None = None,
+        append: bool = False,
     ) -> None:
+        """
+        ``refresh`` makes this a refreshable materialized view. It is the
+        schedule that follows the REFRESH keyword, e.g.
+        ``"EVERY 1 HOUR OFFSET 10 MINUTE"``. A refreshable view runs ``query``
+        on that schedule instead of on every insert into the source table.
+        By default each refresh replaces the destination table's contents.
+        With ``append=True`` each refresh inserts its rows into the
+        destination table instead.
+        """
+        if append and refresh is None:
+            raise ValueError("append is only valid for refreshable materialized views")
         self.__view_name = view_name
         self.__destination_table_name = destination_table_name
         self.__columns = columns
         self.__query = query
+        self.__refresh = refresh
+        self.__append = append
         super().__init__(storage_set, target=target)
 
     def format_sql(self) -> str:
         columns = ", ".join([col.for_schema() for col in self.__columns])
         on_cluster = self._get_on_cluster_clause()
-        return f"CREATE MATERIALIZED VIEW IF NOT EXISTS {self.__view_name}{on_cluster} TO {self.__destination_table_name} ({columns}) AS {self.__query};"
+        refresh = f" REFRESH {self.__refresh}" if self.__refresh is not None else ""
+        append = " APPEND" if self.__append else ""
+        return f"CREATE MATERIALIZED VIEW IF NOT EXISTS {self.__view_name}{on_cluster}{refresh}{append} TO {self.__destination_table_name} ({columns}) AS {self.__query};"
 
 
 class RenameTable(SqlOperation):
