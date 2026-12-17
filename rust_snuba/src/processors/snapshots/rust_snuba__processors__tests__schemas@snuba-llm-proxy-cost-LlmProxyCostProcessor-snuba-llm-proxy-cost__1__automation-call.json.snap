@@ -1,0 +1,33 @@
+---
+source: src/processors/mod.rs
+description: "{\n  \"timestamp\": \"2026-07-01T12:00:00.000000Z\",\n  \"org_id\": 1,\n  \"project_id\": 42,\n  \"feature\": \"automations\",\n  \"attribution_id\": \"da701d36-cf95-5ba4-81e8-acf40db79863\",\n  \"run_group_id\": \"019f1d8c-ce78-7bb9-a747-edca71a82b29\",\n  \"run_id\": \"019f1d8c-de18-73b1-87a1-685c6e1af602\",\n  \"model\": \"claude-sonnet-4-6\",\n  \"prompt_tokens\": 1000,\n  \"completion_tokens\": 200,\n  \"total_cost_usd\": 0.006,\n  \"litellm_call_id\": \"provider-call-42\"\n}\n"
+expression: snapshot_payload
+---
+[
+  {
+    "attribution_id": "da701d36-cf95-5ba4-81e8-acf40db79863",
+    "cache_read_cost_usd": 0.0,
+    "cache_read_tokens": 0,
+    "cache_write_cost_usd": 0.0,
+    "cache_write_tokens": 0,
+    "call_type": "",
+    "completion_tokens": 200,
+    "feature": "automations",
+    "input_cost_usd": 0.0,
+    "is_long_context": 0,
+    "is_regional": 0,
+    "litellm_call_id": "provider-call-42",
+    "litellm_cost_usd": 0.0,
+    "model": "claude-sonnet-4-6",
+    "org_id": 1,
+    "output_cost_usd": 0.0,
+    "project_id": 42,
+    "prompt_tokens": 1000,
+    "region": "",
+    "response_time_ms": 0.0,
+    "run_group_id": "019f1d8c-ce78-7bb9-a747-edca71a82b29",
+    "run_id": "019f1d8c-de18-73b1-87a1-685c6e1af602",
+    "timestamp": 1782907200,
+    "total_cost_usd": 0.006
+  }
+]

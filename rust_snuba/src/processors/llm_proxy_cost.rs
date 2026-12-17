@@ -4,7 +4,8 @@ use crate::types::{InsertBatch, KafkaMessageMetadata};
 use anyhow::Context;
 use schemars::JsonSchema;
 use sentry_arroyo::backends::kafka::types::KafkaPayload;
-use serde::{Deserialize, Serialize};
+use serde::{de, Deserialize, Deserializer, Serialize};
+use uuid::Uuid;
 
 pub fn process_message(
     payload: KafkaPayload,
@@ -61,6 +62,23 @@ struct LlmProxyCost {
     response_time_ms: f64,
     #[serde(default)]
     litellm_call_id: String,
+    #[serde(default, deserialize_with = "deserialize_attribution_id")]
+    attribution_id: Uuid,
+    #[serde(default, deserialize_with = "deserialize_attribution_id")]
+    run_group_id: Uuid,
+    #[serde(default, deserialize_with = "deserialize_attribution_id")]
+    run_id: Uuid,
+}
+
+fn deserialize_attribution_id<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Uuid, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    // Uuid also accepts compact, braced and URN forms outside the Kafka schema.
+    if value.len() != uuid::fmt::Hyphenated::LENGTH {
+        return Err(de::Error::custom("expected a hyphenated UUID"));
+    }
+    Uuid::parse_str(&value).map_err(de::Error::custom)
 }
 
 #[cfg(test)]
@@ -68,11 +86,24 @@ struct LlmProxyCost {
 mod tests {
     use super::*;
     use chrono::DateTime;
+    use serde_json::{json, Value};
     use std::time::SystemTime;
+
+    fn process(data: &Value) -> anyhow::Result<Value> {
+        let payload = KafkaPayload::new(None, None, Some(serde_json::to_vec(data).unwrap()));
+        let meta = KafkaMessageMetadata {
+            partition: 0,
+            offset: 1,
+            timestamp: DateTime::from(SystemTime::now()),
+        };
+        let batch = process_message(payload, meta, &ProcessorConfig::default())?;
+        assert_eq!(batch.rows.num_rows, 1);
+        Ok(serde_json::from_slice(&batch.rows.encoded_rows).unwrap())
+    }
 
     #[test]
     fn test_llm_proxy_cost() {
-        let data = r#"{
+        let mut data = json!({
             "timestamp": "2026-06-30T22:15:30.123456Z",
             "org_id": 1,
             "project_id": 42,
@@ -94,15 +125,51 @@ mod tests {
             "is_regional": 1,
             "response_time_ms": 4523.7,
             "litellm_call_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-        }"#;
-        let payload = KafkaPayload::new(None, None, Some(data.as_bytes().to_vec()));
-        let meta = KafkaMessageMetadata {
-            partition: 0,
-            offset: 1,
-            timestamp: DateTime::from(SystemTime::now()),
-        };
-        process_message(payload, meta, &ProcessorConfig::default())
-            .expect("The message should be processed");
+        });
+        let run_id = "019f1d8c-de18-73b1-87a1-685c6e1af602";
+        let ids = [
+            ("attribution_id", "Da701d36-cf95-5BA4-81e8-acf40db79863"),
+            ("run_group_id", "019f1d8c-ce78-7bb9-a747-edca71a82b29"),
+            ("run_id", run_id),
+        ];
+        let legacy = process(&data).unwrap();
+        for mask in 0..(1 << ids.len()) {
+            let mut message = data.clone();
+            let mut expected = legacy.clone();
+            for (bit, (key, id)) in ids.into_iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    message[key] = json!(id);
+                    expected[key] = json!(id.to_ascii_lowercase());
+                } else {
+                    expected[key] = json!(Uuid::nil());
+                }
+            }
+            assert_eq!(process(&message).unwrap(), expected, "ID mask {mask:03b}");
+        }
+
+        data["attribution_id"] = json!(Uuid::nil());
+        data["run_group_id"] = json!(run_id);
+        data["run_id"] = json!(run_id);
+        let standalone = process(&data).unwrap();
+        assert_eq!(standalone["attribution_id"], json!(Uuid::nil()));
+        assert_eq!(standalone["run_group_id"], run_id);
+        assert_eq!(standalone["run_id"], run_id);
+
+        for (key, id) in ids {
+            for invalid in [
+                Value::Null,
+                json!(42),
+                json!(""),
+                json!("da701d36-cf95-5ba4-81e8-acf40db7986z"),
+                json!(id.replace('-', "")),
+                json!(format!("{{{id}}}")),
+                json!(format!("urn:uuid:{id}")),
+            ] {
+                let mut message = data.clone();
+                message[key] = invalid.clone();
+                assert!(process(&message).is_err(), "accepted {key}={invalid}");
+            }
+        }
     }
 
     #[test]
