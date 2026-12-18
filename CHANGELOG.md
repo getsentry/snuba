@@ -1,5 +1,38 @@
 # Changelog
 
+## 26.12.1
+
+### New Features ✨
+
+#### Querylog
+
+- Add bytes scanned rollup views and dist tables by @MeredithAnya with @claude in [#8824](https://github.com/getsentry/snuba/pull/8824)
+- Set item_type in the querylog consumer by @MeredithAnya with @claude in [#8852](https://github.com/getsentry/snuba/pull/8852)
+- Add item_type column to querylog tables by @MeredithAnya with @claude in [#8850](https://github.com/getsentry/snuba/pull/8850)
+- Add local tables for bytes scanned rollups by @MeredithAnya with @claude in [#8837](https://github.com/getsentry/snuba/pull/8837)
+
+#### Other
+
+- (gocd) Deploy s4s2 through ArgoCD by @tnt-sentry with @sentry-junior in [#8841](https://github.com/getsentry/snuba/pull/8841)
+
+### Bug Fixes 🐛
+
+- (admin) Widen the System Queries host field by @onewland with @sentry-junior in [#8833](https://github.com/getsentry/snuba/pull/8833)
+- (allocation-policies) Run the idle-pardon check for enforce: never by @pbhandari with @sentry-junior in [#8838](https://github.com/getsentry/snuba/pull/8838)
+- (devservices) Disable async flush for devservices config by @kenzoengineer in [#8855](https://github.com/getsentry/snuba/pull/8855)
+- (gocd) Deploy the uptime-results-consumer image on code deploys by @tnt-sentry with @sentry-junior in [#8840](https://github.com/getsentry/snuba/pull/8840)
+
+### Internal Changes 🔧
+
+#### Deps
+
+- Install from public PyPI unless a package needs internal wheels by @joshuarli with @sentry-junior in [#8859](https://github.com/getsentry/snuba/pull/8859)
+- Bump devservices to 1.6.1 by @sentry-junior in [#8851](https://github.com/getsentry/snuba/pull/8851)
+
+#### Other
+
+- Bump sentry-redis-tools to 0.6.0 by @strongs with @claude in [#8854](https://github.com/getsentry/snuba/pull/8854)
+
 ## 26.12.0
 
 ### Breaking Changes 🛠
