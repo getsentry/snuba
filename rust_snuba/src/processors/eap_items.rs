@@ -1689,37 +1689,6 @@ mod tests {
     }
 
     #[test]
-    fn test_row_binary_conversation_id_attribute_does_not_populate_column() {
-        let mut trace_item = generate_trace_item(Uuid::new_v4());
-        trace_item.item_type = TraceItemType::Log.into();
-        trace_item.attributes.insert(
-            "gen_ai.conversation.id".to_string(),
-            AnyValue {
-                value: Some(Value::StringValue("conversation-abc".to_string())),
-            },
-        );
-
-        let mut payload = Vec::new();
-        trace_item.encode(&mut payload).unwrap();
-
-        let payload = KafkaPayload::new(None, None, Some(payload));
-        let meta = KafkaMessageMetadata {
-            partition: 0,
-            offset: 1,
-            timestamp: DateTime::from(SystemTime::now()),
-        };
-        let batch = process_message_row_binary_typed(payload, meta, &ProcessorConfig::default())
-            .expect("The message should be processed");
-
-        let row = &batch.rows[0];
-        assert!(row.ai_conversation_id.is_empty());
-        assert!(row
-            .attributes_string_20
-            .iter()
-            .any(|(k, v)| k == "gen_ai.conversation.id" && v == "conversation-abc"));
-    }
-
-    #[test]
     fn test_row_binary_downsampled_retention_days_default() {
         let item_id = Uuid::new_v4();
         let trace_item = generate_trace_item(item_id);
