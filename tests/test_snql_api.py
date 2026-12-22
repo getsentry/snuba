@@ -1283,7 +1283,6 @@ class TestSnQLApi(BaseApiTest):
                         "can_run": True,
                         "max_bytes_to_read": 1,
                         "tier": None,
-                        "time_window": None,
                         "explanation": {
                             "storage_key": "doesntmatter",
                         },
@@ -1350,7 +1349,6 @@ class TestSnQLApi(BaseApiTest):
                         "suggestion": "no_suggestion",
                         "max_bytes_to_read": 0,
                         "tier": None,
-                        "time_window": None,
                     }
                 },
                 "summary": {

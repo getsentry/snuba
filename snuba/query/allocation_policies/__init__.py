@@ -20,7 +20,7 @@ from snuba.configs.configuration import (
     logger,
 )
 from snuba.datasets.storages.storage_key import StorageKey
-from snuba.downsampled_storage_tiers import Tier, TimeWindow
+from snuba.downsampled_storage_tiers import Tier
 from snuba.utils.metrics.wrapper import MetricsWrapper
 from snuba.utils.registered_class import import_submodules_in_directory
 from snuba.utils.sentry import SENTRY_OP
@@ -89,7 +89,6 @@ class QuotaAllowance:
     # 0 means unlimited
     max_bytes_to_read: int = field(default=0)
     tier: Tier | None = field(default=None)
-    time_window: TimeWindow | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,14 +102,6 @@ class QuotaAllowance:
             "suggestion": self.suggestion,
             "max_bytes_to_read": self.max_bytes_to_read,
             "tier": self.tier.name if self.tier is not None else None,
-            "time_window": (
-                {
-                    "start_timestamp": self.time_window.start_timestamp.seconds,
-                    "end_timestamp": self.time_window.end_timestamp.seconds,
-                }
-                if self.time_window is not None
-                else None
-            ),
         }
 
     def decision(
@@ -529,14 +520,8 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                 case unreachable:
                     assert_never(unreachable)
 
-            if not self.is_enforced and (
-                decision.is_rejected
-                or allowance.tier is not None
-                or allowance.time_window is not None
-            ):
-                has_routing_opinion = (
-                    allowance.tier is not None or allowance.time_window is not None
-                )
+            if not self.is_enforced and (decision.is_rejected or allowance.tier is not None):
+                has_routing_opinion = allowance.tier is not None
                 allowance = QuotaAllowance(
                     can_run=True,
                     explanation=dict(allowance.explanation) if has_routing_opinion else {},
@@ -548,7 +533,6 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     suggestion=allowance.suggestion,
                     max_bytes_to_read=allowance.max_bytes_to_read,
                     tier=None,
-                    time_window=None,
                 )
 
             # make sure we always know which storage key we rejected a query from

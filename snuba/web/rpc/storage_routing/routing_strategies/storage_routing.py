@@ -5,6 +5,7 @@ import os
 from abc import ABC
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import UTC
 from typing import (
     Any,
     NamedTuple,
@@ -33,7 +34,7 @@ from snuba.configs.configuration import (
     ResourceIdentifier,
 )
 from snuba.datasets.storages.storage_key import StorageKey
-from snuba.downsampled_storage_tiers import Tier, TimeWindow
+from snuba.downsampled_storage_tiers import Tier
 from snuba.query.allocation_policies import (
     AllocationPolicy,
     PolicyData,
@@ -129,6 +130,27 @@ class RoutingContext:
 
 
 @dataclass
+class TimeWindow:
+    start_timestamp: TimestampProto
+    end_timestamp: TimestampProto
+
+    def length_hours(self) -> float:
+        return (self.end_timestamp.seconds - self.start_timestamp.seconds) / 3600
+
+    def __repr__(self) -> str:
+        from datetime import datetime
+
+        start = datetime.fromtimestamp(self.start_timestamp.seconds, tz=UTC).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+        end = datetime.fromtimestamp(self.end_timestamp.seconds, tz=UTC).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+
+        return f"TimeWindow(start={start}, end={end})"
+
+
+@dataclass
 class RoutingDecision:
     routing_context: RoutingContext
     strategy: BaseRoutingStrategy
@@ -159,7 +181,6 @@ class RoutingDecision:
             "clickhouse_settings": self.clickhouse_settings,
             "result_info": query_result,
             "routed_tier": self.tier.name,
-            "time_window": repr(self.time_window) if self.time_window is not None else None,
             "query_info": extract_query_info(self.routing_context.in_msg),
             "allocation_policies_recommendations": {
                 key: quota_allowance.to_dict()
@@ -173,7 +194,6 @@ class CombinedAllocationPoliciesRecommendations(TypedDict):
     is_throttled: bool
     settings: dict[str, Any]
     tier: Tier | None
-    time_window: TimeWindow | None
 
 
 def allows_downsample(mode: DownsampledStorageConfig.Mode.ValueType) -> bool:
@@ -458,24 +478,11 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
         tiers = [qa.tier for qa in policy_recommendations if qa.tier is not None]
         combined_tier = max(tiers) if tiers else None
 
-        windows = [qa.time_window for qa in policy_recommendations if qa.time_window is not None]
-        combined_time_window: TimeWindow | None = None
-        if windows:
-            start_s = max(w.start_timestamp.seconds for w in windows)
-            end_s = min(w.end_timestamp.seconds for w in windows)
-            if end_s < start_s:
-                end_s = start_s
-            combined_time_window = TimeWindow(
-                start_timestamp=TimestampProto(seconds=start_s),
-                end_timestamp=TimestampProto(seconds=end_s),
-            )
-
         return CombinedAllocationPoliciesRecommendations(
             can_run=can_run,
             is_throttled=any(qa.is_throttled for qa in policy_recommendations),
             settings=settings,
             tier=combined_tier,
-            time_window=combined_time_window,
         )
 
     def _get_recommendations_from_allocation_policies(
@@ -548,10 +555,6 @@ class BaseRoutingStrategy(ConfigurableComponent, ABC):
                         combined_allocation_policies_recommendations["tier"],
                         initial_tier,
                     )
-                if combined_allocation_policies_recommendations["time_window"] is not None:
-                    routing_decision.time_window = combined_allocation_policies_recommendations[
-                        "time_window"
-                    ]
 
                 mode = extract_message_meta(routing_context.in_msg).downsampled_storage_config.mode
                 cluster_over_downsample = load_exceeds_any_downsample_threshold(

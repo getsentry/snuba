@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -19,7 +18,7 @@ from snuba.configs.configuration import (
     Configuration,
     ResourceIdentifier,
 )
-from snuba.downsampled_storage_tiers import Tier, TimeWindow
+from snuba.downsampled_storage_tiers import Tier
 from snuba.query.allocation_policies import (
     MAX_THRESHOLD,
     NO_SUGGESTION,
@@ -28,7 +27,6 @@ from snuba.query.allocation_policies import (
     QueryResultOrError,
     QuotaAllowance,
 )
-from snuba.query.allocation_policies.outcomes_flex_time_policy import OutcomesFlexTimePolicy
 from snuba.query.allocation_policies.outcomes_tier_policy import OutcomesTierPolicy
 from snuba.utils.metrics.timer import Timer
 from snuba.web import QueryResult
@@ -94,7 +92,6 @@ def test_outcomes_tier_policy_none_context_logs_and_returns_no_opinion() -> None
 
     assert allowance.can_run is True
     assert allowance.tier is None
-    assert allowance.time_window is None
     assert allowance.explanation["reason"] == "missing_routing_context"
     capture.assert_called_once()
 
@@ -212,67 +209,17 @@ def test_outcomes_tier_policy_enforce_never_clears_tier_keeps_explanation() -> N
     assert allowance.explanation["ingested_items"] == 15_000
 
 
-def test_outcomes_flex_time_policy_none_context_and_non_flextime() -> None:
-    policy = OutcomesFlexTimePolicy(EAP)
-    with mock.patch("sentry_sdk.capture_message") as capture:
-        none_allowance = policy.get_quota_allowance(TENANT_IDS, "q1", routing_context=None)
-    assert none_allowance.time_window is None
-    capture.assert_called_once()
-
-    normal_ctx = _make_context(mode=DownsampledStorageConfig.MODE_NORMAL, table_request=True)
-    normal_allowance = policy.get_quota_allowance(TENANT_IDS, "q2", routing_context=normal_ctx)
-    assert normal_allowance.time_window is None
-
-
-def test_outcomes_flex_time_policy_narrows_window_and_serializes() -> None:
-    policy = OutcomesFlexTimePolicy(EAP, max_items_to_query=1_000)
-    ctx = _make_context(
-        mode=DownsampledStorageConfig.MODE_HIGHEST_ACCURACY_FLEXTIME,
-        hours=24,
-        table_request=True,
-    )
-    assert isinstance(ctx.in_msg, TraceItemTableRequest)
-    end_s = ctx.in_msg.meta.end_timestamp.seconds
-    start_s = ctx.in_msg.meta.start_timestamp.seconds
-    with mock.patch("snuba.web.query.run_query", return_value=_fake_outcomes_result(2_000)):
-        allowance = policy.get_quota_allowance(TENANT_IDS, "q1", routing_context=ctx)
-
-    assert allowance.time_window is not None
-    assert allowance.time_window.end_timestamp.seconds == end_s
-    assert allowance.time_window.start_timestamp.seconds == end_s - (end_s - start_s) // 2
-    # to_dict() must be cleanly JSON-serializable.
-    serialized = json.dumps(allowance.to_dict())
-    decoded = json.loads(serialized)
-    assert decoded["time_window"]["end_timestamp"] == end_s
-
-
-def test_outcomes_flex_time_policy_enforce_never_clears_window() -> None:
-    policy = OutcomesFlexTimePolicy(EAP, enforce="never", max_items_to_query=1_000)
-    ctx = _make_context(
-        mode=DownsampledStorageConfig.MODE_HIGHEST_ACCURACY_FLEXTIME,
-        hours=24,
-        table_request=True,
-    )
-    with mock.patch("snuba.web.query.run_query", return_value=_fake_outcomes_result(2_000)):
-        allowance = policy.get_quota_allowance(TENANT_IDS, "q1", routing_context=ctx)
-
-    assert allowance.time_window is None
-    assert "time_window" in allowance.explanation
-
-
-def test_combine_tier_and_time_window_and_shadow_vs_cutover() -> None:
+def test_combine_tier_and_shadow_vs_cutover() -> None:
     class FixedOpinionPolicy(AllocationPolicy):
         def __init__(
             self,
             storage_key: ResourceIdentifier,
             *,
             tier: Tier | None = None,
-            time_window: TimeWindow | None = None,
             enforced: bool = True,
         ) -> None:
             super().__init__(storage_key)
             self._tier = tier
-            self._time_window = time_window
             self._enforced = enforced
 
         def _additional_config_definitions(self) -> list[Configuration]:
@@ -298,7 +245,6 @@ def test_combine_tier_and_time_window_and_shadow_vs_cutover() -> None:
                 quota_unit=NO_UNITS,
                 suggestion=NO_SUGGESTION,
                 tier=self._tier,
-                time_window=self._time_window,
             )
 
         def _update_quota_balance(
@@ -327,19 +273,14 @@ def test_combine_tier_and_time_window_and_shadow_vs_cutover() -> None:
         shadow_decision = strategy.get_routing_decision(ctx)
     assert shadow_decision.tier == Tier.TIER_1
 
-    # Enforced combine: coarsest tier (TIER_64 > TIER_8) and narrowest window ([150, 250]).
-    w1 = TimeWindow(Timestamp(seconds=100), Timestamp(seconds=250))
-    w2 = TimeWindow(Timestamp(seconds=150), Timestamp(seconds=300))
+    # Enforced combine: coarsest tier (TIER_64 > TIER_8).
     with mock.patch.object(
         BaseRoutingStrategy,
         "get_allocation_policies",
         return_value=[
-            PolicyA(EAP, tier=Tier.TIER_8, time_window=w1, enforced=True),
-            PolicyB(EAP, tier=Tier.TIER_64, time_window=w2, enforced=True),
+            PolicyA(EAP, tier=Tier.TIER_8, enforced=True),
+            PolicyB(EAP, tier=Tier.TIER_64, enforced=True),
         ],
     ):
         cutover_decision = strategy.get_routing_decision(ctx)
     assert cutover_decision.tier == Tier.TIER_64
-    assert cutover_decision.time_window == TimeWindow(
-        Timestamp(seconds=150), Timestamp(seconds=250)
-    )

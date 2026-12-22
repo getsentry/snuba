@@ -79,17 +79,15 @@ allocation_policies:
 
 ## EAP routing policies
 
-`OutcomesTierPolicy` and `OutcomesFlexTimePolicy` are attached under the `EAP`
-resource in `allocation_policies` match blocks and accept block kwargs:
+`OutcomesTierPolicy` is attached under the `EAP` resource in
+`allocation_policies` match blocks and accepts block kwargs:
 
-- `OutcomesTierPolicy`: `enforce` (`always` | `never`),
-  `max_items_before_downsampling`, `min_timerange_to_query_outcomes`.
-- `OutcomesFlexTimePolicy`: `enforce` (`always` | `never`),
-  `max_items_to_query`.
+- `enforce` (`always` | `never`)
+- `max_items_before_downsampling`
+- `min_timerange_to_query_outcomes`
 
-During rollout, when a threshold kwarg is omitted from the matching block, both
-policies temporarily fall back to the legacy `configurable_component_overrides`
-keys under `eap_items.OutcomesBasedRoutingStrategy.*` /
-`eap_items.OutcomesFlexTimeRoutingStrategy.*` (and `storage_routing_*` mapped
-options) before using the code default. That fallback is removed once routing
-strategies are deleted.
+During rollout, when a threshold kwarg is omitted from the matching block, the
+policy temporarily falls back to the legacy `configurable_component_overrides`
+keys under `eap_items.OutcomesBasedRoutingStrategy.*` (and `storage_routing_*`
+mapped options) before using the code default. That fallback is removed once
+routing strategies are deleted.

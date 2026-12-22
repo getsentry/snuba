@@ -166,7 +166,6 @@ class OutcomesTierPolicy(AllocationPolicy):
             quota_unit=NO_UNITS,
             suggestion=NO_SUGGESTION,
             tier=None,
-            time_window=None,
         )
 
     def _resolve_max_items_before_downsampling(self, organization_id: int) -> int:
@@ -411,7 +410,6 @@ class OutcomesTierPolicy(AllocationPolicy):
             quota_unit=NO_UNITS,
             suggestion=NO_SUGGESTION,
             tier=tier,
-            time_window=None,
         )
 
     def _update_quota_balance(

@@ -549,7 +549,6 @@ def test_db_query_success() -> None:
                 "can_run": True,
                 "max_bytes_to_read": 0,
                 "tier": None,
-                "time_window": None,
                 "explanation": {
                     "storage_key": "errors_ro",
                 },
@@ -740,7 +739,6 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
                     "can_run": False,
                     "max_bytes_to_read": 0,
                     "tier": None,
-                    "time_window": None,
                     "explanation": {
                         "reason": "policy rejects all queries",
                         "storage_key": "doesntmatter",
@@ -1002,7 +1000,6 @@ def test_allocation_policy_updates_quota() -> None:
                 "is_throttled": False,
                 "max_bytes_to_read": 0,
                 "tier": None,
-                "time_window": None,
                 "throttle_threshold": MAX_QUERIES_TO_RUN,
                 "rejection_threshold": MAX_QUERIES_TO_RUN,
                 "quota_used": queries_run,
@@ -1203,7 +1200,6 @@ def test_policy_sets_max_bytes_to_read() -> None:
                 "is_throttled": True,
                 "max_bytes_to_read": 1,
                 "tier": None,
-                "time_window": None,
                 "quota_unit": "concurrent_queries",
                 "quota_used": 123,
                 "rejection_threshold": 42069,
