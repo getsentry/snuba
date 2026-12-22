@@ -300,7 +300,8 @@ def _build_query(
             name="id",
             expression=(
                 attribute_key_to_expression(
-                    AttributeKey(name="sentry.item_id", type=AttributeKey.Type.TYPE_STRING)
+                    AttributeKey(name="sentry.item_id", type=AttributeKey.Type.TYPE_STRING),
+                    meta.trace_item_type,
                 )
             ),
         ),
@@ -308,7 +309,8 @@ def _build_query(
             "trace_id",
             expression=(
                 attribute_key_to_expression(
-                    AttributeKey(name="sentry.trace_id", type=AttributeKey.Type.TYPE_STRING)
+                    AttributeKey(name="sentry.trace_id", type=AttributeKey.Type.TYPE_STRING),
+                    meta.trace_item_type,
                 )
             ),
         ),

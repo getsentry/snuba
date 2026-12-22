@@ -28,7 +28,7 @@ class MalformedAttributeException(Exception):
     pass
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class NormalizedColumn:
     column_name: str
     value_types: Sequence[AttributeKey.Type.ValueType]
@@ -38,14 +38,10 @@ class NormalizedColumn:
     # populates the column.
     populated_by: frozenset[TraceItemType.ValueType] = frozenset()
 
-    def __post_init__(self) -> None:
+    def is_populated_by(self, item_type: TraceItemType.ValueType) -> bool:
+        populated_by = self.populated_by or TraceItemType.values()
         # UNSPECIFIED is a caller that doesn't know its item type. It always gets the column.
-        populated_by = (
-            self.populated_by | {TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED}
-            if self.populated_by
-            else frozenset(TraceItemType.values())
-        )
-        object.__setattr__(self, "populated_by", populated_by)
+        return item_type in {*populated_by, TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED}
 
 
 def sentry_column(column_name: str) -> str:
@@ -54,12 +50,14 @@ def sentry_column(column_name: str) -> str:
 
 NORMALIZED_COLUMNS_EAP_ITEMS: Final[Mapping[str, NormalizedColumn]] = {
     sentry_column("organization_id"): NormalizedColumn(
-        "organization_id", [AttributeKey.Type.TYPE_INT]
+        column_name="organization_id", value_types=[AttributeKey.Type.TYPE_INT]
     ),
-    sentry_column("project_id"): NormalizedColumn("project_id", [AttributeKey.Type.TYPE_INT]),
+    sentry_column("project_id"): NormalizedColumn(
+        column_name="project_id", value_types=[AttributeKey.Type.TYPE_INT]
+    ),
     sentry_column("timestamp"): NormalizedColumn(
-        "timestamp",
-        [
+        column_name="timestamp",
+        value_types=[
             AttributeKey.Type.TYPE_FLOAT,
             AttributeKey.Type.TYPE_DOUBLE,
             AttributeKey.Type.TYPE_INT,
@@ -68,19 +66,25 @@ NORMALIZED_COLUMNS_EAP_ITEMS: Final[Mapping[str, NormalizedColumn]] = {
     ),
     # trace_id gets converted from a uuid to a string in a storage processor
     sentry_column("trace_id"): NormalizedColumn(
-        "trace_id", [AttributeKey.Type.TYPE_STRING], is_attribute_backed=False
+        column_name="trace_id",
+        value_types=[AttributeKey.Type.TYPE_STRING],
+        is_attribute_backed=False,
     ),
-    sentry_column("item_id"): NormalizedColumn("item_id", [AttributeKey.Type.TYPE_STRING]),
+    sentry_column("item_id"): NormalizedColumn(
+        column_name="item_id", value_types=[AttributeKey.Type.TYPE_STRING]
+    ),
     sentry_column("sampling_weight"): NormalizedColumn(
-        "sampling_weight", [AttributeKey.Type.TYPE_DOUBLE]
+        column_name="sampling_weight", value_types=[AttributeKey.Type.TYPE_DOUBLE]
     ),
     sentry_column("sampling_factor"): NormalizedColumn(
-        "sampling_factor", [AttributeKey.Type.TYPE_DOUBLE]
+        column_name="sampling_factor", value_types=[AttributeKey.Type.TYPE_DOUBLE]
     ),
-    sentry_column("session_id"): NormalizedColumn("session_id", [AttributeKey.Type.TYPE_STRING]),
+    sentry_column("session_id"): NormalizedColumn(
+        column_name="session_id", value_types=[AttributeKey.Type.TYPE_STRING]
+    ),
     "gen_ai.conversation.id": NormalizedColumn(
-        "ai_conversation_id",
-        [AttributeKey.Type.TYPE_STRING],
+        column_name="ai_conversation_id",
+        value_types=[AttributeKey.Type.TYPE_STRING],
         populated_by=frozenset(
             {
                 TraceItemType.TRACE_ITEM_TYPE_SPAN,
@@ -98,7 +102,7 @@ def get_normalized_column(
     read from the attribute maps. A caller that doesn't know its item type passes
     ``TRACE_ITEM_TYPE_UNSPECIFIED`` and gets the column."""
     normalized_column = NORMALIZED_COLUMNS_EAP_ITEMS.get(attribute_name)
-    if normalized_column is not None and item_type in normalized_column.populated_by:
+    if normalized_column is not None and normalized_column.is_populated_by(item_type):
         return normalized_column
     return None
 
@@ -411,7 +415,7 @@ def type_array_typed_element_column_native_array(
 
 def attribute_key_to_expression(
     attr_key: AttributeKey,
-    item_type: TraceItemType.ValueType = TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
+    item_type: TraceItemType.ValueType,
 ) -> Expression:
     """Convert an AttributeKey proto to a Snuba Expression.
 

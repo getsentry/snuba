@@ -157,7 +157,9 @@ def _get_attribute_expression(
     attribute_type: AttributeKey.Type.ValueType,
     request_meta: RequestMeta,
 ) -> Expression:
-    return attribute_key_to_expression(AttributeKey(name=attribute_name, type=attribute_type))
+    return attribute_key_to_expression(
+        AttributeKey(name=attribute_name, type=attribute_type), request_meta.trace_item_type
+    )
 
 
 def _attribute_to_expression(

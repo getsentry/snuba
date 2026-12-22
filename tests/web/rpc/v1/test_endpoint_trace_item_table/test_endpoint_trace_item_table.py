@@ -70,7 +70,7 @@ from snuba.query.expressions import Expression
 from snuba.web import QueryException
 from snuba.web.rpc import RPCEndpoint
 from snuba.web.rpc.common.aggregation import aggregation_to_expression
-from snuba.web.rpc.common.common import attribute_key_to_expression
+from snuba.web.rpc.common.common import attribute_key_to_expression, attribute_key_to_expression_for
 from snuba.web.rpc.common.exceptions import (
     BadSnubaRPCRequestException,
     QueryTimeoutException,
@@ -5337,7 +5337,7 @@ class TestArrayOperationsRejected:
                     key=AttributeKey(type=AttributeKey.TYPE_ARRAY, name="tags"),
                     label="count(tags)",
                 ),
-                attribute_key_to_expression,
+                attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN),
             )
 
 
@@ -5852,7 +5852,8 @@ def test_build_query_with_limit_by() -> None:
         limit=10,
         columns=[
             attribute_key_to_expression(
-                AttributeKey(type=AttributeKey.TYPE_INT, name="sentry.project_id")
+                AttributeKey(type=AttributeKey.TYPE_INT, name="sentry.project_id"),
+                TraceItemType.TRACE_ITEM_TYPE_SPAN,
             ).transform(lambda e: replace(e, alias=None))
         ],
     )
@@ -5875,7 +5876,8 @@ def test_build_query_limit_by_label_reference() -> None:
         limit=10,
         columns=[
             attribute_key_to_expression(
-                AttributeKey(type=AttributeKey.TYPE_INT, name="sentry.project_id")
+                AttributeKey(type=AttributeKey.TYPE_INT, name="sentry.project_id"),
+                TraceItemType.TRACE_ITEM_TYPE_SPAN,
             ).transform(lambda e: replace(e, alias=None))
         ],
     )

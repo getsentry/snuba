@@ -157,7 +157,9 @@ def _coalesced_reads_of(to_column_name: str) -> dict[Expression, Expression]:
 
 
 def _apply_virtual_columns(
-    query: Query, virtual_column_contexts: Sequence[VirtualColumnContext]
+    query: Query,
+    virtual_column_contexts: Sequence[VirtualColumnContext],
+    item_type: TraceItemType.ValueType,
 ) -> None:
     """Injects virtual column mappings into the clickhouse query. Works with NORMALIZED_COLUMNS on the table or
     dynamic columns in attr_str
@@ -252,10 +254,12 @@ def _apply_virtual_columns(
 
         from_column_type = NORMALIZED_COLUMNS_EAP_ITEMS.get(
             context.from_column_name,
-            NormalizedColumn(context.from_column_name, [AttributeKey.TYPE_STRING]),
+            NormalizedColumn(
+                column_name=context.from_column_name, value_types=[AttributeKey.TYPE_STRING]
+            ),
         ).value_types[0]
         from_column = attribute_key_to_expression(
-            AttributeKey(name=context.from_column_name, type=from_column_type)
+            AttributeKey(name=context.from_column_name, type=from_column_type), item_type
         )
         if is_existence:
             return get_field_existence_expression(from_column)
@@ -805,7 +809,7 @@ def build_query(
         ),
     )
     treeify_or_and_conditions(res)
-    _apply_virtual_columns(res, request.virtual_column_contexts)
+    _apply_virtual_columns(res, request.virtual_column_contexts, request.meta.trace_item_type)
     add_existence_check_to_map_attribute_reads(res)
     # The transforms above (notably virtual-column rewriting) can re-apply aliases to
     # limit_by expressions; a LIMIT BY must stay alias-free unless the alias is declared

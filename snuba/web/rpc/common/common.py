@@ -15,6 +15,7 @@ from sentry_protos.snuba.v1.trace_item_filter_pb2 import (
     TraceItemFilter,
 )
 
+import snuba.protos.common
 from snuba import settings
 from snuba.clickhouse import DATETIME_FORMAT
 from snuba.protos.common import (
@@ -35,9 +36,6 @@ from snuba.protos.common import (
     sentry_column,
     type_array_to_membership_array_expression_from_typed_columns,
     type_array_typed_column_native_array,
-)
-from snuba.protos.common import (
-    attribute_key_to_expression as _attribute_key_to_expression,
 )
 from snuba.query import Query, SelectedExpression
 from snuba.query.conditions import combine_and_conditions, combine_or_conditions
@@ -87,7 +85,7 @@ def _in_or_has(value: Expression, array: Expression, *, as_has: bool) -> Functio
 
 def attribute_key_to_expression(
     attr_key: AttributeKey,
-    item_type: TraceItemType.ValueType = TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
+    item_type: TraceItemType.ValueType,
 ) -> Expression:
     """Convert an AttributeKey proto to a Snuba Expression.
 
@@ -99,7 +97,7 @@ def attribute_key_to_expression(
         BadSnubaRPCRequestException: If the attribute key is invalid or malformed.
     """
     try:
-        return _attribute_key_to_expression(attr_key, item_type)
+        return snuba.protos.common.attribute_key_to_expression(attr_key, item_type)
     except MalformedAttributeException as e:
         raise BadSnubaRPCRequestException(str(e)) from e
 
