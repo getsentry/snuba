@@ -105,7 +105,6 @@ def attribute_key_to_expression(
 def attribute_key_to_expression_for(
     item_type: TraceItemType.ValueType,
 ) -> Callable[[AttributeKey], Expression]:
-    """``attribute_key_to_expression`` bound to the item type that the query reads."""
     return partial(attribute_key_to_expression, item_type=item_type)
 
 

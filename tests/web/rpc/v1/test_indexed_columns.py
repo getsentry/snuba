@@ -236,9 +236,6 @@ GENAI_CONVERSATION_ID = AttributeKey(type=AttributeKey.TYPE_STRING, name="gen_ai
 @pytest.mark.eap
 @pytest.mark.redis_db
 class TestConversationIdByItemType:
-    """EAP-1142: logs carry gen_ai.conversation.id only as an attribute, and classifier results
-    carry it only as TraceItem.conversation_id. Both must be readable by the same name."""
-
     @pytest.fixture(autouse=True)
     def setup(self, eap: None, redis_db: None) -> None:
         base_time = datetime.now(tz=UTC).replace(minute=0, second=0, microsecond=0) - timedelta(
