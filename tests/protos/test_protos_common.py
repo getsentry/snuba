@@ -43,6 +43,21 @@ class TestAttributeKeyToExpression:
             TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == f.cast(column("trace_id"), "String", alias="sentry.trace_id_TYPE_STRING")
 
+    def test_conversation_id_reads_column_only_when_item_type_populates_it(self) -> None:
+        key = AttributeKey(type=AttributeKey.TYPE_STRING, name="gen_ai.conversation.id")
+        alias = "gen_ai.conversation.id_TYPE_STRING"
+
+        assert attribute_key_to_expression(key, TraceItemType.TRACE_ITEM_TYPE_SPAN) == f.cast(
+            column("ai_conversation_id"), "String", alias=alias
+        )
+        assert attribute_key_to_expression(
+            key, TraceItemType.TRACE_ITEM_TYPE_LOG
+        ) == SubscriptableReference(
+            alias=alias,
+            column=column("attributes_string"),
+            key=literal("gen_ai.conversation.id"),
+        )
+
     def test_attributes(self) -> None:
         assert attribute_key_to_expression(
             AttributeKey(type=AttributeKey.TYPE_STRING, name="derp"),
