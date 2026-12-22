@@ -6,6 +6,7 @@ from sentry_protos.snuba.v1.trace_item_attribute_pb2 import AttributeKey
 from snuba.protos.common import (
     ATTRIBUTES_TO_COALESCE,
     MalformedAttributeException,
+    NormalizedColumn,
     _resolve_canonical,
     attribute_key_to_expression,
     get_trace_item_type_name,
@@ -13,6 +14,23 @@ from snuba.protos.common import (
 from snuba.query.dsl import Functions as f
 from snuba.query.dsl import arrayElement, column, literal, map_key_exists
 from snuba.query.expressions import Expression, FunctionCall, SubscriptableReference
+
+
+class TestNormalizedColumn:
+    def test_populated_by_defaults_to_every_item_type(self) -> None:
+        normalized_column = NormalizedColumn("project_id", [AttributeKey.TYPE_INT])
+        assert normalized_column.populated_by == frozenset(TraceItemType.values())
+
+    def test_populated_by_always_includes_unspecified(self) -> None:
+        normalized_column = NormalizedColumn(
+            "ai_conversation_id",
+            [AttributeKey.TYPE_STRING],
+            populated_by=frozenset({TraceItemType.TRACE_ITEM_TYPE_SPAN}),
+        )
+        assert normalized_column.populated_by == {
+            TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
+        }
 
 
 class TestAttributeKeyToExpression:

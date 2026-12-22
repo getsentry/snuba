@@ -33,9 +33,19 @@ class NormalizedColumn:
     column_name: str
     value_types: Sequence[AttributeKey.Type.ValueType]
     is_attribute_backed: bool = True
-    # The item types whose producers populate the column, or None when all of them do. For any
-    # other item type the column is empty, so the attribute is read from the attribute maps.
-    populated_by: frozenset[TraceItemType.ValueType] | None = None
+    # The item types whose producers populate the column. For any other item type the column is
+    # empty, so the attribute is read from the attribute maps. Leave it out when every item type
+    # populates the column.
+    populated_by: frozenset[TraceItemType.ValueType] = frozenset()
+
+    def __post_init__(self) -> None:
+        # UNSPECIFIED is a caller that doesn't know its item type. It always gets the column.
+        populated_by = (
+            self.populated_by | {TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED}
+            if self.populated_by
+            else frozenset(TraceItemType.values())
+        )
+        object.__setattr__(self, "populated_by", populated_by)
 
 
 def sentry_column(column_name: str) -> str:
@@ -88,12 +98,7 @@ def get_normalized_column(
     read from the attribute maps. A caller that doesn't know its item type passes
     ``TRACE_ITEM_TYPE_UNSPECIFIED`` and gets the column."""
     normalized_column = NORMALIZED_COLUMNS_EAP_ITEMS.get(attribute_name)
-    if (
-        normalized_column is None
-        or normalized_column.populated_by is None
-        or item_type == TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED
-        or item_type in normalized_column.populated_by
-    ):
+    if normalized_column is not None and item_type in normalized_column.populated_by:
         return normalized_column
     return None
 
