@@ -47,6 +47,7 @@ CONV_B = "conv-b"
 
 
 def _item_message(
+    *,
     ts: datetime,
     session_id: str,
     conversation_id: str,
@@ -99,13 +100,25 @@ class TestIndexedColumnSkipIndex:
         self.start_ts = Timestamp(seconds=int((self.base_time - timedelta(hours=1)).timestamp()))
         self.end_ts = Timestamp(seconds=int((self.base_time + timedelta(hours=2)).timestamp()))
         messages = [
-            _item_message(self.base_time, SESSION_A, CONV_A, "red"),
-            _item_message(self.base_time + timedelta(minutes=1), SESSION_B, CONV_B, "blue"),
+            _item_message(
+                ts=self.base_time, session_id=SESSION_A, conversation_id=CONV_A, color="red"
+            ),
+            _item_message(
+                ts=self.base_time + timedelta(minutes=1),
+                session_id=SESSION_B,
+                conversation_id=CONV_B,
+                color="blue",
+            ),
             # "green" sets neither: an unset conversation_id ingests as an empty
             # ai_conversation_id, so exists on gen_ai.conversation.id must exclude it.
             # (session_id is intentionally not exercised for exists: an unset session_id
             # ingests as a random non-nil UUID, so absence is indistinguishable there.)
-            _item_message(self.base_time + timedelta(minutes=2), "", "", "green"),
+            _item_message(
+                ts=self.base_time + timedelta(minutes=2),
+                session_id="",
+                conversation_id="",
+                color="green",
+            ),
         ]
         write_raw_unprocessed_events(get_writable_storage(StorageKey("eap_items")), messages)
 
@@ -238,10 +251,31 @@ class TestConversationIdByItemType:
         write_raw_unprocessed_events(
             get_writable_storage(StorageKey("eap_items")),
             [
-                _item_message(base_time, "", "", "red", log, conversation_id_attribute=CONV_A),
-                _item_message(base_time, "", "", "green", log),
-                _item_message(base_time, "", CONV_A, "red", enrichment),
-                _item_message(base_time, "", "", "green", enrichment),
+                _item_message(
+                    ts=base_time,
+                    session_id="",
+                    conversation_id="",
+                    color="red",
+                    item_type=log,
+                    conversation_id_attribute=CONV_A,
+                ),
+                _item_message(
+                    ts=base_time, session_id="", conversation_id="", color="green", item_type=log
+                ),
+                _item_message(
+                    ts=base_time,
+                    session_id="",
+                    conversation_id=CONV_A,
+                    color="red",
+                    item_type=enrichment,
+                ),
+                _item_message(
+                    ts=base_time,
+                    session_id="",
+                    conversation_id="",
+                    color="green",
+                    item_type=enrichment,
+                ),
             ],
         )
 
