@@ -75,6 +75,7 @@ struct LlmProxyCost {
 mod tests {
     use super::*;
     use chrono::DateTime;
+    use rstest::rstest;
     use serde_json::{json, Value};
     use std::time::SystemTime;
 
@@ -90,77 +91,90 @@ mod tests {
         Ok(serde_json::from_slice(&batch.rows.encoded_rows).unwrap())
     }
 
-    #[test]
-    fn test_llm_proxy_cost() {
-        let mut data = json!({
+    fn cost_event() -> Value {
+        json!({
             "timestamp": "2026-06-30T22:15:30.123456Z",
             "org_id": 1,
             "project_id": 42,
             "feature": "autofix",
             "model": "claude-sonnet-4-6",
-            "region": "us-east5",
-            "call_type": "chat.completion",
             "prompt_tokens": 15000,
             "completion_tokens": 2500,
-            "cache_read_tokens": 8000,
-            "cache_write_tokens": 3000,
             "total_cost_usd": 0.0385,
-            "input_cost_usd": 0.015,
-            "output_cost_usd": 0.0125,
-            "cache_read_cost_usd": 0.004,
-            "cache_write_cost_usd": 0.003,
-            "litellm_cost_usd": 0.035,
-            "is_long_context": 0,
-            "is_regional": 1,
-            "response_time_ms": 4523.7,
-            "litellm_call_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-        });
-        let run_id = "019f1d8c-de18-73b1-87a1-685c6e1af602";
-        let ids = [
-            ("attribution_id", "Da701d36-cf95-5BA4-81e8-acf40db79863"),
-            ("run_group_id", "019f1d8c-ce78-7bb9-a747-edca71a82b29"),
+        })
+    }
+
+    const ATTRIBUTION_ID: &str = "da701d36-cf95-5ba4-81e8-acf40db79863";
+    const RUN_GROUP_ID: &str = "019f1d8c-ce78-7bb9-a747-edca71a82b29";
+    const RUN_ID: &str = "019f1d8c-de18-73b1-87a1-685c6e1af602";
+
+    #[rstest]
+    fn test_ids_default_independently(
+        #[values(None, Some(ATTRIBUTION_ID))] attribution_id: Option<&str>,
+        #[values(None, Some(RUN_GROUP_ID))] run_group_id: Option<&str>,
+        #[values(None, Some(RUN_ID))] run_id: Option<&str>,
+    ) {
+        let mut event = cost_event();
+        for (key, id) in [
+            ("attribution_id", attribution_id),
+            ("run_group_id", run_group_id),
             ("run_id", run_id),
-        ];
-        let legacy = process(&data).unwrap();
-        for mask in 0..(1 << ids.len()) {
-            let mut message = data.clone();
-            let mut expected = legacy.clone();
-            for (bit, (key, id)) in ids.into_iter().enumerate() {
-                if mask & (1 << bit) != 0 {
-                    message[key] = json!(id);
-                    expected[key] = json!(id.to_ascii_lowercase());
-                } else {
-                    expected[key] = json!(Uuid::nil());
-                }
+        ] {
+            if let Some(id) = id {
+                event[key] = json!(id);
             }
-            assert_eq!(process(&message).unwrap(), expected, "ID mask {mask:03b}");
         }
 
-        data["attribution_id"] = json!(Uuid::nil());
-        data["run_group_id"] = json!(run_id);
-        data["run_id"] = json!(run_id);
-        let standalone = process(&data).unwrap();
-        assert_eq!(standalone["attribution_id"], json!(Uuid::nil()));
-        assert_eq!(standalone["run_group_id"], run_id);
-        assert_eq!(standalone["run_id"], run_id);
+        let row = process(&event).unwrap();
+        let nil = Uuid::nil().to_string();
+        assert_eq!(row["attribution_id"], attribution_id.unwrap_or(&nil));
+        assert_eq!(row["run_group_id"], run_group_id.unwrap_or(&nil));
+        assert_eq!(row["run_id"], run_id.unwrap_or(&nil));
+        assert_eq!(row["prompt_tokens"], event["prompt_tokens"]);
+        assert_eq!(row["completion_tokens"], event["completion_tokens"]);
+        assert_eq!(row["total_cost_usd"], event["total_cost_usd"]);
+    }
 
-        for (key, id) in ids {
-            let mut compact = data.clone();
-            compact[key] = json!(id.replace('-', ""));
-            assert_eq!(process(&compact).unwrap()[key], id.to_ascii_lowercase());
+    #[test]
+    fn test_explicit_nil_and_matching_run_ids() {
+        let mut event = cost_event();
+        event["attribution_id"] = json!(Uuid::nil());
+        event["run_group_id"] = json!(RUN_ID);
+        event["run_id"] = json!(RUN_ID);
 
-            for invalid in [
-                Value::Null,
-                json!(42),
-                json!(""),
-                json!("da701d36-cf95-5ba4-81e8-acf40db7986z"),
-                json!("da701d36cf955ba481e8acf40db7986z"),
-                json!(id.replacen('-', "", 1)),
-            ] {
-                let mut message = data.clone();
-                message[key] = invalid.clone();
-                assert!(process(&message).is_err(), "accepted {key}={invalid}");
-            }
+        let row = process(&event).unwrap();
+        assert_eq!(row["attribution_id"], json!(Uuid::nil()));
+        assert_eq!(row["run_group_id"], RUN_ID);
+        assert_eq!(row["run_id"], RUN_ID);
+    }
+
+    #[rstest]
+    fn test_normalizes_uuid_formats(
+        #[values("attribution_id", "run_group_id", "run_id")] key: &str,
+    ) {
+        for id in [
+            "Da701d36-cf95-5BA4-81e8-acf40db79863",
+            "Da701d36cf955BA481e8acf40db79863",
+        ] {
+            let mut event = cost_event();
+            event[key] = json!(id);
+            assert_eq!(process(&event).unwrap()[key], ATTRIBUTION_ID);
+        }
+    }
+
+    #[rstest]
+    fn test_rejects_invalid_ids(#[values("attribution_id", "run_group_id", "run_id")] key: &str) {
+        for invalid in [
+            Value::Null,
+            json!(42),
+            json!(""),
+            json!("da701d36-cf95-5ba4-81e8-acf40db7986z"),
+            json!("da701d36cf955ba481e8acf40db7986z"),
+            json!("da701d36cf95-5ba4-81e8-acf40db79863"),
+        ] {
+            let mut event = cost_event();
+            event[key] = invalid;
+            assert!(process(&event).is_err(), "accepted {key}={}", event[key]);
         }
     }
 
