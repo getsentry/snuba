@@ -25,24 +25,10 @@ class Migration(ClickhouseNodeMigration):
             ),
             AddColumn(
                 storage_set=StorageSetKey.OUTCOMES,
-                table_name="llm_proxy_cost_raw_dist",
-                column=Column("attribution_id", UUID()),
-                after="litellm_call_id",
-                target=OperationTarget.DISTRIBUTED,
-            ),
-            AddColumn(
-                storage_set=StorageSetKey.OUTCOMES,
                 table_name="llm_proxy_cost_raw_local",
                 column=Column("run_group_id", UUID()),
                 after="attribution_id",
                 target=OperationTarget.LOCAL,
-            ),
-            AddColumn(
-                storage_set=StorageSetKey.OUTCOMES,
-                table_name="llm_proxy_cost_raw_dist",
-                column=Column("run_group_id", UUID()),
-                after="attribution_id",
-                target=OperationTarget.DISTRIBUTED,
             ),
             AddColumn(
                 storage_set=StorageSetKey.OUTCOMES,
@@ -50,6 +36,20 @@ class Migration(ClickhouseNodeMigration):
                 column=Column("run_id", UUID()),
                 after="run_group_id",
                 target=OperationTarget.LOCAL,
+            ),
+            AddColumn(
+                storage_set=StorageSetKey.OUTCOMES,
+                table_name="llm_proxy_cost_raw_dist",
+                column=Column("attribution_id", UUID()),
+                after="litellm_call_id",
+                target=OperationTarget.DISTRIBUTED,
+            ),
+            AddColumn(
+                storage_set=StorageSetKey.OUTCOMES,
+                table_name="llm_proxy_cost_raw_dist",
+                column=Column("run_group_id", UUID()),
+                after="attribution_id",
+                target=OperationTarget.DISTRIBUTED,
             ),
             AddColumn(
                 storage_set=StorageSetKey.OUTCOMES,
@@ -70,27 +70,27 @@ class Migration(ClickhouseNodeMigration):
             ),
             DropColumn(
                 storage_set=StorageSetKey.OUTCOMES,
-                table_name="llm_proxy_cost_raw_local",
-                column_name="run_id",
-                target=OperationTarget.LOCAL,
-            ),
-            DropColumn(
-                storage_set=StorageSetKey.OUTCOMES,
                 table_name="llm_proxy_cost_raw_dist",
                 column_name="run_group_id",
                 target=OperationTarget.DISTRIBUTED,
-            ),
-            DropColumn(
-                storage_set=StorageSetKey.OUTCOMES,
-                table_name="llm_proxy_cost_raw_local",
-                column_name="run_group_id",
-                target=OperationTarget.LOCAL,
             ),
             DropColumn(
                 storage_set=StorageSetKey.OUTCOMES,
                 table_name="llm_proxy_cost_raw_dist",
                 column_name="attribution_id",
                 target=OperationTarget.DISTRIBUTED,
+            ),
+            DropColumn(
+                storage_set=StorageSetKey.OUTCOMES,
+                table_name="llm_proxy_cost_raw_local",
+                column_name="run_id",
+                target=OperationTarget.LOCAL,
+            ),
+            DropColumn(
+                storage_set=StorageSetKey.OUTCOMES,
+                table_name="llm_proxy_cost_raw_local",
+                column_name="run_group_id",
+                target=OperationTarget.LOCAL,
             ),
             DropColumn(
                 storage_set=StorageSetKey.OUTCOMES,
