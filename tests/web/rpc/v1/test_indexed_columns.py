@@ -230,7 +230,7 @@ class TestIndexedColumnSkipIndex:
         assert colors == ["blue", "red"]
 
 
-CONVERSATION_KEY = AttributeKey(type=AttributeKey.TYPE_STRING, name="gen_ai.conversation.id")
+GENAI_CONVERSATION_ID = AttributeKey(type=AttributeKey.TYPE_STRING, name="gen_ai.conversation.id")
 
 
 @pytest.mark.eap
@@ -294,7 +294,7 @@ class TestConversationIdByItemType:
                 trace_item_type=item_type,
             ),
             filter=filt,
-            columns=[Column(key=CONVERSATION_KEY, label="conversation")],
+            columns=[Column(key=GENAI_CONVERSATION_ID, label="conversation")],
             limit=100,
         )
 
@@ -310,19 +310,19 @@ class TestConversationIdByItemType:
         [
             TraceItemFilter(
                 comparison_filter=ComparisonFilter(
-                    key=CONVERSATION_KEY,
+                    key=GENAI_CONVERSATION_ID,
                     op=ComparisonFilter.OP_EQUALS,
                     value=AttributeValue(val_str=CONV_A),
                 )
             ),
             TraceItemFilter(
                 comparison_filter=ComparisonFilter(
-                    key=CONVERSATION_KEY,
+                    key=GENAI_CONVERSATION_ID,
                     op=ComparisonFilter.OP_IN,
                     value=AttributeValue(val_str_array=StrArray(values=[CONV_A, CONV_B])),
                 )
             ),
-            TraceItemFilter(exists_filter=ExistsFilter(key=CONVERSATION_KEY)),
+            TraceItemFilter(exists_filter=ExistsFilter(key=GENAI_CONVERSATION_ID)),
         ],
         ids=["equals", "in", "exists"],
     )
@@ -335,18 +335,18 @@ class TestConversationIdByItemType:
     def test_group_by_and_conditional_aggregation_on_logs(self) -> None:
         request = self._request(
             TraceItemType.TRACE_ITEM_TYPE_LOG,
-            TraceItemFilter(exists_filter=ExistsFilter(key=CONVERSATION_KEY)),
+            TraceItemFilter(exists_filter=ExistsFilter(key=GENAI_CONVERSATION_ID)),
         )
-        request.group_by.append(CONVERSATION_KEY)
+        request.group_by.append(GENAI_CONVERSATION_ID)
         request.columns.append(
             Column(
                 label="count",
                 conditional_aggregation=AttributeConditionalAggregation(
                     aggregate=Function.FUNCTION_COUNT,
-                    key=CONVERSATION_KEY,
+                    key=GENAI_CONVERSATION_ID,
                     filter=TraceItemFilter(
                         comparison_filter=ComparisonFilter(
-                            key=CONVERSATION_KEY,
+                            key=GENAI_CONVERSATION_ID,
                             op=ComparisonFilter.OP_IN,
                             value=AttributeValue(val_str_array=StrArray(values=[CONV_A])),
                         )
