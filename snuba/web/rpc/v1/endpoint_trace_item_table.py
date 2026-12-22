@@ -254,9 +254,7 @@ def _apply_virtual_columns(
 
         from_column_type = NORMALIZED_COLUMNS_EAP_ITEMS.get(
             context.from_column_name,
-            NormalizedColumn(
-                column_name=context.from_column_name, value_types=[AttributeKey.TYPE_STRING]
-            ),
+            NormalizedColumn(context.from_column_name, [AttributeKey.TYPE_STRING]),
         ).value_types[0]
         from_column = attribute_key_to_expression(
             AttributeKey(name=context.from_column_name, type=from_column_type), item_type

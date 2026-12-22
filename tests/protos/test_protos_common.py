@@ -18,15 +18,13 @@ from snuba.query.expressions import Expression, FunctionCall, SubscriptableRefer
 
 class TestNormalizedColumn:
     def test_populated_by_defaults_to_every_item_type(self) -> None:
-        normalized_column = NormalizedColumn(
-            column_name="project_id", value_types=[AttributeKey.TYPE_INT]
-        )
+        normalized_column = NormalizedColumn("project_id", [AttributeKey.TYPE_INT])
         assert normalized_column.populated_by == frozenset(TraceItemType.values())
 
     def test_populated_by_always_includes_unspecified(self) -> None:
         normalized_column = NormalizedColumn(
-            column_name="ai_conversation_id",
-            value_types=[AttributeKey.TYPE_STRING],
+            "ai_conversation_id",
+            [AttributeKey.TYPE_STRING],
             populated_by=frozenset({TraceItemType.TRACE_ITEM_TYPE_SPAN}),
         )
         assert normalized_column.populated_by == {

@@ -39,7 +39,6 @@ class NormalizedColumn:
 
     def __init__(
         self,
-        *,
         column_name: str,
         value_types: Sequence[AttributeKey.Type.ValueType],
         is_attribute_backed: bool = True,
@@ -61,14 +60,12 @@ def sentry_column(column_name: str) -> str:
 
 NORMALIZED_COLUMNS_EAP_ITEMS: Final[Mapping[str, NormalizedColumn]] = {
     sentry_column("organization_id"): NormalizedColumn(
-        column_name="organization_id", value_types=[AttributeKey.Type.TYPE_INT]
+        "organization_id", [AttributeKey.Type.TYPE_INT]
     ),
-    sentry_column("project_id"): NormalizedColumn(
-        column_name="project_id", value_types=[AttributeKey.Type.TYPE_INT]
-    ),
+    sentry_column("project_id"): NormalizedColumn("project_id", [AttributeKey.Type.TYPE_INT]),
     sentry_column("timestamp"): NormalizedColumn(
-        column_name="timestamp",
-        value_types=[
+        "timestamp",
+        [
             AttributeKey.Type.TYPE_FLOAT,
             AttributeKey.Type.TYPE_DOUBLE,
             AttributeKey.Type.TYPE_INT,
@@ -77,25 +74,19 @@ NORMALIZED_COLUMNS_EAP_ITEMS: Final[Mapping[str, NormalizedColumn]] = {
     ),
     # trace_id gets converted from a uuid to a string in a storage processor
     sentry_column("trace_id"): NormalizedColumn(
-        column_name="trace_id",
-        value_types=[AttributeKey.Type.TYPE_STRING],
-        is_attribute_backed=False,
+        "trace_id", [AttributeKey.Type.TYPE_STRING], is_attribute_backed=False
     ),
-    sentry_column("item_id"): NormalizedColumn(
-        column_name="item_id", value_types=[AttributeKey.Type.TYPE_STRING]
-    ),
+    sentry_column("item_id"): NormalizedColumn("item_id", [AttributeKey.Type.TYPE_STRING]),
     sentry_column("sampling_weight"): NormalizedColumn(
-        column_name="sampling_weight", value_types=[AttributeKey.Type.TYPE_DOUBLE]
+        "sampling_weight", [AttributeKey.Type.TYPE_DOUBLE]
     ),
     sentry_column("sampling_factor"): NormalizedColumn(
-        column_name="sampling_factor", value_types=[AttributeKey.Type.TYPE_DOUBLE]
+        "sampling_factor", [AttributeKey.Type.TYPE_DOUBLE]
     ),
-    sentry_column("session_id"): NormalizedColumn(
-        column_name="session_id", value_types=[AttributeKey.Type.TYPE_STRING]
-    ),
+    sentry_column("session_id"): NormalizedColumn("session_id", [AttributeKey.Type.TYPE_STRING]),
     "gen_ai.conversation.id": NormalizedColumn(
-        column_name="ai_conversation_id",
-        value_types=[AttributeKey.Type.TYPE_STRING],
+        "ai_conversation_id",
+        [AttributeKey.Type.TYPE_STRING],
         populated_by=frozenset(
             {
                 TraceItemType.TRACE_ITEM_TYPE_SPAN,
