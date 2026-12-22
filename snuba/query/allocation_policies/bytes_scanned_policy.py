@@ -4,7 +4,7 @@ import time
 from abc import abstractmethod
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from sentry_redis_tools.sliding_windows_rate_limiter import (
     GrantedQuota,
@@ -23,11 +23,9 @@ from snuba.query.allocation_policies import (
     InvalidTenantsForAllocationPolicy,
     QueryResultOrError,
     QuotaAllowance,
+    RoutingContext,
 )
 from snuba.redis import RedisClientKey, get_redis_client
-
-if TYPE_CHECKING:
-    from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import RoutingContext
 
 _RATE_LIMITER = RedisSlidingWindowRateLimiter(get_redis_client(RedisClientKey.RATE_LIMITER))
 

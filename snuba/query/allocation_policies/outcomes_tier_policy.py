@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import sentry_sdk
 from google.protobuf.json_format import MessageToDict
@@ -27,6 +27,8 @@ from snuba.query.allocation_policies import (
     AllocationPolicy,
     QueryResultOrError,
     QuotaAllowance,
+    RoutingContext,
+    extract_message_meta,
 )
 from snuba.query.allocation_policies.bytes_scanned_policy import Enforce
 from snuba.query.data_source.simple import Entity
@@ -38,9 +40,6 @@ from snuba.request import Request as SnubaRequest
 from snuba.state.retention import get_retention_days_config
 from snuba.state.sentry_options import get_option
 from snuba.utils.metrics.util import set_current_span_attributes
-
-if TYPE_CHECKING:
-    from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import RoutingContext
 
 DEFAULT_LIMIT = 1_000_000_000
 DEFAULT_SKIP_BELOW_SECONDS = 3600 * 4
@@ -289,8 +288,7 @@ class OutcomesTierPolicy(AllocationPolicy):
             )
             return self._no_opinion({"reason": "missing_routing_context"})
 
-        # Function-local imports break circular imports with web.rpc.__init__.
-        from snuba.web.rpc.storage_routing.common import extract_message_meta
+        # Function-local import breaks circular import with web.rpc.__init__.
         from snuba.web.rpc.storage_routing.routing_strategies.common import (
             ITEM_TYPE_FULL_RETENTION,
             ITEM_TYPE_TO_OUTCOME_CATEGORY,

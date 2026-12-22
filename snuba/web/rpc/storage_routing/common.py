@@ -2,27 +2,14 @@ import base64
 import json
 import time
 
-from google.protobuf.message import Message as ProtobufMessage
-from sentry_protos.snuba.v1.endpoint_create_subscription_pb2 import (
-    CreateSubscriptionRequest,
-)
-from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta
-
 from snuba.downsampled_storage_tiers import Tier
+from snuba.query.allocation_policies import extract_message_meta as extract_message_meta
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 
 _ROUTING_HINT_VERSION = 1
 _ROUTING_HINT_TIERS = frozenset(tier.value for tier in Tier if tier != Tier.TIER_NO_TIER)
 _ROUTING_HINT_DEFAULT_TIER = Tier.TIER_1
 _INVALID_ROUTING_HINT = "invalid routing_hint"
-
-
-def extract_message_meta(in_msg: ProtobufMessage) -> RequestMeta:
-    if isinstance(in_msg, CreateSubscriptionRequest):
-        return in_msg.time_series_request.meta
-    if hasattr(in_msg, "meta") and in_msg.HasField("meta") and isinstance(in_msg.meta, RequestMeta):
-        return in_msg.meta
-    raise ValueError(f"Invalid message type: {type(in_msg)}")
 
 
 def encode_routing_hint(tier: Tier) -> str:

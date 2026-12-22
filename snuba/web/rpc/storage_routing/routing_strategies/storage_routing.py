@@ -16,7 +16,6 @@ from typing import (
 
 import sentry_sdk
 from google.protobuf.json_format import MessageToDict
-from google.protobuf.message import Message as ProtobufMessage
 from google.protobuf.timestamp_pb2 import Timestamp as TimestampProto
 from sentry_kafka_schemas.schema_types import snuba_queries_v1
 from sentry_protos.snuba.v1.downsampled_storage_pb2 import DownsampledStorageConfig
@@ -41,6 +40,9 @@ from snuba.query.allocation_policies import (
     QueryResultOrError,
     QuotaAllowance,
 )
+from snuba.query.allocation_policies import (
+    RoutingContext as RoutingContext,
+)
 from snuba.query.allocation_policies.resolver import (
     get_active_allocation_policies,
     get_max_threads,
@@ -49,7 +51,6 @@ from snuba.query.allocation_policies.utils import get_max_bytes_to_read
 from snuba.query.query_settings import HTTPQuerySettings
 from snuba.state import record_query
 from snuba.state.sentry_options import get_mapped_option, get_option
-from snuba.utils.metrics.timer import Timer
 from snuba.utils.metrics.util import set_current_span_attributes
 from snuba.utils.metrics.wrapper import MetricsWrapper
 from snuba.utils.registered_class import import_submodules_in_directory
@@ -103,30 +104,6 @@ ORG_OVERRIDABLE_CLICKHOUSE_SETTINGS: dict[str, _OrgOverridableSetting] = {
         ),
     ),
 }
-
-
-@dataclass
-class RoutingContext:
-    timer: Timer
-    in_msg: ProtobufMessage
-    query_id: str
-    query_result: QueryResult | None = field(default=None)
-    extra_info: dict[str, Any] = field(default_factory=dict)
-    allocation_policies_recommendations: dict[str, QuotaAllowance] = field(default_factory=dict)
-    cluster_load_info: LoadInfo | None = field(default=None)
-
-    @property
-    def tenant_ids(self) -> dict[str, str | int]:
-        request_meta = extract_message_meta(self.in_msg)
-        return {
-            "organization_id": request_meta.organization_id,
-            "referrer": request_meta.referrer,
-            **(
-                {"project_id": request_meta.project_ids[0]}
-                if hasattr(request_meta, "project_ids") and len(request_meta.project_ids) == 1
-                else {}
-            ),
-        }
 
 
 @dataclass

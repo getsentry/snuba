@@ -5,9 +5,14 @@ import os
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from enum import Enum, IntEnum
-from typing import TYPE_CHECKING, Any, assert_never, cast
+from typing import Any, assert_never, cast
 
+from google.protobuf.message import Message as ProtobufMessage
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from sentry_protos.snuba.v1.endpoint_create_subscription_pb2 import (
+    CreateSubscriptionRequest,
+)
+from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta
 from sentry_sdk import traces
 
 from snuba import environment, settings
@@ -21,14 +26,12 @@ from snuba.configs.configuration import (
 )
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.downsampled_storage_tiers import Tier
+from snuba.utils.metrics.timer import Timer
 from snuba.utils.metrics.wrapper import MetricsWrapper
 from snuba.utils.registered_class import import_submodules_in_directory
 from snuba.utils.sentry import SENTRY_OP
 from snuba.utils.serializable_exception import JsonSerializable, SerializableException
 from snuba.web import QueryResult
-
-if TYPE_CHECKING:
-    from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import RoutingContext
 
 IS_ENFORCED = "is_enforced"
 IS_PARDONABLE = "is_pardonable"
@@ -111,6 +114,38 @@ class QuotaAllowance:
             )
 
         return QuotaAllowanceDecision.ALLOWED
+
+
+def extract_message_meta(in_msg: ProtobufMessage) -> RequestMeta:
+    if isinstance(in_msg, CreateSubscriptionRequest):
+        return in_msg.time_series_request.meta
+    if hasattr(in_msg, "meta") and in_msg.HasField("meta") and isinstance(in_msg.meta, RequestMeta):
+        return in_msg.meta
+    raise ValueError(f"Invalid message type: {type(in_msg)}")
+
+
+@dataclass
+class RoutingContext:
+    timer: Timer
+    in_msg: ProtobufMessage
+    query_id: str
+    query_result: QueryResult | None = field(default=None)
+    extra_info: dict[str, Any] = field(default_factory=dict)
+    allocation_policies_recommendations: dict[str, QuotaAllowance] = field(default_factory=dict)
+    cluster_load_info: LoadInfo | None = field(default=None)
+
+    @property
+    def tenant_ids(self) -> dict[str, str | int]:
+        request_meta = extract_message_meta(self.in_msg)
+        return {
+            "organization_id": request_meta.organization_id,
+            "referrer": request_meta.referrer,
+            **(
+                {"project_id": request_meta.project_ids[0]}
+                if hasattr(request_meta, "project_ids") and len(request_meta.project_ids) == 1
+                else {}
+            ),
+        }
 
 
 class InvalidTenantsForAllocationPolicy(SerializableException):

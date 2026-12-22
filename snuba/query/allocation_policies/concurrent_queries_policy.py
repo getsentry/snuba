@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from snuba.configs.configuration import Configuration, ResourceIdentifier
 from snuba.query.allocation_policies import (
@@ -13,6 +13,7 @@ from snuba.query.allocation_policies import (
     InvalidTenantsForAllocationPolicy,
     QueryResultOrError,
     QuotaAllowance,
+    RoutingContext,
 )
 from snuba.query.allocation_policies.bytes_scanned_policy import Enforce
 from snuba.state.rate_limit import (
@@ -20,9 +21,6 @@ from snuba.state.rate_limit import (
     rate_limit_finish_request,
     rate_limit_start_request,
 )
-
-if TYPE_CHECKING:
-    from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import RoutingContext
 
 DEFAULT_LIMIT = 22
 # Only the concurrent count is used, so finished queries need not be kept.
