@@ -79,9 +79,8 @@ mod tests {
     use serde_json::{json, Value};
     use std::time::SystemTime;
 
-    #[test]
-    fn test_llm_proxy_cost() {
-        let data = r#"{
+    fn cost_event() -> Value {
+        json!({
             "timestamp": "2026-06-30T22:15:30.123456Z",
             "org_id": 1,
             "project_id": 42,
@@ -103,15 +102,7 @@ mod tests {
             "is_regional": 1,
             "response_time_ms": 4523.7,
             "litellm_call_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-        }"#;
-        let payload = KafkaPayload::new(None, None, Some(data.as_bytes().to_vec()));
-        let meta = KafkaMessageMetadata {
-            partition: 0,
-            offset: 1,
-            timestamp: DateTime::from(SystemTime::now()),
-        };
-        process_message(payload, meta, &ProcessorConfig::default())
-            .expect("The message should be processed");
+        })
     }
 
     fn process(data: &Value) -> anyhow::Result<Value> {
@@ -126,17 +117,9 @@ mod tests {
         Ok(serde_json::from_slice(&batch.rows.encoded_rows).unwrap())
     }
 
-    fn cost_event() -> Value {
-        json!({
-            "timestamp": "2026-06-30T22:15:30.123456Z",
-            "org_id": 1,
-            "project_id": 42,
-            "feature": "autofix",
-            "model": "claude-sonnet-4-6",
-            "prompt_tokens": 15000,
-            "completion_tokens": 2500,
-            "total_cost_usd": 0.0385,
-        })
+    #[test]
+    fn test_llm_proxy_cost() {
+        process(&cost_event()).expect("The message should be processed");
     }
 
     const ATTRIBUTION_ID: &str = "da701d36-cf95-5ba4-81e8-acf40db79863";
