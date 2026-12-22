@@ -42,7 +42,7 @@ class NormalizedColumn:
         column_name: str,
         value_types: Sequence[AttributeKey.Type.ValueType],
         is_attribute_backed: bool = True,
-        populated_by: frozenset[TraceItemType.ValueType] = frozenset(),
+        populated_by: Sequence[TraceItemType.ValueType] | None = None,
     ) -> None:
         """Leave ``populated_by`` out when every item type populates the column."""
         self.column_name = column_name
@@ -87,12 +87,10 @@ NORMALIZED_COLUMNS_EAP_ITEMS: Final[Mapping[str, NormalizedColumn]] = {
     "gen_ai.conversation.id": NormalizedColumn(
         "ai_conversation_id",
         [AttributeKey.Type.TYPE_STRING],
-        populated_by=frozenset(
-            {
-                TraceItemType.TRACE_ITEM_TYPE_SPAN,
-                TraceItemType.TRACE_ITEM_TYPE_ENRICHMENT_ATTRIBUTES,
-            }
-        ),
+        populated_by=[
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
+            TraceItemType.TRACE_ITEM_TYPE_ENRICHMENT_ATTRIBUTES,
+        ],
     ),
 }
 

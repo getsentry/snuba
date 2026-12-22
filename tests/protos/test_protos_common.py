@@ -25,7 +25,7 @@ class TestNormalizedColumn:
         normalized_column = NormalizedColumn(
             "ai_conversation_id",
             [AttributeKey.TYPE_STRING],
-            populated_by=frozenset({TraceItemType.TRACE_ITEM_TYPE_SPAN}),
+            populated_by=[TraceItemType.TRACE_ITEM_TYPE_SPAN],
         )
         assert normalized_column.populated_by == {
             TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
