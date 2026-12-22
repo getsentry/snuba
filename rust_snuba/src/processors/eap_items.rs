@@ -1689,6 +1689,37 @@ mod tests {
     }
 
     #[test]
+    fn test_row_binary_conversation_id_attribute_does_not_populate_column() {
+        let mut trace_item = generate_trace_item(Uuid::new_v4());
+        trace_item.item_type = TraceItemType::Log.into();
+        trace_item.attributes.insert(
+            "gen_ai.conversation.id".to_string(),
+            AnyValue {
+                value: Some(Value::StringValue("conversation-abc".to_string())),
+            },
+        );
+
+        let mut payload = Vec::new();
+        trace_item.encode(&mut payload).unwrap();
+
+        let payload = KafkaPayload::new(None, None, Some(payload));
+        let meta = KafkaMessageMetadata {
+            partition: 0,
+            offset: 1,
+            timestamp: DateTime::from(SystemTime::now()),
+        };
+        let batch = process_message_row_binary_typed(payload, meta, &ProcessorConfig::default())
+            .expect("The message should be processed");
+
+        let row = &batch.rows[0];
+        assert!(row.ai_conversation_id.is_empty());
+        assert!(row
+            .attributes_string_20
+            .iter()
+            .any(|(k, v)| k == "gen_ai.conversation.id" && v == "conversation-abc"));
+    }
+
+    #[test]
     fn test_row_binary_downsampled_retention_days_default() {
         let item_id = Uuid::new_v4();
         let trace_item = generate_trace_item(item_id);
@@ -2384,6 +2415,7 @@ mod tests {
         let mut trace_item = generate_trace_item(item_id);
         trace_item.trace_id = trace_id.to_string();
         trace_item.organization_id = unique_org_id;
+        trace_item.conversation_id = "conversation-abc".to_string();
         trace_item.timestamp = Some(prost_types::Timestamp {
             seconds: now_secs,
             nanos: 0,
@@ -2457,7 +2489,8 @@ mod tests {
             .query(&[(
                 "query",
                 format!(
-                    "SELECT organization_id, project_id, item_type, sampling_weight \
+                    "SELECT organization_id, project_id, item_type, sampling_weight, \
+                     ai_conversation_id \
                      FROM eap_items_1_local \
                      WHERE organization_id = {unique_org_id} \
                      LIMIT 1 FORMAT JSON"
@@ -2488,6 +2521,7 @@ mod tests {
         assert_eq!(json_u64(&row["project_id"]), 1);
         assert_eq!(json_u64(&row["item_type"]) as u8, TraceItemType::Span as u8);
         assert_eq!(json_u64(&row["sampling_weight"]), 1);
+        assert_eq!(row["ai_conversation_id"], "conversation-abc");
 
         // Clean up. POST with an empty body (rather than no body) so reqwest
         // emits Content-Length: 0 and ClickHouse 25.x doesn't reject with 411.
