@@ -7,17 +7,12 @@ from unittest import mock
 
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
-from sentry_options.testing import override_options
 from sentry_protos.snuba.v1.downsampled_storage_pb2 import DownsampledStorageConfig
 from sentry_protos.snuba.v1.endpoint_time_series_pb2 import TimeSeriesRequest
 from sentry_protos.snuba.v1.endpoint_trace_item_table_pb2 import TraceItemTableRequest
 from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta, TraceItemType
 
-from snuba.configs.configuration import (
-    CONFIGURABLE_COMPONENT_OVERRIDES_KEY,
-    Configuration,
-    ResourceIdentifier,
-)
+from snuba.configs.configuration import Configuration, ResourceIdentifier
 from snuba.downsampled_storage_tiers import Tier
 from snuba.query.allocation_policies import (
     MAX_THRESHOLD,
@@ -114,13 +109,13 @@ def test_outcomes_tier_policy_highest_accuracy_skips_outcomes_query() -> None:
 
 
 def test_outcomes_tier_policy_short_timerange_skips_outcomes_query() -> None:
-    policy = OutcomesTierPolicy(EAP, min_timerange_to_query_outcomes=3600 * 4)
+    policy = OutcomesTierPolicy(EAP, skip_below_seconds=3600 * 4)
     ctx = _make_context(hours=1)
     with mock.patch("snuba.web.query.run_query") as run_q:
         allowance = policy.get_quota_allowance(TENANT_IDS, "q1", routing_context=ctx)
 
     assert allowance.tier == Tier.TIER_1
-    assert allowance.explanation["min_timerange_to_query_outcomes"] == 3600 * 4
+    assert allowance.explanation["skip_below_seconds"] == 3600 * 4
     run_q.assert_not_called()
 
 
@@ -136,7 +131,7 @@ def test_outcomes_tier_policy_short_timerange_skips_outcomes_query() -> None:
 def test_outcomes_tier_policy_downgrades_by_ingested_items(
     ingested_items: int, expected_tier: Tier
 ) -> None:
-    policy = OutcomesTierPolicy(EAP, max_items_before_downsampling=1_000)
+    policy = OutcomesTierPolicy(EAP, limit=1_000)
     ctx = _make_context(hours=24)
     with mock.patch(
         "snuba.web.query.run_query", return_value=_fake_outcomes_result(ingested_items)
@@ -145,14 +140,14 @@ def test_outcomes_tier_policy_downgrades_by_ingested_items(
 
     assert allowance.tier == expected_tier
     assert allowance.explanation["ingested_items"] == ingested_items
-    assert allowance.explanation["max_items_before_downsampling"] == 1_000
+    assert allowance.explanation["limit"] == 1_000
     assert allowance.explanation["tier"] == expected_tier.name
     # Policy must not mutate routing_context.extra_info.
     assert ctx.extra_info == {}
 
 
 def test_outcomes_tier_policy_low_priority_steps_from_initial_tier() -> None:
-    policy = OutcomesTierPolicy(EAP, max_items_before_downsampling=1_000)
+    policy = OutcomesTierPolicy(EAP, limit=1_000)
     ctx = _make_context(mode=DownsampledStorageConfig.MODE_LOW_PRIORITY, hours=24)
     with mock.patch("snuba.web.query.run_query", return_value=_fake_outcomes_result(1_500)):
         allowance = policy.get_quota_allowance(TENANT_IDS, "q1", routing_context=ctx)
@@ -173,32 +168,8 @@ def test_outcomes_tier_policy_retention_cutoff_forces_tier_8() -> None:
     assert allowance.tier == Tier.TIER_8
 
 
-def test_outcomes_tier_policy_dual_read_precedence() -> None:
-    legacy_key = (
-        "eap_items.OutcomesBasedRoutingStrategy.max_items_before_downsampling|organization_id:42"
-    )
-    ctx = _make_context(hours=24)
-    with (
-        override_options("snuba", {CONFIGURABLE_COMPONENT_OVERRIDES_KEY: {legacy_key: 5_000}}),
-        mock.patch("snuba.web.query.run_query", return_value=_fake_outcomes_result(2_000)),
-    ):
-        # No kwarg -> falls back to legacy per-org key (5_000 -> TIER_1).
-        fallback_allowance = OutcomesTierPolicy(EAP).get_quota_allowance(
-            TENANT_IDS, "q1", routing_context=ctx
-        )
-        assert fallback_allowance.tier == Tier.TIER_1
-        assert fallback_allowance.explanation["max_items_before_downsampling"] == 5_000
-
-        # Explicit kwarg wins over legacy key (1_000 -> TIER_8).
-        explicit_allowance = OutcomesTierPolicy(
-            EAP, max_items_before_downsampling=1_000
-        ).get_quota_allowance(TENANT_IDS, "q2", routing_context=ctx)
-        assert explicit_allowance.tier == Tier.TIER_8
-        assert explicit_allowance.explanation["max_items_before_downsampling"] == 1_000
-
-
 def test_outcomes_tier_policy_enforce_never_clears_tier_keeps_explanation() -> None:
-    policy = OutcomesTierPolicy(EAP, enforce="never", max_items_before_downsampling=1_000)
+    policy = OutcomesTierPolicy(EAP, enforce="never", limit=1_000)
     ctx = _make_context(hours=24)
     with mock.patch("snuba.web.query.run_query", return_value=_fake_outcomes_result(15_000)):
         allowance = policy.get_quota_allowance(TENANT_IDS, "q1", routing_context=ctx)

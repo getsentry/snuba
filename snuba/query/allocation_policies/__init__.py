@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import os
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import Enum, IntEnum
 from typing import TYPE_CHECKING, Any, assert_never, cast
 
@@ -91,18 +91,7 @@ class QuotaAllowance:
     tier: Tier | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "can_run": self.can_run,
-            "explanation": self.explanation,
-            "is_throttled": self.is_throttled,
-            "throttle_threshold": self.throttle_threshold,
-            "rejection_threshold": self.rejection_threshold,
-            "quota_used": self.quota_used,
-            "quota_unit": self.quota_unit,
-            "suggestion": self.suggestion,
-            "max_bytes_to_read": self.max_bytes_to_read,
-            "tier": self.tier.name if self.tier is not None else None,
-        }
+        return asdict(self)
 
     def decision(
         self,
@@ -521,10 +510,9 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     assert_never(unreachable)
 
             if not self.is_enforced and (decision.is_rejected or allowance.tier is not None):
-                has_routing_opinion = allowance.tier is not None
                 allowance = QuotaAllowance(
                     can_run=True,
-                    explanation=dict(allowance.explanation) if has_routing_opinion else {},
+                    explanation=dict(allowance.explanation),
                     is_throttled=allowance.is_throttled,
                     throttle_threshold=allowance.throttle_threshold,
                     rejection_threshold=allowance.rejection_threshold,

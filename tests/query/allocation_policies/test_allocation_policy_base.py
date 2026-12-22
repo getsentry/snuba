@@ -57,7 +57,7 @@ class RejectingEverythingAllocationPolicy(PassthroughPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
-            explanation={},
+            explanation={"reason": "rejected"},
             is_throttled=True,
             throttle_threshold=MAX_THRESHOLD,
             rejection_threshold=MAX_THRESHOLD,
@@ -381,8 +381,10 @@ def test_is_not_enforced() -> None:
     ).can_run
 
     set_component_config(reject_policy, config_key="is_enforced", value=0)
-    # policy not enforced so we don't reject the query
-    assert reject_policy.get_quota_allowance(tenant_ids, "deadbeef", routing_context=None).can_run
+    # policy not enforced so we don't reject the query, but keep explanation
+    unenforced = reject_policy.get_quota_allowance(tenant_ids, "deadbeef", routing_context=None)
+    assert unenforced.can_run
+    assert unenforced.explanation["reason"] == "rejected"
 
     rejected_metrics = get_recorded_metric_calls(
         "increment", "allocation_policy.db_request_rejected"

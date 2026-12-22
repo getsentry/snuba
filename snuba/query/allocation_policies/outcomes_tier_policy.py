@@ -16,11 +16,7 @@ from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta, TraceItemType
 from snuba.attribution.appid import AppID
 from snuba.attribution.attribution_info import AttributionInfo
 from snuba.clickhouse.query import Expression
-from snuba.configs.configuration import (
-    CONFIGURABLE_COMPONENT_OVERRIDES_KEY,
-    Configuration,
-    ResourceIdentifier,
-)
+from snuba.configs.configuration import Configuration, ResourceIdentifier
 from snuba.datasets.entities.entity_key import EntityKey
 from snuba.downsampled_storage_tiers import Tier
 from snuba.query import SelectedExpression
@@ -40,14 +36,14 @@ from snuba.query.logical import Query
 from snuba.query.query_settings import OutcomesQuerySettings
 from snuba.request import Request as SnubaRequest
 from snuba.state.retention import get_retention_days_config
-from snuba.state.sentry_options import get_mapped_option, get_option
+from snuba.state.sentry_options import get_option
 from snuba.utils.metrics.util import set_current_span_attributes
 
 if TYPE_CHECKING:
     from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import RoutingContext
 
-DEFAULT_MAX_ITEMS_BEFORE_DOWNSAMPLING = 1_000_000_000
-DEFAULT_MIN_TIMERANGE_TO_QUERY_OUTCOMES = 3600 * 4
+DEFAULT_LIMIT = 1_000_000_000
+DEFAULT_SKIP_BELOW_SECONDS = 3600 * 4
 _TIER_BY_CONFIG_VALUE = {tier.value: tier for tier in Tier.valid_tiers()}
 
 
@@ -125,8 +121,11 @@ class OutcomesTierPolicy(AllocationPolicy):
     """Selects an EAP sampling tier from ingested item counts in the outcomes table.
 
     Mimics OutcomesBasedRoutingStrategy for all non-flextime modes. Settings come
-    from the allocation_policies.EAP match block, with a temporary dual-read
-    fallback to legacy strategy options during rollout.
+    only from the allocation_policies.EAP match block:
+
+    - limit: max ingested items before downsampling.
+    - skip_below_seconds: skip the outcomes query when the window is shorter than this.
+    - enforce: always | never.
     """
 
     def __init__(
@@ -134,15 +133,15 @@ class OutcomesTierPolicy(AllocationPolicy):
         storage_key: ResourceIdentifier,
         *,
         enforce: Enforce | str = Enforce.ALWAYS,
-        max_items_before_downsampling: int | None = None,
-        min_timerange_to_query_outcomes: int | None = None,
+        limit: int = DEFAULT_LIMIT,
+        skip_below_seconds: int = DEFAULT_SKIP_BELOW_SECONDS,
         thresholds: Mapping[str, Mapping[str, float]] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(storage_key, thresholds=thresholds, **kwargs)
         self._enforce = Enforce(enforce)
-        self._max_items_before_downsampling = max_items_before_downsampling
-        self._min_timerange_to_query_outcomes = min_timerange_to_query_outcomes
+        self._limit = limit
+        self._skip_below_seconds = skip_below_seconds
 
     def _additional_config_definitions(self) -> list[Configuration]:
         return []
@@ -167,38 +166,6 @@ class OutcomesTierPolicy(AllocationPolicy):
             suggestion=NO_SUGGESTION,
             tier=None,
         )
-
-    def _resolve_max_items_before_downsampling(self, organization_id: int) -> int:
-        if self._max_items_before_downsampling is not None:
-            return self._max_items_before_downsampling
-
-        # Temporary dual-read fallback during rollout; deleted once strategies are removed.
-        legacy_key = (
-            "eap_items.OutcomesBasedRoutingStrategy.max_items_before_downsampling"
-            f"|organization_id:{organization_id}"
-        )
-        per_org_override = get_mapped_option(CONFIGURABLE_COMPONENT_OVERRIDES_KEY, legacy_key, 0)
-        if isinstance(per_org_override, (int, float)) and int(per_org_override) > 0:
-            return int(per_org_override)
-
-        global_val = get_mapped_option(
-            "storage_routing_max_items_before_downsampling",
-            "OutcomesBasedRoutingStrategy",
-            DEFAULT_MAX_ITEMS_BEFORE_DOWNSAMPLING,
-        )
-        return int(global_val) if global_val else DEFAULT_MAX_ITEMS_BEFORE_DOWNSAMPLING
-
-    def _resolve_min_timerange_to_query_outcomes(self) -> int:
-        if self._min_timerange_to_query_outcomes is not None:
-            return self._min_timerange_to_query_outcomes
-
-        # Temporary dual-read fallback during rollout; deleted once strategies are removed.
-        val = get_mapped_option(
-            "storage_routing_min_timerange_to_query_outcomes",
-            "OutcomesBasedRoutingStrategy",
-            DEFAULT_MIN_TIMERANGE_TO_QUERY_OUTCOMES,
-        )
-        return int(val) if val else DEFAULT_MIN_TIMERANGE_TO_QUERY_OUTCOMES
 
     def _get_item_types_in_query(
         self, routing_context: RoutingContext, meta: RequestMeta
@@ -367,9 +334,8 @@ class OutcomesTierPolicy(AllocationPolicy):
         start_ts = meta.start_timestamp.seconds
         end_ts = meta.end_timestamp.seconds
         time_range_secs = end_ts - start_ts
-        min_timerange = self._resolve_min_timerange_to_query_outcomes()
-        if time_range_secs < min_timerange:
-            explanation["min_timerange_to_query_outcomes"] = min_timerange
+        if time_range_secs < self._skip_below_seconds:
+            explanation["skip_below_seconds"] = self._skip_below_seconds
             explanation["time_range_secs"] = time_range_secs
             tier = max(tier, initial_tier)
             explanation["tier"] = tier.name
@@ -377,14 +343,13 @@ class OutcomesTierPolicy(AllocationPolicy):
 
         ingested_items = self._get_ingested_items_for_timerange(routing_context, meta, explanation)
         explanation["ingested_items"] = ingested_items
-        max_items = self._resolve_max_items_before_downsampling(meta.organization_id)
-        explanation["max_items_before_downsampling"] = max_items
+        explanation["limit"] = self._limit
 
         tier = max(
             tier,
             _get_tier_from_downgrade_level(
                 initial_tier,
-                _select_downgrade_level(ingested_items, max_items),
+                _select_downgrade_level(ingested_items, self._limit),
             ),
             initial_tier,
         )
@@ -393,7 +358,7 @@ class OutcomesTierPolicy(AllocationPolicy):
         set_current_span_attributes(
             {
                 "ingested_items": ingested_items,
-                "max_items_before_downsampling": max_items,
+                "max_items_before_downsampling": self._limit,
                 "tier": tier.name,
             }
         )

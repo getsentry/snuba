@@ -83,11 +83,5 @@ allocation_policies:
 `allocation_policies` match blocks and accepts block kwargs:
 
 - `enforce` (`always` | `never`)
-- `max_items_before_downsampling`
-- `min_timerange_to_query_outcomes`
-
-During rollout, when a threshold kwarg is omitted from the matching block, the
-policy temporarily falls back to the legacy `configurable_component_overrides`
-keys under `eap_items.OutcomesBasedRoutingStrategy.*` (and `storage_routing_*`
-mapped options) before using the code default. That fallback is removed once
-routing strategies are deleted.
+- `limit` (max ingested items before downsampling; default `1_000_000_000`)
+- `skip_below_seconds` (skip outcomes query for shorter windows; default `14400`)
