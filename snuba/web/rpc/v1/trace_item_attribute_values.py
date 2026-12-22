@@ -56,7 +56,7 @@ def _map_key_names_for_existence_check(request_key: AttributeKey) -> list[str]:
 
 
 def _build_conditions(request: TraceItemAttributeValuesRequest) -> Expression:
-    attribute_key = attribute_key_to_expression(request.key)
+    attribute_key = attribute_key_to_expression(request.key, request.meta.trace_item_type)
 
     # Allows for all scalar/typed array types (doesn't include TYPE_ARRAY)
     attributes_column = PROTO_TYPE_TO_ATTRIBUTE_COLUMN.get(
@@ -135,7 +135,7 @@ def _build_query(
         schema=get_entity(entity_key).get_data_model(),
         sample=None,
     )
-    attr_value = attribute_key_to_expression(request.key)
+    attr_value = attribute_key_to_expression(request.key, request.meta.trace_item_type)
     assert attr_value.alias
     inner_query = Query(
         from_clause=entity,

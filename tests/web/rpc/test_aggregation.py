@@ -5,6 +5,7 @@ import pytest
 from sentry_protos.snuba.v1.attribute_conditional_aggregation_pb2 import (
     AttributeConditionalAggregation,
 )
+from sentry_protos.snuba.v1.request_common_pb2 import TraceItemType
 from sentry_protos.snuba.v1.trace_item_attribute_pb2 import (
     AttributeKey,
     AttributeValue,
@@ -33,6 +34,7 @@ from snuba.web.rpc.common.aggregation import (
 )
 from snuba.web.rpc.common.common import (
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     get_field_existence_expression,
 )
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
@@ -110,7 +112,7 @@ def test_get_custom_column_information() -> None:
 def test_confidence_interval_only_builds_requested_aggregation(
     function: Function.ValueType, expected_field_resolutions: int
 ) -> None:
-    resolve_field = Mock(wraps=attribute_key_to_expression)
+    resolve_field = Mock(wraps=attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN))
     result = get_confidence_interval_column(
         AttributeConditionalAggregation(
             aggregate=function,
@@ -132,7 +134,9 @@ def test_extrapolated_count_does_not_build_sum() -> None:
         extrapolation_mode=ExtrapolationMode.EXTRAPOLATION_MODE_SAMPLE_WEIGHTED,
     )
     with patch("snuba.web.rpc.common.aggregation._get_extrapolated_sum") as build_sum:
-        result = aggregation_to_expression(aggregation, attribute_key_to_expression)
+        result = aggregation_to_expression(
+            aggregation, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+        )
 
     build_sum.assert_not_called()
     assert isinstance(result, FunctionCall)
@@ -304,7 +308,7 @@ def test_attribute_key_to_expression_typed_array() -> None:
 
     # An element-typed array key reads its single typed column natively.
     attr_key = AttributeKey(type=AttributeKey.TYPE_ARRAY_INT, name="user_ids")
-    expr = attribute_key_to_expression(attr_key)
+    expr = attribute_key_to_expression(attr_key, TraceItemType.TRACE_ITEM_TYPE_SPAN)
     assert isinstance(expr, FunctionCall)
     assert expr.function_name == "arrayElement"
     assert expr.alias == "user_ids_TYPE_ARRAY_INT"
@@ -317,7 +321,7 @@ def test_attribute_key_to_expression_deprecated_type_array() -> None:
     # The deprecated untyped TYPE_ARRAY concatenates all four typed columns (normalized to
     # Array(String)); no read of the legacy attributes_array JSON column.
     attr_key = AttributeKey(type=AttributeKey.TYPE_ARRAY, name="user_ids")
-    expr = attribute_key_to_expression(attr_key)
+    expr = attribute_key_to_expression(attr_key, TraceItemType.TRACE_ITEM_TYPE_SPAN)
     assert isinstance(expr, FunctionCall)
     assert expr.function_name == "arrayConcat"
     columns = _collect_column_names(expr)
@@ -375,7 +379,9 @@ def test_aggregation_to_expression_uniq_typed_array() -> None:
         label="uniq_users",
         extrapolation_mode=ExtrapolationMode.EXTRAPOLATION_MODE_NONE,
     )
-    expr = aggregation_to_expression(agg, attribute_key_to_expression)
+    expr = aggregation_to_expression(
+        agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+    )
     assert isinstance(expr, FunctionCall)
     assert expr.function_name == "round"
     assert expr.alias == "uniq_users"
@@ -397,7 +403,9 @@ def test_aggregation_to_expression_uniq_deprecated_type_array() -> None:
         label="uniq_users",
         extrapolation_mode=ExtrapolationMode.EXTRAPOLATION_MODE_NONE,
     )
-    expr = aggregation_to_expression(agg, attribute_key_to_expression)
+    expr = aggregation_to_expression(
+        agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+    )
     assert isinstance(expr, FunctionCall)
     inner = expr.parameters[0]
     assert isinstance(inner, FunctionCall)
@@ -416,7 +424,9 @@ def test_aggregation_to_expression_sum_type_array_raises() -> None:
         extrapolation_mode=ExtrapolationMode.EXTRAPOLATION_MODE_NONE,
     )
     with pytest.raises(BadSnubaRPCRequestException, match="not supported for array attribute"):
-        aggregation_to_expression(agg, attribute_key_to_expression)
+        aggregation_to_expression(
+            agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+        )
 
 
 def _collect_unique_aggregation(
@@ -450,7 +460,8 @@ def test_collect_unique_rejects_extrapolation(
         match="Extrapolation is not supported for FUNCTION_COLLECT_UNIQUE function.",
     ):
         aggregation_to_expression(
-            _collect_unique_aggregation(extrapolation_mode), attribute_key_to_expression
+            _collect_unique_aggregation(extrapolation_mode),
+            attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN),
         )
 
 
@@ -465,9 +476,16 @@ def test_collect_unique_without_extrapolation(
     extrapolation_mode: ExtrapolationMode.ValueType,
 ) -> None:
     agg = _collect_unique_aggregation(extrapolation_mode)
-    assert get_confidence_interval_column(agg, attribute_key_to_expression) is None
+    assert (
+        get_confidence_interval_column(
+            agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+        )
+        is None
+    )
 
-    expr = aggregation_to_expression(agg, attribute_key_to_expression)
+    expr = aggregation_to_expression(
+        agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+    )
     assert isinstance(expr, CurriedFunctionCall)
     assert expr.internal_function.function_name == "groupUniqArrayIf"
     assert expr.alias == "collect_unique(location)"
@@ -498,7 +516,9 @@ def test_conditional_aggregation_uses_has_for_in_sets() -> None:
         ),
     )
 
-    expr = aggregation_to_expression(agg, attribute_key_to_expression)
+    expr = aggregation_to_expression(
+        agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+    )
 
     # No in() over a constant array may survive (it would reintroduce the __set_* id).
     in_over_arrays = [
@@ -548,7 +568,11 @@ def test_conditional_aggregation_array_filter_uses_typed_columns() -> None:
         ),
     )
 
-    cols = _aggregation_column_names(aggregation_to_expression(agg, attribute_key_to_expression))
+    cols = _aggregation_column_names(
+        aggregation_to_expression(
+            agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+        )
+    )
     # A LIKE pattern on a string array reads just the typed string array column — not the
     # other typed columns nor the legacy JSON column.
     assert "attributes_array_string" in cols
@@ -565,7 +589,9 @@ def test_extrapolated_sum_of_integers_is_rounded() -> None:
         label="sum(custom_measurement)",
         extrapolation_mode=ExtrapolationMode.EXTRAPOLATION_MODE_SAMPLE_WEIGHTED,
     )
-    expr = aggregation_to_expression(agg, attribute_key_to_expression)
+    expr = aggregation_to_expression(
+        agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+    )
     assert isinstance(expr, FunctionCall)
     assert expr.function_name == "round"
     assert expr.alias == "sum(custom_measurement)"
@@ -581,7 +607,9 @@ def test_extrapolated_sum_of_doubles_is_not_rounded() -> None:
         label="sum(custom_measurement)",
         extrapolation_mode=ExtrapolationMode.EXTRAPOLATION_MODE_SAMPLE_WEIGHTED,
     )
-    expr = aggregation_to_expression(agg, attribute_key_to_expression)
+    expr = aggregation_to_expression(
+        agg, attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN)
+    )
     assert isinstance(expr, FunctionCall)
     assert expr.function_name == "sumIfOrNull"
     assert expr.alias == "sum(custom_measurement)"

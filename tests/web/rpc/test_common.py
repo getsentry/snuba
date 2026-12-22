@@ -63,6 +63,7 @@ from snuba.web.rpc.common.common import (
     _comparison_can_match_column_default,
     add_existence_check_to_map_attribute_reads,
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     dedupe_and_conditions,
     indexed_column_for,
     next_monday,
@@ -248,7 +249,9 @@ class TestTraceItemFiltersArrayLike:
 
 def _span_expression(item_filter: TraceItemFilter) -> Expression:
     return trace_item_filters_to_expression(
-        TraceItemType.TRACE_ITEM_TYPE_SPAN, item_filter, attribute_key_to_expression
+        TraceItemType.TRACE_ITEM_TYPE_SPAN,
+        item_filter,
+        attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN),
     )
 
 
@@ -1045,7 +1048,11 @@ class TestBooleanAttributeFilters:
         key = AttributeKey(type=AttributeKey.Type.TYPE_BOOLEAN, name=name)
         query = Query(
             from_clause=None,
-            selected_columns=[SelectedExpression(name, attribute_key_to_expression(key))],
+            selected_columns=[
+                SelectedExpression(
+                    name, attribute_key_to_expression(key, TraceItemType.TRACE_ITEM_TYPE_SPAN)
+                )
+            ],
         )
         add_existence_check_to_map_attribute_reads(query)
         return query.get_selected_columns()[0].expression
@@ -2114,7 +2121,7 @@ class TestIndexedColumnsRedirect:
             expr = trace_item_filters_to_expression(
                 item_type,
                 item_filter,
-                attribute_key_to_expression,
+                attribute_key_to_expression_for(item_type),
                 start_timestamp=start_timestamp
                 if start_timestamp is not None
                 else _ts("2026-09-23"),

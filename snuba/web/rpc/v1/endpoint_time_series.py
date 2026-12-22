@@ -50,7 +50,7 @@ from snuba.web.rpc.common.aggregation import (
 )
 from snuba.web.rpc.common.common import (
     add_existence_check_to_map_attribute_reads,
-    attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     trace_item_filters_to_expression,
     treeify_or_and_conditions,
@@ -89,7 +89,7 @@ from snuba.web.rpc.v1.visitors.time_series_request_visitor import (
 def _get_attribute_key_to_expression_function(
     request_meta: RequestMeta,
 ) -> Callable[[AttributeKey], Expression]:
-    return attribute_key_to_expression
+    return attribute_key_to_expression_for(request_meta.trace_item_type)
 
 
 def _convert_result_timeseries(
@@ -304,7 +304,7 @@ def _proto_expression_to_ast_expression(
         case "conditional_aggregation":
             aggregate_expr = aggregation_to_expression(
                 expr.conditional_aggregation,
-                (attribute_key_to_expression),
+                _get_attribute_key_to_expression_function(request_meta),
                 use_sampling_factor(request_meta),
             )
             match expr.conditional_aggregation.WhichOneof("default_value"):

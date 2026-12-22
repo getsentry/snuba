@@ -186,7 +186,8 @@ def _build_query(
             name="id",
             expression=(
                 attribute_key_to_expression(
-                    AttributeKey(name="sentry.item_id", type=AttributeKey.Type.TYPE_STRING)
+                    AttributeKey(name="sentry.item_id", type=AttributeKey.Type.TYPE_STRING),
+                    item.item_type,
                 )
             ),
         ),
@@ -200,7 +201,8 @@ def _build_query(
                                 item.item_type, "sentry.timestamp"
                             ),
                             type=AttributeKey.Type.TYPE_DOUBLE,
-                        )
+                        ),
+                        item.item_type,
                     )
                 ),
                 "Float64",
@@ -229,7 +231,7 @@ def _build_query(
                 selected_columns.append(
                     SelectedExpression(
                         name=attribute_key.name,
-                        expression=attribute_key_to_expression(attribute_key),
+                        expression=attribute_key_to_expression(attribute_key, item.item_type),
                     )
                 )
     else:

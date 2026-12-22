@@ -39,6 +39,7 @@ from snuba.web.rpc import RPCEndpoint
 from snuba.web.rpc.common.common import (
     BUCKET_COUNT,
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     merge_typed_array_maps,
     trace_item_filters_to_expression,
@@ -299,7 +300,8 @@ def _build_query(
             name="id",
             expression=(
                 attribute_key_to_expression(
-                    AttributeKey(name="sentry.item_id", type=AttributeKey.Type.TYPE_STRING)
+                    AttributeKey(name="sentry.item_id", type=AttributeKey.Type.TYPE_STRING),
+                    meta.trace_item_type,
                 )
             ),
         ),
@@ -307,7 +309,8 @@ def _build_query(
             "trace_id",
             expression=(
                 attribute_key_to_expression(
-                    AttributeKey(name="sentry.trace_id", type=AttributeKey.Type.TYPE_STRING)
+                    AttributeKey(name="sentry.trace_id", type=AttributeKey.Type.TYPE_STRING),
+                    meta.trace_item_type,
                 )
             ),
         ),
@@ -365,7 +368,7 @@ def _build_query(
             trace_item_filters_to_expression(
                 meta.trace_item_type,
                 in_msg.filter,
-                attribute_key_to_expression,
+                attribute_key_to_expression_for(meta.trace_item_type),
                 start_timestamp=meta.start_timestamp,
             ),
             *page_token_filter,

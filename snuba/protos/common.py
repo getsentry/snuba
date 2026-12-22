@@ -1,6 +1,7 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from typing import Final, NamedTuple
+from dataclasses import dataclass
+from typing import Final
 
 from sentry_conventions.attributes import ATTRIBUTE_METADATA
 from sentry_protos.snuba.v1.request_common_pb2 import TraceItemType
@@ -27,10 +28,26 @@ class MalformedAttributeException(Exception):
     pass
 
 
-class NormalizedColumn(NamedTuple):
+@dataclass(init=False)
+class NormalizedColumn:
     column_name: str
-    types: Sequence[AttributeKey.Type.ValueType]
-    is_attribute_backed: bool = True
+    value_types: Sequence[AttributeKey.Type.ValueType]
+    is_attribute_backed: bool
+    populated_by: frozenset[TraceItemType.ValueType]
+
+    def __init__(
+        self,
+        column_name: str,
+        value_types: Sequence[AttributeKey.Type.ValueType],
+        is_attribute_backed: bool = True,
+        populated_by: Sequence[TraceItemType.ValueType] | None = None,
+    ) -> None:
+        self.column_name = column_name
+        self.value_types = value_types
+        self.is_attribute_backed = is_attribute_backed
+        self.populated_by = frozenset(populated_by or TraceItemType.values()) | {
+            TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED
+        }
 
 
 def sentry_column(column_name: str) -> str:
@@ -64,9 +81,24 @@ NORMALIZED_COLUMNS_EAP_ITEMS: Final[Mapping[str, NormalizedColumn]] = {
     ),
     sentry_column("session_id"): NormalizedColumn("session_id", [AttributeKey.Type.TYPE_STRING]),
     "gen_ai.conversation.id": NormalizedColumn(
-        "ai_conversation_id", [AttributeKey.Type.TYPE_STRING]
+        "ai_conversation_id",
+        [AttributeKey.Type.TYPE_STRING],
+        populated_by=[
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
+            TraceItemType.TRACE_ITEM_TYPE_ENRICHMENT_ATTRIBUTES,
+        ],
     ),
 }
+
+
+def get_normalized_column(
+    attribute_name: str, item_type: TraceItemType.ValueType
+) -> NormalizedColumn | None:
+    normalized_column = NORMALIZED_COLUMNS_EAP_ITEMS.get(attribute_name)
+    if normalized_column is not None and item_type in normalized_column.populated_by:
+        return normalized_column
+    return None
+
 
 PROTO_TYPE_TO_CLICKHOUSE_TYPE: Final[Mapping[AttributeKey.Type.ValueType, str]] = {
     AttributeKey.Type.TYPE_INT: "Int64",
@@ -374,7 +406,10 @@ def type_array_typed_element_column_native_array(
     return arrayElement(alias, column(col), literal(attr_key.name))
 
 
-def attribute_key_to_expression(attr_key: AttributeKey) -> Expression:
+def attribute_key_to_expression(
+    attr_key: AttributeKey,
+    item_type: TraceItemType.ValueType,
+) -> Expression:
     """Convert an AttributeKey proto to a Snuba Expression.
 
     Raises:
@@ -390,13 +425,13 @@ def attribute_key_to_expression(attr_key: AttributeKey) -> Expression:
     if attr_key.name == "attr_key":
         return column("attr_key")
 
-    if attr_key.name in NORMALIZED_COLUMNS_EAP_ITEMS:
-        normalized_column = NORMALIZED_COLUMNS_EAP_ITEMS[attr_key.name]
-        if attr_key.type not in normalized_column.types:
+    normalized_column = get_normalized_column(attr_key.name, item_type)
+    if normalized_column is not None:
+        if attr_key.type not in normalized_column.value_types:
             formatted_attribute_types = ", ".join(
                 map(
                     AttributeKey.Type.Name,
-                    normalized_column.types,
+                    normalized_column.value_types,
                 )
             )
             raise MalformedAttributeException(

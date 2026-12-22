@@ -6,6 +6,7 @@ from sentry_protos.snuba.v1.trace_item_attribute_pb2 import AttributeKey
 from snuba.protos.common import (
     ATTRIBUTES_TO_COALESCE,
     MalformedAttributeException,
+    NormalizedColumn,
     _resolve_canonical,
     attribute_key_to_expression,
     get_trace_item_type_name,
@@ -15,6 +16,23 @@ from snuba.query.dsl import arrayElement, column, literal, map_key_exists
 from snuba.query.expressions import Expression, FunctionCall, SubscriptableReference
 
 
+class TestNormalizedColumn:
+    def test_populated_by_defaults_to_every_item_type(self) -> None:
+        normalized_column = NormalizedColumn("project_id", [AttributeKey.TYPE_INT])
+        assert normalized_column.populated_by == frozenset(TraceItemType.values())
+
+    def test_populated_by_always_includes_unspecified(self) -> None:
+        normalized_column = NormalizedColumn(
+            "ai_conversation_id",
+            [AttributeKey.TYPE_STRING],
+            populated_by=[TraceItemType.TRACE_ITEM_TYPE_SPAN],
+        )
+        assert normalized_column.populated_by == {
+            TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
+        }
+
+
 class TestAttributeKeyToExpression:
     def test_expression_trace_id(self) -> None:
         assert attribute_key_to_expression(
@@ -22,11 +40,28 @@ class TestAttributeKeyToExpression:
                 type=AttributeKey.TYPE_STRING,
                 name="sentry.trace_id",
             ),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == f.cast(column("trace_id"), "String", alias="sentry.trace_id_TYPE_STRING")
+
+    def test_conversation_id_reads_column_only_when_item_type_populates_it(self) -> None:
+        key = AttributeKey(type=AttributeKey.TYPE_STRING, name="gen_ai.conversation.id")
+        alias = "gen_ai.conversation.id_TYPE_STRING"
+
+        assert attribute_key_to_expression(key, TraceItemType.TRACE_ITEM_TYPE_SPAN) == f.cast(
+            column("ai_conversation_id"), "String", alias=alias
+        )
+        assert attribute_key_to_expression(
+            key, TraceItemType.TRACE_ITEM_TYPE_LOG
+        ) == SubscriptableReference(
+            alias=alias,
+            column=column("attributes_string"),
+            key=literal("gen_ai.conversation.id"),
+        )
 
     def test_attributes(self) -> None:
         assert attribute_key_to_expression(
             AttributeKey(type=AttributeKey.TYPE_STRING, name="derp"),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == SubscriptableReference(
             alias="derp_TYPE_STRING",
             column=column("attributes_string"),
@@ -35,6 +70,7 @@ class TestAttributeKeyToExpression:
 
         assert attribute_key_to_expression(
             AttributeKey(type=AttributeKey.TYPE_FLOAT, name="derp"),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == SubscriptableReference(
             alias="derp_TYPE_FLOAT",
             column=column("attributes_float"),
@@ -43,6 +79,7 @@ class TestAttributeKeyToExpression:
 
         assert attribute_key_to_expression(
             AttributeKey(type=AttributeKey.TYPE_DOUBLE, name="derp"),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == SubscriptableReference(
             alias="derp_TYPE_DOUBLE",
             column=column("attributes_float"),
@@ -51,6 +88,7 @@ class TestAttributeKeyToExpression:
 
         assert attribute_key_to_expression(
             AttributeKey(type=AttributeKey.TYPE_INT, name="derp"),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == f.cast(
             SubscriptableReference(
                 alias=None,
@@ -63,6 +101,7 @@ class TestAttributeKeyToExpression:
 
         assert attribute_key_to_expression(
             AttributeKey(type=AttributeKey.TYPE_BOOLEAN, name="derp"),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == f.cast(
             arrayElement(
                 None,
@@ -84,6 +123,7 @@ class TestAttributeKeyToExpression:
     def test_precise_timestamps_prefer_int_map(self, name: str) -> None:
         assert attribute_key_to_expression(
             AttributeKey(type=AttributeKey.TYPE_INT, name=name),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == f.multiIf(
             map_key_exists(column("attributes_int"), literal(name)),
             f.cast(
@@ -122,12 +162,14 @@ class TestAttributeKeyToExpression:
                 type=AttributeKey.TYPE_STRING,
                 name=new_attribute,
             ),
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
         ) == f.multiIf(*multiif_args, alias=f"{new_attribute}_TYPE_STRING")
 
     def test_coalesce_queried_attribute_is_first(self) -> None:
         for name in ATTRIBUTES_TO_COALESCE:
             result = attribute_key_to_expression(
                 AttributeKey(type=AttributeKey.TYPE_STRING, name=name),
+                TraceItemType.TRACE_ITEM_TYPE_SPAN,
             )
             assert isinstance(result, FunctionCall)
             assert result.function_name == "multiIf"
@@ -175,14 +217,16 @@ class TestAttributeKeyToExpression:
     def test_unspecified_type_raises_exception(self) -> None:
         with pytest.raises(MalformedAttributeException) as exc_info:
             attribute_key_to_expression(
-                AttributeKey(type=AttributeKey.TYPE_UNSPECIFIED, name="test_attr")
+                AttributeKey(type=AttributeKey.TYPE_UNSPECIFIED, name="test_attr"),
+                TraceItemType.TRACE_ITEM_TYPE_SPAN,
             )
         assert "must have a type specified" in str(exc_info.value)
 
     def test_invalid_type_for_normalized_column_raises_exception(self) -> None:
         with pytest.raises(MalformedAttributeException) as exc_info:
             attribute_key_to_expression(
-                AttributeKey(type=AttributeKey.TYPE_BOOLEAN, name="sentry.trace_id")
+                AttributeKey(type=AttributeKey.TYPE_BOOLEAN, name="sentry.trace_id"),
+                TraceItemType.TRACE_ITEM_TYPE_SPAN,
             )
         assert "must be one of" in str(exc_info.value)
 
