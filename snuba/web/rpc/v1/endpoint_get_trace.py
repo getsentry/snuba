@@ -229,7 +229,7 @@ def _build_query(
                 selected_columns.append(
                     SelectedExpression(
                         name=attribute_key.name,
-                        expression=attribute_key_to_expression(attribute_key),
+                        expression=attribute_key_to_expression(attribute_key, item.item_type),
                     )
                 )
     else:

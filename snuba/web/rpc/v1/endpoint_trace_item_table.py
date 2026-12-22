@@ -75,6 +75,7 @@ from snuba.web.rpc.common.aggregation import (
 from snuba.web.rpc.common.common import (
     add_existence_check_to_map_attribute_reads,
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     get_field_existence_expression,
     semver_sort_key,
@@ -293,7 +294,7 @@ def aggregation_filter_to_expression(
             return op_expr(
                 aggregation_to_expression(
                     agg_filter.comparison_filter.conditional_aggregation,
-                    attribute_key_to_expression,
+                    attribute_key_to_expression_for(request_meta.trace_item_type),
                     use_sampling_factor(request_meta),
                 ),
                 agg_filter.comparison_filter.val,
@@ -324,7 +325,9 @@ def aggregation_filter_to_expression(
             raise BadSnubaRPCRequestException(f"Unsupported aggregation filter type: {default}")
 
 
-def _groupby_order_by_expression(attr_key: AttributeKey) -> Expression:
+def _groupby_order_by_expression(
+    attr_key: AttributeKey, item_type: TraceItemType.ValueType
+) -> Expression:
     """
     Maps an attribute key used in GROUP BY / ORDER BY to its expression.
 
@@ -340,7 +343,7 @@ def _groupby_order_by_expression(attr_key: AttributeKey) -> Expression:
     """
     if attr_key.name == "sentry.timestamp":
         return snuba_column("timestamp")
-    return attribute_key_to_expression(attr_key)
+    return attribute_key_to_expression(attr_key, item_type)
 
 
 def _convert_order_by(
@@ -392,7 +395,7 @@ def _convert_order_by(
             # covers `sentry.timestamp` ordering anywhere else.) GROUP BY uses the same
             # expression so an aggregation query that orders by `sentry.timestamp` stays
             # valid.
-            expression = _groupby_order_by_expression(x.column.key)
+            expression = _groupby_order_by_expression(x.column.key, request_meta.trace_item_type)
             # SORT_SEMVER: client-driven semver ordering, string columns only
             # (numeric/timestamp columns already sort numerically).
             if (
@@ -412,7 +415,7 @@ def _convert_order_by(
                     direction=direction,
                     expression=aggregation_to_expression(
                         x.column.conditional_aggregation,
-                        attribute_key_to_expression,
+                        attribute_key_to_expression_for(request_meta.trace_item_type),
                         use_sampling_factor(request_meta),
                     ),
                 )
@@ -438,6 +441,7 @@ def _strip_aliases(expression: Expression) -> Expression:
 def _convert_limit_by(
     limit_by: TraceItemTableRequest.LimitBy,
     selected_columns: Sequence[SelectedExpression],
+    item_type: TraceItemType.ValueType,
 ) -> LimitBy | None:
     """Translates the request's ``limit_by`` into a ``LimitBy`` (ClickHouse ``LIMIT n BY``).
 
@@ -457,7 +461,9 @@ def _convert_limit_by(
     for limit_by_column in limit_by.columns:
         which = limit_by_column.WhichOneof("column")
         if which == "key":
-            columns.append(_strip_aliases(attribute_key_to_expression(limit_by_column.key)))
+            columns.append(
+                _strip_aliases(attribute_key_to_expression(limit_by_column.key, item_type))
+            )
         elif which == "label":
             expression = label_to_expression.get(limit_by_column.label)
             if expression is None:
@@ -533,7 +539,7 @@ def _get_reliability_context_columns(
         context_columns = []
         confidence_interval_column = get_confidence_interval_column(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
         )
         if confidence_interval_column is not None:
             context_columns.append(
@@ -545,7 +551,7 @@ def _get_reliability_context_columns(
 
         average_sample_rate_column = get_average_sample_rate_column(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
         )
         context_columns.append(
             SelectedExpression(
@@ -556,7 +562,7 @@ def _get_reliability_context_columns(
 
         count_column = get_count_column(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
         )
         context_columns.append(SelectedExpression(name=count_column.alias, expression=count_column))
         return context_columns
@@ -631,11 +637,11 @@ def _column_to_expression(column: Column, request_meta: RequestMeta) -> Expressi
     Given a column protobuf object, translates it into a Expression object and returns it.
     """
     if column.HasField("key"):
-        return attribute_key_to_expression(column.key)
+        return attribute_key_to_expression(column.key, request_meta.trace_item_type)
     if column.HasField("conditional_aggregation"):
         function_expr = aggregation_to_expression(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
             use_sampling_factor(request_meta),
         )
         match column.conditional_aggregation.WhichOneof("default_value"):
@@ -759,7 +765,10 @@ def build_query(
     if page_token_filter:
         additional_conditions.append(page_token_filter)
 
-    groupby = [_groupby_order_by_expression(attr_key) for attr_key in request.group_by]
+    groupby = [
+        _groupby_order_by_expression(attr_key, request.meta.trace_item_type)
+        for attr_key in request.group_by
+    ]
 
     res = Query(
         from_clause=entity,
@@ -769,7 +778,7 @@ def build_query(
             trace_item_filters_to_expression(
                 request.meta.trace_item_type,
                 request.filter,
-                attribute_key_to_expression,
+                attribute_key_to_expression_for(request.meta.trace_item_type),
                 start_timestamp=request.meta.start_timestamp,
             ),
             valid_sampling_factor_conditions(),
@@ -781,7 +790,7 @@ def build_query(
             request.order_by,
             request.meta,
         ),
-        limitby=_convert_limit_by(request.limit_by, selected_columns),
+        limitby=_convert_limit_by(request.limit_by, selected_columns, request.meta.trace_item_type),
         groupby=groupby,
         # Only support offset page tokens for now
         offset=_get_offset_from_page_token(request.page_token),

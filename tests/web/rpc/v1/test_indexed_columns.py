@@ -11,6 +11,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
+from sentry_protos.snuba.v1.attribute_conditional_aggregation_pb2 import (
+    AttributeConditionalAggregation,
+)
 from sentry_protos.snuba.v1.endpoint_trace_item_table_pb2 import (
     Column,
     TraceItemTableRequest,
@@ -19,6 +22,7 @@ from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta, TraceItemType
 from sentry_protos.snuba.v1.trace_item_attribute_pb2 import (
     AttributeKey,
     AttributeValue,
+    Function,
     StrArray,
 )
 from sentry_protos.snuba.v1.trace_item_filter_pb2 import (
@@ -42,15 +46,27 @@ CONV_A = "conv-a"
 CONV_B = "conv-b"
 
 
-def _item_message(ts: datetime, session_id: str, conversation_id: str, color: str) -> bytes:
+def _item_message(
+    ts: datetime,
+    session_id: str,
+    conversation_id: str,
+    color: str,
+    item_type: TraceItemType.ValueType = TraceItemType.TRACE_ITEM_TYPE_SPAN,
+    conversation_id_attribute: str | None = None,
+) -> bytes:
     item_ts = Timestamp()
     item_ts.FromDatetime(ts)
     received = Timestamp()
     received.GetCurrentTime()
+    conversation_attributes = (
+        {"gen_ai.conversation.id": AnyValue(string_value=conversation_id_attribute)}
+        if conversation_id_attribute is not None
+        else {}
+    )
     return TraceItem(
         organization_id=1,
         project_id=1,
-        item_type=TraceItemType.TRACE_ITEM_TYPE_SPAN,
+        item_type=item_type,
         timestamp=item_ts,
         trace_id=uuid.uuid4().hex,
         item_id=uuid.uuid4().int.to_bytes(16, "little"),
@@ -60,6 +76,7 @@ def _item_message(ts: datetime, session_id: str, conversation_id: str, color: st
         session_id=session_id,
         conversation_id=conversation_id,
         attributes={
+            **conversation_attributes,
             "color": AnyValue(string_value=color),
             "sentry.end_timestamp_precise": AnyValue(
                 double_value=(ts + timedelta(seconds=1)).timestamp()
@@ -198,3 +215,111 @@ class TestIndexedColumnSkipIndex:
             )
         )
         assert colors == ["blue", "red"]
+
+
+CONVERSATION_KEY = AttributeKey(type=AttributeKey.TYPE_STRING, name="gen_ai.conversation.id")
+
+
+@pytest.mark.eap
+@pytest.mark.redis_db
+class TestConversationIdByItemType:
+    """EAP-1142: logs carry gen_ai.conversation.id only as an attribute, and classifier results
+    carry it only as TraceItem.conversation_id. Both must be readable by the same name."""
+
+    @pytest.fixture(autouse=True)
+    def setup(self, eap: None, redis_db: None) -> None:
+        base_time = datetime.now(tz=UTC).replace(minute=0, second=0, microsecond=0) - timedelta(
+            hours=1
+        )
+        self.start_ts = Timestamp(seconds=int((base_time - timedelta(hours=1)).timestamp()))
+        self.end_ts = Timestamp(seconds=int((base_time + timedelta(hours=2)).timestamp()))
+        log = TraceItemType.TRACE_ITEM_TYPE_LOG
+        enrichment = TraceItemType.TRACE_ITEM_TYPE_ENRICHMENT_ATTRIBUTES
+        write_raw_unprocessed_events(
+            get_writable_storage(StorageKey("eap_items")),
+            [
+                _item_message(base_time, "", "", "red", log, conversation_id_attribute=CONV_A),
+                _item_message(base_time, "", "", "green", log),
+                _item_message(base_time, "", CONV_A, "red", enrichment),
+                _item_message(base_time, "", "", "green", enrichment),
+            ],
+        )
+
+    def _request(
+        self, item_type: TraceItemType.ValueType, filt: TraceItemFilter
+    ) -> TraceItemTableRequest:
+        return TraceItemTableRequest(
+            meta=RequestMeta(
+                project_ids=[1],
+                organization_id=1,
+                cogs_category="test",
+                referrer="test",
+                start_timestamp=self.start_ts,
+                end_timestamp=self.end_ts,
+                request_id=uuid.uuid4().hex,
+                trace_item_type=item_type,
+            ),
+            filter=filt,
+            columns=[Column(key=CONVERSATION_KEY, label="conversation")],
+            limit=100,
+        )
+
+    @pytest.mark.parametrize(
+        "item_type",
+        [
+            TraceItemType.TRACE_ITEM_TYPE_LOG,
+            TraceItemType.TRACE_ITEM_TYPE_ENRICHMENT_ATTRIBUTES,
+        ],
+    )
+    @pytest.mark.parametrize(
+        "filt",
+        [
+            TraceItemFilter(
+                comparison_filter=ComparisonFilter(
+                    key=CONVERSATION_KEY,
+                    op=ComparisonFilter.OP_EQUALS,
+                    value=AttributeValue(val_str=CONV_A),
+                )
+            ),
+            TraceItemFilter(
+                comparison_filter=ComparisonFilter(
+                    key=CONVERSATION_KEY,
+                    op=ComparisonFilter.OP_IN,
+                    value=AttributeValue(val_str_array=StrArray(values=[CONV_A, CONV_B])),
+                )
+            ),
+            TraceItemFilter(exists_filter=ExistsFilter(key=CONVERSATION_KEY)),
+        ],
+        ids=["equals", "in", "exists"],
+    )
+    def test_filter_and_select(
+        self, item_type: TraceItemType.ValueType, filt: TraceItemFilter
+    ) -> None:
+        response = EndpointTraceItemTable().execute(self._request(item_type, filt))
+        assert [r.val_str for r in response.column_values[0].results] == [CONV_A]
+
+    def test_group_by_and_conditional_aggregation_on_logs(self) -> None:
+        request = self._request(
+            TraceItemType.TRACE_ITEM_TYPE_LOG,
+            TraceItemFilter(exists_filter=ExistsFilter(key=CONVERSATION_KEY)),
+        )
+        request.group_by.append(CONVERSATION_KEY)
+        request.columns.append(
+            Column(
+                label="count",
+                conditional_aggregation=AttributeConditionalAggregation(
+                    aggregate=Function.FUNCTION_COUNT,
+                    key=CONVERSATION_KEY,
+                    filter=TraceItemFilter(
+                        comparison_filter=ComparisonFilter(
+                            key=CONVERSATION_KEY,
+                            op=ComparisonFilter.OP_IN,
+                            value=AttributeValue(val_str_array=StrArray(values=[CONV_A])),
+                        )
+                    ),
+                ),
+            )
+        )
+        response = EndpointTraceItemTable().execute(request)
+        assert [r.val_str for r in response.column_values[0].results] == [CONV_A]
+        assert [r.val_double for r in response.column_values[1].results] == [1.0]

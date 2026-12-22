@@ -2,6 +2,7 @@ import math
 from collections.abc import Callable, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, TypedDict, TypeVar
 
 from google.protobuf.message import Message as ProtobufMessage
@@ -19,7 +20,6 @@ from snuba.clickhouse import DATETIME_FORMAT
 from snuba.protos.common import (
     ARRAY_TYPES,
     EMPTY_STRING_DEFAULT_COLUMNS,
-    NORMALIZED_COLUMNS_EAP_ITEMS,
     PROTO_TYPE_TO_ATTRIBUTE_COLUMN,
     PROTO_TYPE_TO_CLICKHOUSE_TYPE,
     TYPED_ARRAY_MAP_COLUMNS,
@@ -27,6 +27,7 @@ from snuba.protos.common import (
     array_element_column,
     coalesced_attribute_names,
     first_present_value,
+    get_normalized_column,
     get_trace_item_type_name,
     is_precise_int_read,
     key_existence_conditions,
@@ -84,7 +85,10 @@ def _in_or_has(value: Expression, array: Expression, *, as_has: bool) -> Functio
     return in_cond(value, array)
 
 
-def attribute_key_to_expression(attr_key: AttributeKey) -> Expression:
+def attribute_key_to_expression(
+    attr_key: AttributeKey,
+    item_type: TraceItemType.ValueType = TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
+) -> Expression:
     """Convert an AttributeKey proto to a Snuba Expression.
 
     This is a wrapper around the proto-layer function that converts
@@ -95,9 +99,16 @@ def attribute_key_to_expression(attr_key: AttributeKey) -> Expression:
         BadSnubaRPCRequestException: If the attribute key is invalid or malformed.
     """
     try:
-        return _attribute_key_to_expression(attr_key)
+        return _attribute_key_to_expression(attr_key, item_type)
     except MalformedAttributeException as e:
         raise BadSnubaRPCRequestException(str(e)) from e
+
+
+def attribute_key_to_expression_for(
+    item_type: TraceItemType.ValueType,
+) -> Callable[[AttributeKey], Expression]:
+    """``attribute_key_to_expression`` bound to the item type that the query reads."""
+    return partial(attribute_key_to_expression, item_type=item_type)
 
 
 _SEMVER_COMPONENT_COUNT = 4  # major.minor.patch.build
@@ -428,13 +439,13 @@ def add_existence_check_to_map_attribute_reads(query: Query) -> None:
     query.transform_expressions(transform)
 
 
-def _is_map_backed_key(k: AttributeKey) -> bool:
+def _is_map_backed_key(k: AttributeKey, item_type: TraceItemType.ValueType) -> bool:
     """True when ``k`` is a custom attribute stored in an ``attributes_*`` map column, so
     its filters take the ``(value, exists)`` path (see ``_map_backed_operands``). Excludes
     ``attr_key`` and normalized columns, which are real columns, not map lookups."""
     return (
         k.name != "attr_key"
-        and k.name not in NORMALIZED_COLUMNS_EAP_ITEMS
+        and get_normalized_column(k.name, item_type) is None
         and k.type in PROTO_TYPE_TO_ATTRIBUTE_COLUMN
     )
 
@@ -1259,7 +1270,7 @@ def trace_item_filters_to_expression(
                 return _typed_array_includes_scalar_expression(
                     k, v, item_filter.comparison_filter.ignore_case
                 )
-            if _is_map_backed_key(k):
+            if _is_map_backed_key(k, item_type):
                 # Map-backed: NULL-free (exists, value) form (see _map_backed_operands).
                 value, exists = _map_backed_operands(k)
                 if v_is_null:  # `attr = null` <=> key absent
@@ -1297,7 +1308,7 @@ def trace_item_filters_to_expression(
                         k, v, item_filter.comparison_filter.ignore_case
                     )
                 )
-            if _is_map_backed_key(k):
+            if _is_map_backed_key(k, item_type):
                 # Negation of OP_EQUALS; an absent key is "not equal".
                 value, exists = _map_backed_operands(k)
                 if v_is_null:  # `attr != null` <=> key present
@@ -1329,7 +1340,7 @@ def trace_item_filters_to_expression(
                     "the LIKE comparison is only supported on string and array keys"
                 )
             comparison_function = f.ilike if item_filter.comparison_filter.ignore_case else f.like
-            if _is_map_backed_key(k):
+            if _is_map_backed_key(k, item_type):
                 value, exists = _map_backed_operands(k)
                 return and_cond(exists, comparison_function(value, v_expression))
             return comparison_function(k_expression, v_expression)
@@ -1349,7 +1360,7 @@ def trace_item_filters_to_expression(
                 raise BadSnubaRPCRequestException(
                     "the REGEXP comparison is only supported on string and array keys"
                 )
-            if _is_map_backed_key(k):
+            if _is_map_backed_key(k, item_type):
                 value, exists = _map_backed_operands(k)
                 return and_cond(exists, _regexp_match(value, v_expression, ignore_case))
             return _regexp_match(k_expression, v_expression, ignore_case)
@@ -1364,7 +1375,7 @@ def trace_item_filters_to_expression(
                 raise BadSnubaRPCRequestException(
                     "the NOT LIKE comparison is only supported on string and array keys"
                 )
-            if _is_map_backed_key(k):
+            if _is_map_backed_key(k, item_type):
                 # Negation of OP_LIKE; an absent key is "not like".
                 like_fn = f.ilike if item_filter.comparison_filter.ignore_case else f.like
                 value, exists = _map_backed_operands(k)
@@ -1402,7 +1413,7 @@ def trace_item_filters_to_expression(
             # note: v_expression must be an array
             # we redefine the way in works for nulls
             # now null in ['hi', null] is true
-            if _is_map_backed_key(k):
+            if _is_map_backed_key(k, item_type):
                 # Map-backed: keep the existence if(...) out of in() (see helper).
                 return _analyzer_safe_in_expression(
                     k,
@@ -1437,7 +1448,7 @@ def trace_item_filters_to_expression(
             # note: v_expression must be an array
             # we redefine the way not in works for nulls
             # now null not in ['hi'] is true
-            if _is_map_backed_key(k):
+            if _is_map_backed_key(k, item_type):
                 # Map-backed: keep the existence if(...) out of in() (see helper).
                 return _analyzer_safe_in_expression(
                     k,
