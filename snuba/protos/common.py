@@ -31,11 +31,11 @@ class MalformedAttributeException(Exception):
 @dataclass(frozen=True)
 class NormalizedColumn:
     column_name: str
-    types: Sequence[AttributeKey.Type.ValueType]
+    value_types: Sequence[AttributeKey.Type.ValueType]
     is_attribute_backed: bool = True
     # The item types whose producers populate the column, or None when all of them do. For any
     # other item type the column is empty, so the attribute is read from the attribute maps.
-    item_types: frozenset[TraceItemType.ValueType] | None = None
+    populated_by: frozenset[TraceItemType.ValueType] | None = None
 
 
 def sentry_column(column_name: str) -> str:
@@ -71,7 +71,7 @@ NORMALIZED_COLUMNS_EAP_ITEMS: Final[Mapping[str, NormalizedColumn]] = {
     "gen_ai.conversation.id": NormalizedColumn(
         "ai_conversation_id",
         [AttributeKey.Type.TYPE_STRING],
-        item_types=frozenset(
+        populated_by=frozenset(
             {
                 TraceItemType.TRACE_ITEM_TYPE_SPAN,
                 TraceItemType.TRACE_ITEM_TYPE_ENRICHMENT_ATTRIBUTES,
@@ -90,9 +90,9 @@ def get_normalized_column(
     normalized_column = NORMALIZED_COLUMNS_EAP_ITEMS.get(attribute_name)
     if (
         normalized_column is None
-        or normalized_column.item_types is None
+        or normalized_column.populated_by is None
         or item_type == TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED
-        or item_type in normalized_column.item_types
+        or item_type in normalized_column.populated_by
     ):
         return normalized_column
     return None
@@ -425,11 +425,11 @@ def attribute_key_to_expression(
 
     normalized_column = get_normalized_column(attr_key.name, item_type)
     if normalized_column is not None:
-        if attr_key.type not in normalized_column.types:
+        if attr_key.type not in normalized_column.value_types:
             formatted_attribute_types = ", ".join(
                 map(
                     AttributeKey.Type.Name,
-                    normalized_column.types,
+                    normalized_column.value_types,
                 )
             )
             raise MalformedAttributeException(
