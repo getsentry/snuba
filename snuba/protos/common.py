@@ -28,20 +28,31 @@ class MalformedAttributeException(Exception):
     pass
 
 
-@dataclass(frozen=True, kw_only=True)
+@dataclass(init=False)
 class NormalizedColumn:
     column_name: str
     value_types: Sequence[AttributeKey.Type.ValueType]
-    is_attribute_backed: bool = True
+    is_attribute_backed: bool
     # The item types whose producers populate the column. For any other item type the column is
-    # empty, so the attribute is read from the attribute maps. Leave it out when every item type
-    # populates the column.
-    populated_by: frozenset[TraceItemType.ValueType] = frozenset()
+    # empty, so the attribute is read from the attribute maps.
+    populated_by: frozenset[TraceItemType.ValueType]
 
-    def is_populated_by(self, item_type: TraceItemType.ValueType) -> bool:
-        populated_by = self.populated_by or TraceItemType.values()
+    def __init__(
+        self,
+        *,
+        column_name: str,
+        value_types: Sequence[AttributeKey.Type.ValueType],
+        is_attribute_backed: bool = True,
+        populated_by: frozenset[TraceItemType.ValueType] = frozenset(),
+    ) -> None:
+        """Leave ``populated_by`` out when every item type populates the column."""
+        self.column_name = column_name
+        self.value_types = value_types
+        self.is_attribute_backed = is_attribute_backed
         # UNSPECIFIED is a caller that doesn't know its item type. It always gets the column.
-        return item_type in {*populated_by, TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED}
+        self.populated_by = frozenset(populated_by or TraceItemType.values()) | {
+            TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED
+        }
 
 
 def sentry_column(column_name: str) -> str:
@@ -102,7 +113,7 @@ def get_normalized_column(
     read from the attribute maps. A caller that doesn't know its item type passes
     ``TRACE_ITEM_TYPE_UNSPECIFIED`` and gets the column."""
     normalized_column = NORMALIZED_COLUMNS_EAP_ITEMS.get(attribute_name)
-    if normalized_column is not None and normalized_column.is_populated_by(item_type):
+    if normalized_column is not None and item_type in normalized_column.populated_by:
         return normalized_column
     return None
 

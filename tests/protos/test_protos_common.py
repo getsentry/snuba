@@ -21,7 +21,7 @@ class TestNormalizedColumn:
         normalized_column = NormalizedColumn(
             column_name="project_id", value_types=[AttributeKey.TYPE_INT]
         )
-        assert all(map(normalized_column.is_populated_by, TraceItemType.values()))
+        assert normalized_column.populated_by == frozenset(TraceItemType.values())
 
     def test_populated_by_always_includes_unspecified(self) -> None:
         normalized_column = NormalizedColumn(
@@ -29,9 +29,10 @@ class TestNormalizedColumn:
             value_types=[AttributeKey.TYPE_STRING],
             populated_by=frozenset({TraceItemType.TRACE_ITEM_TYPE_SPAN}),
         )
-        assert normalized_column.is_populated_by(TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED)
-        assert normalized_column.is_populated_by(TraceItemType.TRACE_ITEM_TYPE_SPAN)
-        assert not normalized_column.is_populated_by(TraceItemType.TRACE_ITEM_TYPE_LOG)
+        assert normalized_column.populated_by == {
+            TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED,
+            TraceItemType.TRACE_ITEM_TYPE_SPAN,
+        }
 
 
 class TestAttributeKeyToExpression:
