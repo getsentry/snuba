@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from unittest import TestCase, mock
 
 import pytest
@@ -45,16 +46,18 @@ def test_eq() -> None:
 
 @pytest.mark.redis_db
 def test_passthrough_allows_queries() -> None:
-    assert DEFAULT_PASSTHROUGH_POLICY.get_quota_allowance({}, "deadbeef").can_run
+    assert DEFAULT_PASSTHROUGH_POLICY.get_quota_allowance(
+        {}, "deadbeef", routing_context=None
+    ).can_run
 
 
 class RejectingEverythingAllocationPolicy(PassthroughPolicy):
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
-            explanation={},
+            explanation={"reason": "rejected"},
             is_throttled=True,
             throttle_threshold=MAX_THRESHOLD,
             rejection_threshold=MAX_THRESHOLD,
@@ -66,7 +69,7 @@ class RejectingEverythingAllocationPolicy(PassthroughPolicy):
 
 class BadlyWrittenAllocationPolicy(PassthroughPolicy):
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         raise AttributeError("You messed up!")
 
@@ -80,7 +83,9 @@ class BadlyWrittenAllocationPolicy(PassthroughPolicy):
 
 
 class InvalidTenantAllocationPolicy(PassthroughPolicy):
-    def _get_quota_allowance(self, tenant_ids: dict[str, str | int], query_id: str):
+    def _get_quota_allowance(
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
+    ):
         raise InvalidTenantsForAllocationPolicy.from_args(tenant_ids, self.__class__.__name__)
 
     def _update_quota_balance(
@@ -95,7 +100,7 @@ class InvalidTenantAllocationPolicy(PassthroughPolicy):
 def test_passes_through_on_error() -> None:
     with pytest.raises(AttributeError):
         BadlyWrittenAllocationPolicy(StorageKey("something")).get_quota_allowance(
-            {}, query_id="deadbeef"
+            {}, query_id="deadbeef", routing_context=None
         )
 
     with pytest.raises(ValueError):
@@ -109,7 +114,7 @@ def test_passes_through_on_error() -> None:
     with mock.patch("snuba.settings.RAISE_ON_ALLOCATION_POLICY_FAILURES", False):
         assert (
             BadlyWrittenAllocationPolicy(StorageKey("something"))
-            .get_quota_allowance({}, query_id="deadbeef")
+            .get_quota_allowance({}, query_id="deadbeef", routing_context=None)
             .can_run
         )
 
@@ -121,7 +126,7 @@ def test_passes_through_on_error() -> None:
 
         assert (
             not InvalidTenantAllocationPolicy(StorageKey("Something"))
-            .get_quota_allowance({"some": "tenant"}, "12345")
+            .get_quota_allowance({"some": "tenant"}, "12345", routing_context=None)
             .can_run
         )
 
@@ -167,7 +172,7 @@ class SomeParametrizedConfigPolicy(AllocationPolicy):
         ]
 
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         raise
 
@@ -371,11 +376,15 @@ def test_is_not_enforced() -> None:
         "organization_id": 123,
         "referrer": "some_referrer",
     }
-    assert not reject_policy.get_quota_allowance(tenant_ids, "deadbeef").can_run
+    assert not reject_policy.get_quota_allowance(
+        tenant_ids, "deadbeef", routing_context=None
+    ).can_run
 
     set_component_config(reject_policy, config_key="is_enforced", value=0)
-    # policy not enforced so we don't reject the query
-    assert reject_policy.get_quota_allowance(tenant_ids, "deadbeef").can_run
+    # policy not enforced so we don't reject the query, but keep explanation
+    unenforced = reject_policy.get_quota_allowance(tenant_ids, "deadbeef", routing_context=None)
+    assert unenforced.can_run
+    assert unenforced.explanation["reason"] == "rejected"
 
     rejected_metrics = get_recorded_metric_calls(
         "increment", "allocation_policy.db_request_rejected"
@@ -403,8 +412,11 @@ def test_is_pardonable_overrides_can_run_when_idle() -> None:
     # No load info => rejected; idle load within thresholds => pardoned. Pardon is
     # observable via the idle_pardon explanation + db_request_pardoned metric, not
     # a flipped can_run (the caller honours the decision).
-    assert reject_policy.get_quota_allowance(tenant_ids, "deadbeef").can_run is False
-    pardoned = reject_policy.get_quota_allowance(tenant_ids, "deadbeef", idle)
+    assert (
+        reject_policy.get_quota_allowance(tenant_ids, "deadbeef", routing_context=None).can_run
+        is False
+    )
+    pardoned = reject_policy.get_quota_allowance(tenant_ids, "deadbeef", idle, routing_context=None)
     assert pardoned.can_run is False
     assert pardoned.explanation["idle_pardon"] == idle.to_dict()
 
@@ -432,5 +444,6 @@ def test_idle_pardons_without_reject_thresholds() -> None:
         {"organization_id": 123, "referrer": "some_referrer"},
         "deadbeef",
         idle,
+        routing_context=None,
     )
     assert allowance.explanation["idle_pardon"] == idle.to_dict()

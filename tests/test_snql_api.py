@@ -37,7 +37,7 @@ class MaxBytesPolicy123(AllocationPolicy):
         return []
 
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,
@@ -65,7 +65,7 @@ class RejectAllocationPolicy123(AllocationPolicy):
         return []
 
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
@@ -1282,6 +1282,7 @@ class TestSnQLApi(BaseApiTest):
                     "MaxBytesPolicy123": {
                         "can_run": True,
                         "max_bytes_to_read": 1,
+                        "tier": None,
                         "explanation": {
                             "storage_key": "doesntmatter",
                         },
@@ -1347,6 +1348,7 @@ class TestSnQLApi(BaseApiTest):
                         "quota_unit": "no_units",
                         "suggestion": "no_suggestion",
                         "max_bytes_to_read": 0,
+                        "tier": None,
                     }
                 },
                 "summary": {

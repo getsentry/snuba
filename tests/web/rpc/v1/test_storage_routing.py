@@ -2,6 +2,7 @@ import base64
 import json
 import uuid
 from copy import deepcopy
+from typing import Any
 from unittest import mock
 from unittest.mock import MagicMock
 
@@ -374,6 +375,7 @@ def test_metrics_output() -> None:
                     "quota_unit": "concurrent_queries",
                     "suggestion": "no_suggestion",
                     "max_bytes_to_read": 0,
+                    "tier": None,
                 },
             },
             "clickhouse_settings": {"max_threads": 10},
@@ -524,7 +526,7 @@ def test_routing_strategy_with_rejecting_allocation_policy() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
@@ -566,7 +568,7 @@ def test_routing_strategy_idle_pardon_allows_rejected_query() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
@@ -650,7 +652,7 @@ def test_allocation_policy_updates_quota() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             can_run = True
             suggestion = NO_SUGGESTION
@@ -684,7 +686,7 @@ def test_allocation_policy_updates_quota() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             can_run = True
             suggestion = NO_SUGGESTION
@@ -728,9 +730,7 @@ def test_allocation_policy_updates_quota() -> None:
 
     exc: RPCAllocationPolicyException = e.value
     assert not exc.details["allocation_policies_recommendations"]["QueryCountPolicy"]["can_run"]
-    assert not exc.details["allocation_policies_recommendations"]["QueryCountPolicyDuplicate"][
-        "can_run"
-    ]
+    assert "QueryCountPolicyDuplicate" not in exc.details["allocation_policies_recommendations"]
 
 
 @pytest.mark.redis_db
@@ -740,7 +740,7 @@ def test_policy_sets_max_bytes_to_read() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=True,

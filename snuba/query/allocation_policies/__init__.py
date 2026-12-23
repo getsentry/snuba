@@ -7,7 +7,12 @@ from dataclasses import asdict, dataclass, field
 from enum import Enum, IntEnum
 from typing import Any, assert_never, cast
 
+from google.protobuf.message import Message as ProtobufMessage
 from redis.exceptions import TimeoutError as RedisTimeoutError
+from sentry_protos.snuba.v1.endpoint_create_subscription_pb2 import (
+    CreateSubscriptionRequest,
+)
+from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta
 from sentry_sdk import traces
 
 from snuba import environment, settings
@@ -20,6 +25,8 @@ from snuba.configs.configuration import (
     logger,
 )
 from snuba.datasets.storages.storage_key import StorageKey
+from snuba.downsampled_storage_tiers import Tier
+from snuba.utils.metrics.timer import Timer
 from snuba.utils.metrics.wrapper import MetricsWrapper
 from snuba.utils.registered_class import import_submodules_in_directory
 from snuba.utils.sentry import SENTRY_OP
@@ -84,6 +91,7 @@ class QuotaAllowance:
     # https://clickhouse.com/docs/operations/settings/settings#max_bytes_to_read
     # 0 means unlimited
     max_bytes_to_read: int = field(default=0)
+    tier: Tier | None = field(default=None)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -107,20 +115,37 @@ class QuotaAllowance:
 
         return QuotaAllowanceDecision.ALLOWED
 
-    def __eq__(self, other: Any) -> bool:
-        if not isinstance(other, QuotaAllowance):
-            return False
-        return (
-            self.can_run == other.can_run
-            and self.max_bytes_to_read == other.max_bytes_to_read
-            and self.explanation == other.explanation
-            and self.is_throttled == other.is_throttled
-            and self.throttle_threshold == other.throttle_threshold
-            and self.rejection_threshold == other.rejection_threshold
-            and self.quota_used == other.quota_used
-            and self.quota_unit == other.quota_unit
-            and self.suggestion == other.suggestion
-        )
+
+def extract_message_meta(in_msg: ProtobufMessage) -> RequestMeta:
+    if isinstance(in_msg, CreateSubscriptionRequest):
+        return in_msg.time_series_request.meta
+    if hasattr(in_msg, "meta") and in_msg.HasField("meta") and isinstance(in_msg.meta, RequestMeta):
+        return in_msg.meta
+    raise ValueError(f"Invalid message type: {type(in_msg)}")
+
+
+@dataclass
+class RoutingContext:
+    timer: Timer
+    in_msg: ProtobufMessage
+    query_id: str
+    query_result: QueryResult | None = field(default=None)
+    extra_info: dict[str, Any] = field(default_factory=dict)
+    allocation_policies_recommendations: dict[str, QuotaAllowance] = field(default_factory=dict)
+    cluster_load_info: LoadInfo | None = field(default=None)
+
+    @property
+    def tenant_ids(self) -> dict[str, str | int]:
+        request_meta = extract_message_meta(self.in_msg)
+        return {
+            "organization_id": request_meta.organization_id,
+            "referrer": request_meta.referrer,
+            **(
+                {"project_id": request_meta.project_ids[0]}
+                if hasattr(request_meta, "project_ids") and len(request_meta.project_ids) == 1
+                else {}
+            ),
+        }
 
 
 class InvalidTenantsForAllocationPolicy(SerializableException):
@@ -454,6 +479,8 @@ class AllocationPolicy(ConfigurableComponent, ABC):
         tenant_ids: dict[str, str | int],
         query_id: str,
         load_info: LoadInfo | None = None,
+        *,
+        routing_context: RoutingContext | None,
     ) -> QuotaAllowance:
         with traces.start_span(
             name=self.__class__.__name__,
@@ -464,7 +491,7 @@ class AllocationPolicy(ConfigurableComponent, ABC):
 
             passthrough = _default_passthough_policy(self._resource_identifier.value)
             try:
-                allowance = self._get_quota_allowance(tenant_ids, query_id)
+                allowance = self._get_quota_allowance(tenant_ids, query_id, routing_context)
             except InvalidTenantsForAllocationPolicy as e:
                 allowance = QuotaAllowance(
                     can_run=False,
@@ -484,7 +511,9 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                     1,
                     tags={"method": "get_quota_allowance", "reason": type(e).__name__},
                 )
-                return passthrough.get_quota_allowance(tenant_ids, query_id, load_info)
+                return passthrough.get_quota_allowance(
+                    tenant_ids, query_id, load_info, routing_context=routing_context
+                )
             except Exception:
                 self.metrics.increment("fail_open", 1, tags={"method": "get_quota_allowance"})
                 logger.exception(
@@ -492,7 +521,9 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                 )
                 if settings.RAISE_ON_ALLOCATION_POLICY_FAILURES:
                     raise
-                return passthrough.get_quota_allowance(tenant_ids, query_id, load_info)
+                return passthrough.get_quota_allowance(
+                    tenant_ids, query_id, load_info, routing_context=routing_context
+                )
 
             decision = allowance.decision(self, load_info)
             decision_tags = {
@@ -513,16 +544,18 @@ class AllocationPolicy(ConfigurableComponent, ABC):
                 case unreachable:
                     assert_never(unreachable)
 
-            if decision.is_rejected and not self.is_enforced:
+            if not self.is_enforced and (decision.is_rejected or allowance.tier is not None):
                 allowance = QuotaAllowance(
                     can_run=True,
-                    explanation={},
+                    explanation=dict(allowance.explanation),
                     is_throttled=allowance.is_throttled,
                     throttle_threshold=allowance.throttle_threshold,
                     rejection_threshold=allowance.rejection_threshold,
                     quota_used=allowance.quota_used,
                     quota_unit=allowance.quota_unit,
                     suggestion=allowance.suggestion,
+                    max_bytes_to_read=allowance.max_bytes_to_read,
+                    tier=None,
                 )
 
             # make sure we always know which storage key we rejected a query from
@@ -537,7 +570,10 @@ class AllocationPolicy(ConfigurableComponent, ABC):
 
     @abstractmethod
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self,
+        tenant_ids: dict[str, str | int],
+        query_id: str,
+        routing_context: RoutingContext | None,
     ) -> QuotaAllowance:
         pass
 
@@ -592,7 +628,10 @@ class PassthroughPolicy(AllocationPolicy):
         return []
 
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self,
+        tenant_ids: dict[str, str | int],
+        query_id: str,
+        routing_context: RoutingContext | None,
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,

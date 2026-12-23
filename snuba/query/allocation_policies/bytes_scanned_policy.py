@@ -23,6 +23,7 @@ from snuba.query.allocation_policies import (
     InvalidTenantsForAllocationPolicy,
     QueryResultOrError,
     QuotaAllowance,
+    RoutingContext,
 )
 from snuba.redis import RedisClientKey, get_redis_client
 
@@ -128,7 +129,10 @@ class BytesScannedPolicy(AllocationPolicy):
     # Abstract hook of the old AllocationPolicy base. Refactor once the old dynamic
     # policy config is removed.
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self,
+        tenant_ids: dict[str, str | int],
+        query_id: str,
+        routing_context: RoutingContext | None,
     ) -> QuotaAllowance:
         if self.is_cross_org_query(tenant_ids):
             # Cross-org queries have no single org to count against.

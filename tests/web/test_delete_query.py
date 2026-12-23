@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -87,7 +88,7 @@ def test_delete_query_with_rejecting_allocation_policy() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
