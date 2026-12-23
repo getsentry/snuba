@@ -1,5 +1,17 @@
 # Changelog
 
+## 26.12.2
+
+### Bug Fixes 🐛
+
+- (eap) Avoid time bucket collision with group by attribute named time by @wmak in [#8864](https://github.com/getsentry/snuba/pull/8864)
+- (rpc) NORMALIZED_COLUMNS accounts for situations where not all item types are correctly populated. by @pbhandari with @sentry-junior in [#8865](https://github.com/getsentry/snuba/pull/8865)
+
+### Internal Changes 🔧
+
+- (deps) Bump getsentry/craft from 3.15.0 to 3.18.1 in the github-actions group by @dependabot in [#8862](https://github.com/getsentry/snuba/pull/8862)
+- Bump sentry-conventions to 0.39.0 by @getsentry-bot with @sentry-junior in [#8863](https://github.com/getsentry/snuba/pull/8863)
+
 ## 26.12.1
 
 ### New Features ✨
