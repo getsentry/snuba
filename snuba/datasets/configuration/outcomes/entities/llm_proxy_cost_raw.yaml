@@ -25,6 +25,9 @@ schema:
     { name: is_regional, type: UInt, args: { size: 8 } },
     { name: response_time_ms, type: Float, args: { size: 64 } },
     { name: litellm_call_id, type: String },
+    { name: attribution_id, type: UUID },
+    { name: run_group_id, type: UUID },
+    { name: run_id, type: UUID },
   ]
 
 required_time_column: timestamp

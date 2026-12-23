@@ -11,6 +11,7 @@ from sentry_relay.consts import DataCategory
 from snuba.consumers.types import KafkaMessageMetadata
 from snuba.datasets.storages.factory import get_writable_storage
 from snuba.datasets.storages.storage_key import StorageKey
+from snuba.processor import NIL_UUID, InsertBatch
 from tests.base import BaseApiTest
 from tests.helpers import write_processed_messages
 
@@ -428,3 +429,43 @@ class TestOutcomesAPI(BaseApiTest):
         assert response.status_code == 200
         assert len(data["data"]) == 2
         assert all(row["aggregate"] == 10 for row in data["data"])
+
+    def test_llm_proxy_cost_attribution(self) -> None:
+        attribution_id = str(uuid.uuid4())
+        run_group_id = str(uuid.uuid4())
+        base = {"org_id": 1, "timestamp": self.base_time}
+        resource = {**base, "attribution_id": attribution_id}
+        group = {**resource, "run_group_id": run_group_id}
+        first = {**group, "run_id": str(uuid.uuid4()), "total_cost_usd": 0.25}
+        rows = [
+            first,
+            {**group, "run_id": str(uuid.uuid4()), "total_cost_usd": 0.5},
+            {**resource, "run_id": str(uuid.uuid4()), "total_cost_usd": 0.125},
+            {**base, "total_cost_usd": 2},
+            {**first, "org_id": 2},
+        ]
+        write_processed_messages(
+            get_writable_storage(StorageKey.LLM_PROXY_COST_RAW),
+            [InsertBatch(rows=rows, origin_timestamp=None)],
+        )
+
+        response = self.post(
+            "/outcomes/snql",
+            data=json.dumps(
+                {
+                    "query": f"""MATCH (llm_proxy_cost_raw)
+                    SELECT sum(total_cost_usd) AS cost, uniq(run_id) AS runs BY run_group_id
+                    WHERE org_id = 1 AND attribution_id = '{attribution_id}'
+                    AND timestamp >= toDateTime('{self.base_time.isoformat()}')
+                    AND timestamp < toDateTime('{self.next_time.isoformat()}')
+                    ORDER BY cost DESC""",
+                    "dataset": "outcomes",
+                    "tenant_ids": {"referrer": "test", "organization_id": 1},
+                }
+            ),
+        )
+        assert response.status_code == 200, response.data
+        assert json.loads(response.data)["data"] == [
+            {"run_group_id": run_group_id, "cost": 0.75, "runs": 2},
+            {"run_group_id": NIL_UUID, "cost": 0.125, "runs": 1},
+        ]
