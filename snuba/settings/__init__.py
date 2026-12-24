@@ -177,6 +177,8 @@ REDIS_DB = int(os.environ.get("REDIS_DB", 1))
 REDIS_SSL = bool(os.environ.get("REDIS_SSL", False))
 REDIS_INIT_MAX_RETRIES = 3
 REDIS_REINITIALIZE_STEPS = 10
+# seconds to wait after a failed connection attempt before a LazyRedisClient tries again
+REDIS_LAZY_CONNECT_RETRY_INTERVAL = 10.0
 # default redis command timeout in seconds for redis commands (e.g. configs, rate limits) which are meant to be quick and fail-open
 REDIS_SOCKET_TIMEOUT = 0.1
 
