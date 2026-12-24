@@ -518,8 +518,9 @@ struct AttributeMap {
     #[serde(skip_serializing_if = "HashMap::is_empty")]
     attributes_bool: HashMap<String, bool>,
 
-    #[serde(skip_serializing_if = "HashMap::is_empty")]
-    attributes_int: HashMap<String, i64>,
+    // Keep repeated keys in the same order across rows for ClickHouse compression.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    attributes_int: BTreeMap<String, i64>,
 
     // Typed map columns for array-valued attributes (migration 0059). Arrays are
     // written to these `Map(String, Array(T))` columns on both the JSON and
@@ -1809,6 +1810,23 @@ mod tests {
         assert_eq!(
             cogs.data.get("telemetry_classifiers"),
             Some(&(payload_len as u64))
+        );
+    }
+
+    #[test]
+    fn test_integer_attributes_are_sorted_by_key() {
+        let mut item = EAPItem::default();
+        for (key, value) in [("z", 1), ("b", 2), ("a", -3), ("b", 4)] {
+            item.attributes.insert_int(key.into(), value);
+        }
+
+        let json = serde_json::to_string(&item).unwrap();
+        assert!(json.contains(r#""attributes_int":{"a":-3,"b":4,"z":1}"#));
+
+        let row = EAPItemRow::try_from(item).unwrap();
+        assert_eq!(
+            row.attributes_int,
+            [("a".into(), -3), ("b".into(), 4), ("z".into(), 1)]
         );
     }
 
