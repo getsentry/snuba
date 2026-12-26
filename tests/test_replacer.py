@@ -174,7 +174,7 @@ class TestReplacer:
             for project_id in project_ids
         ]
 
-        now = datetime.now()
+        now = datetime.now(UTC)
 
         # No replacements or needs final
         flags = ProjectsQueryFlags.load_from_redis(project_ids, ReplacerState.ERRORS)
@@ -187,7 +187,7 @@ class TestReplacer:
             time_offset += 10
         p.execute()
         flags = ProjectsQueryFlags.load_from_redis(project_ids, ReplacerState.ERRORS)
-        expected_time = now + timedelta(seconds=20)
+        expected_time = (now + timedelta(seconds=20)).replace(tzinfo=None)
         assert (
             flags.latest_replacement_time is not None
             and abs((flags.latest_replacement_time - expected_time).total_seconds()) < 1
@@ -201,7 +201,7 @@ class TestReplacer:
             time_offset += 10
         p.execute()
         flags = ProjectsQueryFlags.load_from_redis(project_ids, ReplacerState.ERRORS)
-        expected_time = now + timedelta(seconds=10)
+        expected_time = (now + timedelta(seconds=10)).replace(tzinfo=None)
         assert (
             flags.latest_replacement_time is not None
             and abs((flags.latest_replacement_time - expected_time).total_seconds()) < 1
@@ -217,7 +217,7 @@ class TestReplacer:
             }  # typing error fix
             p.zadd(exclude_groups_key, to_insert)
         p.execute()
-        expected_time = now + timedelta(seconds=30)
+        expected_time = (now + timedelta(seconds=30)).replace(tzinfo=None)
         flags = ProjectsQueryFlags.load_from_redis(project_ids, ReplacerState.ERRORS)
         assert (
             flags.latest_replacement_time is not None
@@ -239,7 +239,7 @@ class TestReplacer:
             }  # typing error fix
             p.zadd(exclude_groups_key, to_insert)
         p.execute()
-        expected_time = now
+        expected_time = now.replace(tzinfo=None)
         flags = ProjectsQueryFlags.load_from_redis(project_ids, ReplacerState.ERRORS)
         assert (
             flags.latest_replacement_time is not None
