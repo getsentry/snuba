@@ -524,63 +524,6 @@ pub struct KafkaMessageMetadata {
     pub timestamp: DateTime<Utc>,
 }
 
-#[cfg(test)]
-mod tests {
-    use chrono::{TimeZone, Utc};
-
-    use super::*;
-
-    #[test]
-    fn test_latency_recorder_basic() {
-        // emulate how Reduce works when creating a batch for inserting into clickhouse, because
-        // that's where we use it in practice. Reduce starts with a default() accumulator
-        let mut accumulator = LatencyRecorder::default();
-
-        // then there's one row being merged into the current batch
-        let now = Utc.timestamp_opt(61, 0).unwrap();
-        accumulator.merge(LatencyRecorder::from(now));
-
-        // then another row
-        let now = Utc.timestamp_opt(63, 0).unwrap();
-        accumulator.merge(LatencyRecorder::from(now));
-
-        // finally, when flushing the batch, we record the metric. let's see if LatencyRecorder did
-        // the math right:
-        assert_eq!(accumulator.num_values, 2);
-        let now = Utc.timestamp_opt(65, 0).unwrap();
-        assert_eq!(accumulator.max_value_ms(now), 4000);
-        assert_eq!(accumulator.avg_value_ms(now), 3000);
-    }
-
-    #[test]
-    fn test_item_type_metrics_merge() {
-        let mut metrics1 = ItemTypeMetrics::new();
-        metrics1.record_item(TraceItemType::Span, 100);
-        metrics1.record_item(TraceItemType::Span, 150);
-        metrics1.record_item(TraceItemType::Log, 200);
-
-        let mut metrics2 = ItemTypeMetrics::new();
-        metrics2.record_item(TraceItemType::Span, 50);
-        metrics2.record_item(TraceItemType::Log, 75);
-
-        metrics1.merge(metrics2);
-
-        // Verify counts are merged correctly
-        assert_eq!(metrics1.counts.get(&TraceItemType::Span), Some(&3));
-        assert_eq!(metrics1.counts.get(&TraceItemType::Log), Some(&2));
-
-        // Verify bytes_processed are merged correctly
-        assert_eq!(
-            metrics1.bytes_processed.get(&TraceItemType::Span),
-            Some(&300)
-        ); // 100 + 150 + 50
-        assert_eq!(
-            metrics1.bytes_processed.get(&TraceItemType::Log),
-            Some(&275)
-        ); // 200 + 75
-    }
-}
-
 /// A single accepted outcome to be produced to the outcomes-billing topic.
 #[derive(Debug, Clone, Serialize)]
 pub struct TrackOutcome {
@@ -721,5 +664,62 @@ impl AggregatedOutcomesBatch {
     pub fn record_message_latency(&self, metric_name: &str) {
         self.broker_timestamp
             .send_metric(Utc::now(), metric_name, "accepted_outcomes");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{TimeZone, Utc};
+
+    use super::*;
+
+    #[test]
+    fn test_latency_recorder_basic() {
+        // emulate how Reduce works when creating a batch for inserting into clickhouse, because
+        // that's where we use it in practice. Reduce starts with a default() accumulator
+        let mut accumulator = LatencyRecorder::default();
+
+        // then there's one row being merged into the current batch
+        let now = Utc.timestamp_opt(61, 0).unwrap();
+        accumulator.merge(LatencyRecorder::from(now));
+
+        // then another row
+        let now = Utc.timestamp_opt(63, 0).unwrap();
+        accumulator.merge(LatencyRecorder::from(now));
+
+        // finally, when flushing the batch, we record the metric. let's see if LatencyRecorder did
+        // the math right:
+        assert_eq!(accumulator.num_values, 2);
+        let now = Utc.timestamp_opt(65, 0).unwrap();
+        assert_eq!(accumulator.max_value_ms(now), 4000);
+        assert_eq!(accumulator.avg_value_ms(now), 3000);
+    }
+
+    #[test]
+    fn test_item_type_metrics_merge() {
+        let mut metrics1 = ItemTypeMetrics::new();
+        metrics1.record_item(TraceItemType::Span, 100);
+        metrics1.record_item(TraceItemType::Span, 150);
+        metrics1.record_item(TraceItemType::Log, 200);
+
+        let mut metrics2 = ItemTypeMetrics::new();
+        metrics2.record_item(TraceItemType::Span, 50);
+        metrics2.record_item(TraceItemType::Log, 75);
+
+        metrics1.merge(metrics2);
+
+        // Verify counts are merged correctly
+        assert_eq!(metrics1.counts.get(&TraceItemType::Span), Some(&3));
+        assert_eq!(metrics1.counts.get(&TraceItemType::Log), Some(&2));
+
+        // Verify bytes_processed are merged correctly
+        assert_eq!(
+            metrics1.bytes_processed.get(&TraceItemType::Span),
+            Some(&300)
+        ); // 100 + 150 + 50
+        assert_eq!(
+            metrics1.bytes_processed.get(&TraceItemType::Log),
+            Some(&275)
+        ); // 200 + 75
     }
 }
