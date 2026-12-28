@@ -12,6 +12,12 @@ it("should only display allowed tools", () => {
   expect(queryByText("System Queries")).toBeNull();
 });
 
+it("should show Copy Tables when System Queries is allowed", () => {
+  let { getByText } = render(<ToolGrid allowedTools={["system-queries"]} />);
+
+  expect(getByText("Copy Tables")).toBeTruthy();
+});
+
 it("should display all tools", () => {
   let { getByText } = render(
     <ToolGrid allowedTools={["snql-to-sql", "all"]} />
@@ -32,13 +38,4 @@ it("should show shell pages when their parent page is allowed", () => {
 
   expect(getByText("Tracing Shell")).toBeTruthy();
   expect(queryByText("System Shell")).toBeNull();
-});
-
-it("should hide descriptions in compact mode", () => {
-  let { getByText, queryByText } = render(
-    <ToolGrid allowedTools={["snql-to-sql"]} compact />
-  );
-
-  expect(getByText("SnQL to SQL")).toBeTruthy();
-  expect(queryByText("Translate a SnQL query", { exact: false })).toBeNull();
 });

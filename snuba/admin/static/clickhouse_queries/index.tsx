@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import Client from "SnubaAdmin/api_client";
 import QueryDisplay from "SnubaAdmin/clickhouse_queries/query_display";
-import { ResultTable } from "SnubaAdmin/clickhouse_queries/result_table";
+import { ResultTable } from "SnubaAdmin/result_table";
 import { parseSystemQueryPrefill } from "SnubaAdmin/clickhouse_queries/prefill";
 import { QueryResult, PredefinedQuery } from "./types";
 

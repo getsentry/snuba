@@ -50,7 +50,7 @@ from snuba.web.rpc.common.aggregation import (
 )
 from snuba.web.rpc.common.common import (
     add_existence_check_to_map_attribute_reads,
-    attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     trace_item_filters_to_expression,
     treeify_or_and_conditions,
@@ -69,13 +69,18 @@ from snuba.web.rpc.common.debug_info import (
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 from snuba.web.rpc.common.formula_ops import EXPRESSION_OP_TO_EXPR
 from snuba.web.rpc.common.formula_reliability import (
+    TIME_BUCKET_COLUMN,
     FormulaReliabilityCalculator,
     _unix_seconds,
+)
+from snuba.web.rpc.common.histogram_aggregation import (
+    apply_value_filter_to_histogram_points,
 )
 from snuba.web.rpc.proto_visitor import (
     AggregationToConditionalAggregationVisitor,
     TimeSeriesRequestWrapper,
 )
+from snuba.web.rpc.storage_routing.common import decode_routing_hint, encode_routing_hint
 from snuba.web.rpc.v1.visitors.time_series_request_visitor import (
     preprocess_expression_labels,
 )
@@ -84,7 +89,7 @@ from snuba.web.rpc.v1.visitors.time_series_request_visitor import (
 def _get_attribute_key_to_expression_function(
     request_meta: RequestMeta,
 ) -> Callable[[AttributeKey], Expression]:
-    return attribute_key_to_expression
+    return attribute_key_to_expression_for(request_meta.trace_item_type)
 
 
 def _convert_result_timeseries(
@@ -97,17 +102,17 @@ def _convert_result_timeseries(
     data is a list of dictionaries that look like this:
 
     >>> [
-    >>>     {"time": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a1"}
-    >>>     {"time": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a2"}
-    >>>     {"time": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a1"}
-    >>>     {"time": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a2"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a1"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a2"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a1"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:20:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a2"}
     >>>     # next time bucket starts below
 
-    >>>     {"time": "2024-4-20 16:21:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a1"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:21:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a1"}
     >>>     # here you can see that not every timeseries had data in every time bucket
-    >>>     {"time": "2024-4-20 16:22:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a2"}
-    >>>     {"time": "2024-4-20 16:23:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a1"}
-    >>>     {"time": "2024-4-20 16:24:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a2"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:22:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g1", "group_by_attr_2": "a2"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:23:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a1"}
+    >>>     {"__snuba_custom_column__time_bucket": "2024-4-20 16:24:00", "sum(sentry.duration)": 1235, "p95(sentry.duration)": 123456, "group_by_attr_1": "g2", "group_by_attr_2": "a2"}
 
     >>>     ...
     >>> ]
@@ -173,7 +178,7 @@ def _convert_result_timeseries(
                     buckets=time_buckets,
                 )
             result_timeseries_timestamp_to_row[(group_by_key, col_name)][
-                int(_unix_seconds(row["time"]))
+                int(_unix_seconds(row[TIME_BUCKET_COLUMN]))
             ] = row
 
     # Go through every possible time bucket in the query, if there's row data for it, fill in its data
@@ -299,7 +304,7 @@ def _proto_expression_to_ast_expression(
         case "conditional_aggregation":
             aggregate_expr = aggregation_to_expression(
                 expr.conditional_aggregation,
-                (attribute_key_to_expression),
+                _get_attribute_key_to_expression_function(request_meta),
                 use_sampling_factor(request_meta),
             )
             match expr.conditional_aggregation.WhichOneof("default_value"):
@@ -393,7 +398,7 @@ def build_query(
             #   timestamps = [1201, 1002, 1302, 1400, 1700]
             #   buckets = [1001, 1301, 1601] # end time not included because it would be filtered out by the request
             SelectedExpression(
-                name="time",
+                name=TIME_BUCKET_COLUMN,
                 expression=f.toDateTime(
                     f.plus(
                         request.meta.start_timestamp.seconds,
@@ -564,6 +569,7 @@ class EndpointTimeSeries(RPCEndpoint[TimeSeriesRequest, TimeSeriesResponse]):
 
     def _execute(self, in_msg: TimeSeriesRequest) -> TimeSeriesResponse:
         _enforce_no_duplicate_labels(in_msg)
+        apply_value_filter_to_histogram_points(in_msg)
         _validate_time_buckets(in_msg)
 
         if in_msg.meta.trace_item_type == TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED:
@@ -581,6 +587,7 @@ class EndpointTimeSeries(RPCEndpoint[TimeSeriesRequest, TimeSeriesResponse]):
 
     def _query_time_series(self, in_msg: TimeSeriesRequest) -> TimeSeriesResponse:
         routing_decision = self.routing_decision
+        routing_decision.tier = decode_routing_hint(in_msg.routing_hint, routing_decision.tier)
 
         # aggregations field is deprecated, it gets converted to request.expressions
         # if the user passes it in
@@ -628,4 +635,5 @@ class EndpointTimeSeries(RPCEndpoint[TimeSeriesRequest, TimeSeriesResponse]):
                 )
             ),
             meta=response_meta,
+            routing_hint=encode_routing_hint(routing_decision.tier),
         )

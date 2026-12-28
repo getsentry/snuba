@@ -63,6 +63,7 @@ from snuba.web.rpc.common.common import (
     _comparison_can_match_column_default,
     add_existence_check_to_map_attribute_reads,
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     dedupe_and_conditions,
     indexed_column_for,
     next_monday,
@@ -248,7 +249,9 @@ class TestTraceItemFiltersArrayLike:
 
 def _span_expression(item_filter: TraceItemFilter) -> Expression:
     return trace_item_filters_to_expression(
-        TraceItemType.TRACE_ITEM_TYPE_SPAN, item_filter, attribute_key_to_expression
+        TraceItemType.TRACE_ITEM_TYPE_SPAN,
+        item_filter,
+        attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN),
     )
 
 
@@ -1045,7 +1048,11 @@ class TestBooleanAttributeFilters:
         key = AttributeKey(type=AttributeKey.Type.TYPE_BOOLEAN, name=name)
         query = Query(
             from_clause=None,
-            selected_columns=[SelectedExpression(name, attribute_key_to_expression(key))],
+            selected_columns=[
+                SelectedExpression(
+                    name, attribute_key_to_expression(key, TraceItemType.TRACE_ITEM_TYPE_SPAN)
+                )
+            ],
         )
         add_existence_check_to_map_attribute_reads(query)
         return query.get_selected_columns()[0].expression
@@ -1167,7 +1174,6 @@ def test_convert_rpc_exception_to_proto_packs_details() -> None:
         "allocation_policies_recommendations": {
             "RejectionPolicy": {
                 "can_run": False,
-                "max_threads": 0,
                 "explanation": {
                     "reason": "policy rejects all queries",
                     "storage_key": "doesntmatter",
@@ -1830,6 +1836,19 @@ class TestRegexpComparisonFilterIntegration:
             )
         ) == ["red"]
 
+    def test_regexp_ignore_case_keeps_uppercase_escapes(self) -> None:
+        # Lowercasing the pattern would turn \S (non-space) into \s (space).
+        assert self._execute(
+            TraceItemFilter(
+                comparison_filter=ComparisonFilter(
+                    key=AttributeKey(type=AttributeKey.TYPE_STRING, name=self.ATTR),
+                    op=ComparisonFilter.OP_REGEXP,
+                    value=AttributeValue(val_str=r"^DB\.\S+$"),
+                    ignore_case=True,
+                )
+            )
+        ) == ["red"]
+
     def test_regexp_on_array_key(self) -> None:
         assert self._execute(
             TraceItemFilter(
@@ -2102,7 +2121,7 @@ class TestIndexedColumnsRedirect:
             expr = trace_item_filters_to_expression(
                 item_type,
                 item_filter,
-                attribute_key_to_expression,
+                attribute_key_to_expression_for(item_type),
                 start_timestamp=start_timestamp
                 if start_timestamp is not None
                 else _ts("2026-09-23"),

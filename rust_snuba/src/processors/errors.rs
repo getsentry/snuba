@@ -42,7 +42,7 @@ pub fn process_message_with_replacement(
             let four = from_slice(payload_bytes).map(|_: FourTrain| ());
             let three = from_slice(payload_bytes).map(|_: ThreeTrain| ());
 
-            format!("payload start: {}\n\nerror trying to deserialize as event: {:?}\n\nerror trying to deserialize as replacement: {:?}", String::from_utf8_lossy(&payload_bytes[..50]), four, three)
+            format!("payload start: {}\n\nerror trying to deserialize as event: {:?}\n\nerror trying to deserialize as replacement: {:?}", String::from_utf8_lossy(&payload_bytes[..payload_bytes.len().min(50)]), four, three)
         })?;
 
     let (version, msg_type, error_event, replacement_event) = match msg {

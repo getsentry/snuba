@@ -114,6 +114,7 @@ def test_simple() -> None:
                 "request_body": '{"selected_columns": ["event_id"], "orderby": "event_id", "sample": 0.1, "limit": 100, "offset": 50, "project": 1}',
                 "referrer": "search",
                 "dataset": "events",
+                "item_type": 0,
                 "projects": [2],
                 "organization": None,
                 "timestamp": timer.for_json()["timestamp"],

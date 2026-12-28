@@ -30,7 +30,7 @@ from snuba.web.rpc import RPCEndpoint
 from snuba.web.rpc.common.common import (
     BUCKET_COUNT,
     add_existence_check_to_map_attribute_reads,
-    attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     merge_typed_array_maps,
     trace_item_filters_to_expression,
@@ -107,7 +107,7 @@ def _build_query(request: TraceItemDetailsRequest) -> Query:
             trace_item_filters_to_expression(
                 request.meta.trace_item_type,
                 request.filter,
-                attribute_key_to_expression,
+                attribute_key_to_expression_for(request.meta.trace_item_type),
                 start_timestamp=request.meta.start_timestamp,
             ),
         ),
@@ -232,7 +232,7 @@ class EndpointTraceItemDetails(RPCEndpoint[TraceItemDetailsRequest, TraceItemDet
                 "This endpoint requires trace_id to be a valid UUID."
             ) from e
 
-        self.routing_decision.tier = decode_routing_hint(in_msg.routing_hint)
+        self.routing_decision.tier = decode_routing_hint(in_msg.routing_hint, Tier.TIER_1)
         snuba_request = _build_snuba_request(in_msg, self.routing_decision.tier)
         res = run_query(
             dataset=PluggableDataset(name="eap", all_entities=[]),

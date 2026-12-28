@@ -23,8 +23,8 @@ All configs live in a single option, a flat `{key: number}` map:
 ```
 
 - **resource** — the storage/strategy the component is attached to, e.g. `errors`, `eap_items`.
-- **ClassName** — the concrete class, e.g. `ConcurrentRateLimitAllocationPolicy`.
-- **config** — the config name, e.g. `is_enforced`, `max_threads`, `concurrent_limit`.
+- **ClassName** — the concrete class, e.g. `ConcurrentQueriesPerOrgPolicy`.
+- **config** — the config name, e.g. `is_enforced`, `concurrent_limit`.
 - **params** — for a parameterized config, its declared params appended as a
   sorted, `|`-delimited `param:value` suffix, e.g.
   `|organization_id:123` or `|organization_id:123|referrer:api.foo`.
@@ -36,11 +36,30 @@ declares in `param_types`.
 
 ## Example
 
-```json
-{
-  "errors.ReferrerGuardRailPolicy.is_enforced": 1,
-  "errors.ConcurrentRateLimitAllocationPolicy.concurrent_limit": 22
-}
+Which allocation policies run on a storage, and their settings, are set in the
+`allocation_policies` option. Each storage maps to a list of blocks. A block
+applies when, for every `match` key, the query's tenant id is one of the listed
+values (`match: {}` always applies). Blocks apply in order: `remove` drops policies by name, then
+`policies` adds or replaces them by name.
+
+```yaml
+allocation_policies:
+  errors:
+    - match: {}
+      max_threads: 16
+      policies:
+        - name: ConcurrentQueriesPerOrgPolicy
+          enforce: always
+          limit: 25
+    - match:
+        organization_id: [123]
+      policies:
+        - name: ConcurrentQueriesPerOrgPolicy
+          enforce: always
+          limit: 50
+    - match:
+        referrer: [api.foo]
+      remove: [ConcurrentQueriesPerOrgPolicy]
 ```
 
 ## Notes
@@ -55,5 +74,5 @@ declares in `param_types`.
 - **resource** — the `StorageKey`/resource value the component is registered on.
 - **ClassName** — the class name.
 - **config** — the `Configuration` entries in the component's
-  `_additional_config_definitions` (plus the base `is_active` / `is_enforced` /
-  `max_threads`), with their `param_types` giving the params.
+  `_additional_config_definitions` (plus the base `is_active` / `is_enforced`),
+  with their `param_types` giving the params.

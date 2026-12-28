@@ -91,7 +91,6 @@ def test_delete_query_with_rejecting_allocation_policy() -> None:
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
-                max_threads=0,
                 explanation={"reason": "policy rejects all queries"},
                 is_throttled=True,
                 throttle_threshold=100000,

@@ -1,7 +1,7 @@
 const executeActionsStyle = {
   display: "flex",
   justifyContent: "space-between",
-  marginTop: 8,
+  margin: "12px 0 16px",
 };
 
 const executeButtonStyle = {

@@ -1,6 +1,6 @@
 [project]
 name = "snuba"
-version = "26.12.0.dev0"
+version = "27.1.0.dev0"
 # CPython 3.13 only (.python-version / prod image). Cap the upper bound so uv
 # does not resolve future Python versions that our pinned wheels do not support.
 requires-python = ">=3.13,<3.14"
@@ -10,7 +10,7 @@ dependencies = [
     "clickhouse-connect>=1.6.0",
     "confluent-kafka>=2.7.0",
     "datadog>=0.49.1",
-    "devservices>=1.5.0",
+    "devservices>=1.6.1",
     "fastjsonschema>=2.16.2",
     "flask>=3.1.0",
     "flask-compress>=1.15",
@@ -33,11 +33,11 @@ dependencies = [
     "pyyaml>=6.0",
     "redis>=4.5.4",
     "sentry-arroyo>=2.46.0",
-    "sentry-conventions>=0.34.0",
-    "sentry-kafka-schemas>=2.1.39",
+    "sentry-conventions>=0.39.0",
+    "sentry-kafka-schemas>=3.0.3",
     "sentry-options>=1.2.1",
-    "sentry-protos>=0.100.0",
-    "sentry-redis-tools>=0.5.1",
+    "sentry-protos>=0.130.0",
+    "sentry-redis-tools>=0.6.0",
     "sentry-relay>=0.9.25",
     "sentry-sdk>=2.74.0",
     "sentry-usage-accountant>=0.0.11",
@@ -55,14 +55,16 @@ dependencies = [
 [tool.uv.sources]
 prek = { index = "sfw" }
 rust_snuba = { workspace = true }
+python-rapidjson = { index = "sentry-pypi" }
+simplejson = { index = "sentry-pypi" }
 
 [tool.uv.workspace]
 members = ["rust_snuba"]
 
 [tool.uv]
 # snuba is CPython-only (prod Docker image + .python-version), so constrain the
-# resolver to CPython. This skips PyPy-only deps that aren't on our internal mirror
-# (e.g. flask-compress requires brotlicffi under PyPy, which we don't stock).
+# resolver to CPython. This skips PyPy-only deps (e.g. flask-compress requires
+# brotlicffi under PyPy).
 environments = [
     "sys_platform == 'darwin' and platform_python_implementation == 'CPython'",
     "sys_platform == 'linux' and platform_python_implementation == 'CPython'",
@@ -74,17 +76,17 @@ required-environments = [
 
 
 [[tool.uv.index]]
-# We don't allow using public pypi - submit a PR to
-# https://github.com/getsentry/pypi to add a dependency.
-name = "sentry-pypi"
-url = "https://pypi.devinfra.sentry.io/simple"
+# Sentry's mirror of public PyPI, which screens packages with Socket.
+name = "sfw"
+url = "https://sfw.security.sentry.io/pypi/simple"
 default = true
 
 [[tool.uv.index]]
-# Org-level Dependabot registry. Declaring it here stops Dependabot from
-# passing it as `--default-index`; `explicit` keeps uv from ever using it.
-name = "sfw"
-url = "https://sfw.security.sentry.io/pypi/simple"
+# Internal PyPI, only for the packages in [tool.uv.sources]: public PyPI lacks
+# their wheels, or their compiled wheels, for macOS arm64, Linux x86_64, or
+# Linux aarch64. Build them in https://github.com/getsentry/pypi.
+name = "sentry-pypi"
+url = "https://pypi.devinfra.sentry.io/simple"
 explicit = true
 
 [build-system]
@@ -104,13 +106,13 @@ docs = [
     "sphinx==9.0.4",
 ]
 dev = [
-    "devservices>=1.5.0",
+    "devservices>=1.6.1",
     "freezegun>=1.5.5",
     "mypy>=1.18.2",
     "prek>=0.5.10",
     "pytest>=9.0.3",
     "pytest-cov>=4.1.0",
-    "pytest-watch>=4.2.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.14.0",
     "sentry-devenv>=1.28.0",
     "time-machine>=2.13.0",
@@ -126,7 +128,7 @@ dev = [
 
 [tool.pytest.ini_options]
 python_files = "test*.py"
-addopts = "--tb=native -p no:doctest -p no:warnings"
+addopts = "--tb=native -p no:doctest -p no:warnings -p tests.xdist_isolation"
 norecursedirs = "bin dist docs htmlcov script hooks node_modules .*"
 looponfailroots = ["snuba", "tests"]
 markers = [

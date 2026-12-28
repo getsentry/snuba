@@ -1,29 +1,19 @@
 import React from 'react';
-import { Stack, Title, Table } from '@mantine/core';
+import { Stack } from '@sentry/scraps/layout';
+import { Heading } from '@sentry/scraps/text';
+import { Table } from 'SnubaAdmin/table';
 import { ProfileEventsTableProps } from 'SnubaAdmin/rpc_endpoints/types';
 
 export const ProfileEventsTable = ({ profileEvents, classes }: ProfileEventsTableProps) => (
   <div className={classes.scrollableDataContainer}>
-    <Stack spacing="md">
+    <Stack gap="xl">
       {profileEvents.map(({ hostName, events }) => (
         <div key={hostName}>
-          <Title order={4}>Host: {hostName}</Title>
-          <Table>
-            <thead>
-              <tr>
-                <th>Event Name</th>
-                <th>Count</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map(event => (
-                <tr key={event.name}>
-                  <td>{event.name}</td>
-                  <td>{event.count}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
+          <Heading as="h4" style={{ fontSize: 14, fontWeight: 600 }}>Host: {hostName}</Heading>
+          <Table
+            headerData={['Event Name', 'Count']}
+            rowData={events.map(event => [event.name, event.count])}
+          />
         </div>
       ))}
     </Stack>

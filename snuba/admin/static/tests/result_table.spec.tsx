@@ -1,7 +1,7 @@
 import React from "react";
 import { it, expect, describe, afterEach } from "@jest/globals";
 import { cleanup, render, screen } from "@testing-library/react";
-import { ResultTable } from "SnubaAdmin/clickhouse_queries/result_table";
+import { ResultTable } from "SnubaAdmin/result_table";
 
 describe("ResultTable", () => {
   afterEach(cleanup);

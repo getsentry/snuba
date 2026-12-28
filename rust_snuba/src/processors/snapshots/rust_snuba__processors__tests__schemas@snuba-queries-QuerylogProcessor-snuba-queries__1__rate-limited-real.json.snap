@@ -86,6 +86,7 @@ expression: snapshot_payload
     ],
     "dataset": "discover",
     "duration_ms": 102,
+    "item_type": 0,
     "offset": 1,
     "organization": null,
     "partition": 0,

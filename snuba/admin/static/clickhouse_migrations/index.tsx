@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from "react";
 import Client from "SnubaAdmin/api_client";
+import { Button } from "@sentry/scraps/button";
+import { Flex } from "@sentry/scraps/layout";
+import { TextArea } from "@sentry/scraps/textarea";
 import { Table } from "SnubaAdmin/table";
+import { COLORS } from "SnubaAdmin/theme";
 import {
   MigrationData,
   MigrationGroupResult,
@@ -12,6 +16,7 @@ import { CustomSelect, getParamFromStorage } from "SnubaAdmin/select";
 
 function ClickhouseMigrations(props: { api: Client }) {
   const [allGroups, setAllGroups] = useState<GroupOptions>({});
+  const [groupsError, setGroupsError] = useState<string | null>(null);
   const [migrationGroup, setMigrationGroup] =
     useState<MigrationGroupResult | null>(null);
   const [migrationId, setMigrationId] = useState<string | null>(null);
@@ -33,7 +38,8 @@ function ClickhouseMigrations(props: { api: Client }) {
         (group: MigrationGroupResult) => (options[group.group] = group)
       );
       setAllGroups(options);
-    });
+      setGroupsError(null);
+    }).catch((err: Error) => setGroupsError(err.message));
   }, []);
 
   function clearBtnState() {
@@ -167,7 +173,8 @@ function ClickhouseMigrations(props: { api: Client }) {
       );
       setAllGroups(options);
       setMigrationGroup(options[group]);
-    });
+      setGroupsError(null);
+    }).catch((err: Error) => setGroupsError(err.message));
   }
 
   function rowData() {
@@ -214,26 +221,30 @@ function ClickhouseMigrations(props: { api: Client }) {
 
     return (
       <div>
-        {forwards_dry_run && <input
-          key="run"
-          type="button"
-          disabled={!data?.can_run}
-          title={!data?.can_run ? data?.run_reason : ""}
-          id="run"
-          defaultValue="EXECUTE run"
-          onClick={() => execute(Action.Run)}
-          style={buttonStyle}
-        />}
-        {backwards_dry_run && <input
-          key="reverse"
-          type="button"
-          disabled={!data?.can_reverse}
-          title={!data?.can_reverse ? data?.reverse_reason : ""}
-          id="reverse"
-          defaultValue="EXECUTE reverse"
-          onClick={() => execute(Action.Reverse)}
-          style={buttonStyle}
-        />}
+        {forwards_dry_run && (
+          <Button
+            key="run"
+            id="run"
+            variant="danger"
+            disabled={!data?.can_run}
+            tooltipProps={{ title: !data?.can_run ? data?.run_reason : undefined }}
+            onClick={() => execute(Action.Run)}
+          >
+            Execute run
+          </Button>
+        )}
+        {backwards_dry_run && (
+          <Button
+            key="reverse"
+            id="reverse"
+            variant="danger"
+            disabled={!data?.can_reverse}
+            tooltipProps={{ title: !data?.can_reverse ? data?.reverse_reason : undefined }}
+            onClick={() => execute(Action.Reverse)}
+          >
+            Execute reverse
+          </Button>
+        )}
         <div>
           {!data?.can_reverse && data?.reverse_reason && backwards_dry_run && (
             <p style={textStyle}>
@@ -253,10 +264,15 @@ function ClickhouseMigrations(props: { api: Client }) {
   }
 
   return (
-    <div style={{ display: "flex" }}>
-      <form>
-        <div style={migrationPicker}>
+    <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
+      <form style={{ flex: 1, minWidth: 0 }}>
+        <div>
           <h4>Execute a migration</h4>
+          {groupsError && (
+            <p style={{ ...textStyle, color: COLORS.ERROR }} role="alert">
+              ❌ {groupsError}
+            </p>
+          )}
           <p style={textStyle}>
             Attempt to run or reverse a migration for one of the migration
             groups you have access to
@@ -272,22 +288,21 @@ function ClickhouseMigrations(props: { api: Client }) {
         <div>
           {renderMigrationIds()}
           {migrationGroup && migrationId && (
-            <div style={{ display: "block" }}>
-              <br />
-              <button type="button"
+            <Flex gap="md" style={{ marginTop: 12 }}>
+              {/* The dry run you last ran is the one Execute acts on. */}
+              <Button
+                variant={forwards_dry_run ? "primary" : "secondary"}
                 onClick={() => executeDryRun(Action.Run)}
-                style={forwards_dry_run? selectedButtonStyle : buttonStyle}
               >
                 DRY RUN forwards
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant={backwards_dry_run ? "primary" : "secondary"}
                 onClick={() => executeDryRun(Action.Reverse)}
-                style={backwards_dry_run ? selectedButtonStyle : buttonStyle}
               >
                 DRY RUN backwards
-              </button>
-            </div>
+              </Button>
+            </Flex>
           )}
         </div>
         <p>
@@ -299,17 +314,17 @@ function ClickhouseMigrations(props: { api: Client }) {
             <p style={textStyle}>
               {header}
             </p>
-            <textarea style={textareaStyle} readOnly value={SQLText} />
+            <TextArea monospace readOnly rows={8} value={SQLText} style={{ marginTop: 10 }} />
           </div>
         )}
         <div style={actionsStyle}>{renderActions()}</div>
       </form>
-      <div>
+      {/* As wide as its content, up to half the page. */}
+      <div style={{ maxWidth: "50%" }}>
         {migrationGroup && (
           <Table
             headerData={["Migration ID", "Status", "Blocking"]}
             rowData={rowData()}
-            columnWidths={[5, 2, 2]}
           />
         )}
       </div>
@@ -324,26 +339,11 @@ const sqlBox = {
   height: "300px",
 };
 
-const migrationPicker = {
-  paddingRight: "10px",
-};
-
 const actionsStyle = {
   margin: "10px 0px",
   width: "100%",
   padding: "10px 0px",
 };
-
-const buttonStyle = {
-  padding: "2px 5px",
-  marginRight: "10px",
-};
-
-const selectedButtonStyle = {
-  color: "red",
-  padding: "2px 5px",
-  marginRight: "10px",
-}
 
 const textStyle = {
   fontSize: 14,
@@ -355,11 +355,4 @@ const dropDownStyle = {
   marginRight: "10px",
 };
 
-const textareaStyle = {
-  marginTop: "10px",
-  width: "100%",
-  height: "200px",
-  overflowX: "scroll" as const,
-  overflowY: "scroll" as const,
-  resize: "none" as const,
-};
+

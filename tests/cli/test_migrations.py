@@ -9,7 +9,7 @@ from snuba.cli.migrations import list, migrate, reverse, reverse_in_progress, ru
 
 def _check_run(runner: CliRunner, func: Command, args: Sequence[str] | None = None) -> None:
     result = runner.invoke(func, args)
-    assert result.exit_code == 0
+    assert result.exit_code == 0, (result.output, result.exception)
 
 
 @pytest.mark.clickhouse_db

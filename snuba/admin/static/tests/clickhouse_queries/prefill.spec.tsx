@@ -27,6 +27,17 @@ import {
 
 jest.mock("SnubaAdmin/common/components/sql_editor");
 
+// The values the selects have chosen.
+function selected() {
+  return screen
+    .queryAllByTestId("select-value")
+    .map((el) => el.getAttribute("data-value"));
+}
+
+async function findSelected(text: string) {
+  await waitFor(() => expect(selected()).toContain(text));
+}
+
 describe("parseSystemQueryPrefill", () => {
   it("returns null without params", () => {
     expect(parseSystemQueryPrefill("#system-queries")).toBeNull();
@@ -128,8 +139,8 @@ describe("QueryDisplay opened from a link", () => {
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
 
     expect(screen.getByTestId("prefill-warning")).toBeTruthy();
-    expect(screen.getByRole("textbox").textContent).toBe("SELECT 1");
-    expect(await screen.findAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
+    expect(screen.getByTestId("SQLEditor").textContent).toBe("SELECT 1");
+    await findSelected("clickhouse-01:9000");
     expect(
       screen.getByText("Execute Query").closest("button")?.disabled
     ).toBe(false);
@@ -169,7 +180,7 @@ describe("QueryDisplay opened from a link", () => {
     window.dispatchEvent(new HashChangeEvent("hashchange"));
 
     expect(await screen.findByTestId("prefill-warning")).toBeTruthy();
-    expect(screen.getByRole("textbox").textContent).toBe("SELECT 2");
+    expect(screen.getByTestId("SQLEditor").textContent).toBe("SELECT 2");
   });
 
   it("flags a missing host and explains the disabled Execute", async () => {
@@ -182,7 +193,7 @@ describe("QueryDisplay opened from a link", () => {
       screen.getByText("Execute Query").closest("button")?.disabled
     ).toBe(true);
 
-    fireEvent.mouseEnter(screen.getByTestId("execute-wrapper"));
+    fireEvent.pointerEnter(screen.getByTestId("execute-wrapper"));
     // The field hint plus the tooltip.
     await waitFor(() => expect(screen.getAllByText(hint)).toHaveLength(2));
   });
@@ -200,15 +211,19 @@ describe("QueryDisplay opened from a link", () => {
       "#system-queries?query=SELECT%201&storage=errors&host=clickhouse-01%3A9000"
     );
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
-    await screen.findAllByDisplayValue("clickhouse-01:9000");
+    await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Execute Query"));
     await screen.findByText("1 row", { exact: false });
     expect(api.executeSystemQuery).toBeCalled();
     expect(screen.getByLabelText("Open editor")).toBeTruthy();
-    expect(screen.queryByRole("textbox")).toBeNull();
+    // The editor is hidden; the storage and host selects stay in view.
+    expect(screen.queryByTestId("SQLEditor")).not.toBeNull();
+    expect(
+      screen.queryAllByRole("textbox").filter((el) => el.dataset.testid === "SQLEditor")
+    ).toHaveLength(0);
     // Where it will run stays in view; the closed bar shows the query.
-    expect(screen.getAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
+    expect(selected()).toContain("clickhouse-01:9000");
     expect(
       within(screen.getByLabelText("Open editor")).getByText("SELECT 1")
     ).toBeTruthy();
@@ -219,7 +234,7 @@ describe("QueryDisplay opened from a link", () => {
         selector: "code",
       })
     );
-    expect(screen.getByRole("textbox").textContent).toBe("SELECT 1");
+    expect(screen.getByTestId("SQLEditor").textContent).toBe("SELECT 1");
     expect(screen.queryByLabelText("Open editor")).toBeNull();
   });
 
@@ -228,7 +243,7 @@ describe("QueryDisplay opened from a link", () => {
       "#system-queries?query=SYSTEM%20FLUSH%20LOGS&storage=errors&host=clickhouse-01%3A9000"
     );
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
-    await screen.findAllByDisplayValue("clickhouse-01:9000");
+    await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Sudo mode"));
     fireEvent.click(screen.getByText("Execute Sudo Query"));
@@ -236,7 +251,7 @@ describe("QueryDisplay opened from a link", () => {
 
     // Change everything the past run set.
     fireEvent.click(screen.getByLabelText("Open editor"));
-    fireEvent.change(screen.getByRole("textbox"), {
+    fireEvent.change(screen.getByTestId("SQLEditor"), {
       target: { value: "SELECT 2" },
     });
     fireEvent.click(screen.getByText("User mode"));
@@ -246,8 +261,8 @@ describe("QueryDisplay opened from a link", () => {
     expect(screen.getByLabelText("Copy JSON")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Re-run"));
 
-    expect(screen.getByRole("textbox").textContent).toBe("SYSTEM FLUSH LOGS");
-    expect(screen.getAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
+    expect(screen.getByTestId("SQLEditor").textContent).toBe("SYSTEM FLUSH LOGS");
+    expect(selected()).toContain("clickhouse-01:9000");
     // Nothing runs until the user executes it.
     expect(api.executeSystemQuery).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText("Execute Sudo Query"));
@@ -259,6 +274,74 @@ describe("QueryDisplay opened from a link", () => {
       port: 9000,
       sudo: true,
     });
+  });
+
+  it("sends a revert window for a temporary sudo change", async () => {
+    const api = renderWithHash(
+      "#system-queries?query=SYSTEM%20STOP%20MERGES&storage=errors&host=clickhouse-01%3A9000"
+    );
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    await findSelected("clickhouse-01:9000");
+
+    fireEvent.click(screen.getByText("Sudo mode"));
+    expect(screen.queryByLabelText("Revert reminder window")).toBeNull();
+    fireEvent.click(screen.getByLabelText("Revert reminder"));
+    // Checked, the checkbox's copy says what the field is for.
+    expect(screen.getByLabelText("Remind me to revert after")).toBeTruthy();
+    const revertAfter = screen.getByLabelText(
+      "Revert reminder window"
+    ) as HTMLInputElement;
+    expect(revertAfter.value).toBe("1day");
+
+    // A blank window can't run; unchecking the reminder is the way out.
+    fireEvent.change(revertAfter, { target: { value: "  " } });
+    expect(
+      screen.getByText("Execute Sudo Query").closest("button")?.disabled
+    ).toBe(true);
+    expect(
+      screen.getByText("Enter when to revert, or uncheck the reminder.")
+    ).toBeTruthy();
+    fireEvent.change(revertAfter, { target: { value: "4h" } });
+
+    fireEvent.click(screen.getByText("Execute Sudo Query"));
+    await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
+    expect(api.executeSystemQuery.mock.calls[0][0]).toMatchObject({
+      sudo: true,
+      revert_after: "4h",
+    });
+  });
+
+  it("sends no revert window in user mode", async () => {
+    const api = renderWithHash(
+      "#system-queries?query=SELECT%201&storage=errors&host=clickhouse-01%3A9000"
+    );
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    await findSelected("clickhouse-01:9000");
+
+    fireEvent.click(screen.getByText("Sudo mode"));
+    fireEvent.click(screen.getByLabelText("Revert reminder"));
+    fireEvent.click(screen.getByText("User mode"));
+    fireEvent.click(screen.getByText("Execute Query"));
+    await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
+    expect(api.executeSystemQuery.mock.calls[0][0].revert_after).toBeUndefined();
+  });
+
+  it("sends no revert window once the reminder is unchecked", async () => {
+    const api = renderWithHash(
+      "#system-queries?query=SYSTEM%20STOP%20MERGES&storage=errors&host=clickhouse-01%3A9000"
+    );
+    await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
+    await findSelected("clickhouse-01:9000");
+
+    fireEvent.click(screen.getByText("Sudo mode"));
+    fireEvent.click(screen.getByLabelText("Revert reminder"));
+    fireEvent.click(screen.getByLabelText("Remind me to revert after"));
+    expect(screen.queryByLabelText("Revert reminder window")).toBeNull();
+    expect(screen.getByLabelText("Revert reminder")).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Execute Sudo Query"));
+    await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
+    expect(api.executeSystemQuery.mock.calls[0][0].revert_after).toBeUndefined();
   });
 
   it("loads an older past query in user mode with its typed host", async () => {
@@ -288,7 +371,7 @@ describe("QueryDisplay opened from a link", () => {
     localStorage.setItem("select-host", "clickhouse-01:9000");
     const api = renderWithHash("#system-queries");
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
-    expect(await screen.findAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
+    await findSelected("clickhouse-01:9000");
   });
 
   it("sends a storage that lists the linked node", async () => {
@@ -296,7 +379,7 @@ describe("QueryDisplay opened from a link", () => {
       "#system-queries?query=SELECT%201&storage=transactions&host=clickhouse-01%3A9000"
     );
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
-    await screen.findAllByDisplayValue("clickhouse-01:9000");
+    await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Execute Query"));
     await waitFor(() => expect(api.executeSystemQuery).toBeCalled());
@@ -320,7 +403,7 @@ describe("QueryDisplay opened from a link", () => {
     const api = renderWithHash("#system-queries?query=SELECT%201&storage=errors");
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
     expect(screen.getAllByText("Select a host to run the query.")).not.toHaveLength(0);
-    expect(screen.queryAllByDisplayValue("clickhouse-01:9000")).toHaveLength(0);
+    expect(selected()).not.toContain("clickhouse-01:9000");
   });
 
   it("hides the error with the editor, and opens it for a failed run", async () => {
@@ -329,7 +412,7 @@ describe("QueryDisplay opened from a link", () => {
     );
     api.executeSystemQuery.mockRejectedValue(new Error("Unknown table"));
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
-    await screen.findAllByDisplayValue("clickhouse-01:9000");
+    await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("Execute Query"));
     await screen.findByText("Unknown table");
@@ -356,7 +439,7 @@ describe("QueryDisplay opened from a link", () => {
       "#system-queries?query=SELECT%201&storage=errors&host=clickhouse-01%3A9000"
     );
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
-    await screen.findAllByDisplayValue("clickhouse-01:9000");
+    await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByLabelText("Close editor"));
     // Only the button beside the host is rendered.
@@ -386,11 +469,11 @@ describe("QueryDisplay opened from a link", () => {
       "#system-queries?query=SELECT%201&host=clickhouse-01%3A9000"
     );
     await waitFor(() => expect(api.getClickhouseNodes).toBeCalled());
-    await screen.findAllByDisplayValue("clickhouse-01:9000");
+    await findSelected("clickhouse-01:9000");
 
     fireEvent.click(screen.getByText("By storage"));
-    expect(screen.getAllByDisplayValue("errors")).not.toHaveLength(0);
-    expect(screen.getAllByDisplayValue("clickhouse-01:9000")).not.toHaveLength(0);
+    expect(selected()).toContain("errors");
+    expect(selected()).toContain("clickhouse-01:9000");
   });
 
   it("shows no warning without params", async () => {

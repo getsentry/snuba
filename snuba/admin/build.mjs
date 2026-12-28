@@ -6,6 +6,12 @@ await esbuild.build({
   bundle: true,
   outfile: 'dist/bundle.js',
   sourcemap: true, // Source map generation must be turned on
+  // Also sets NODE_ENV=production, so React drops its dev checks. `yarn watch`
+  // passes --dev to keep them, and the source maps keep traces readable.
+  minify: !process.argv.includes('--dev'),
+  // Sentry's fonts (Rubik, Roboto Mono) are bundled rather than fetched from a CDN.
+  loader: { '.woff2': 'file', '.woff': 'file' },
+  assetNames: 'fonts/[name]-[hash]',
   plugins: [
     // Put the Sentry esbuild plugin after all other plugins
     sentryEsbuildPlugin({

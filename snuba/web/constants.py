@@ -30,6 +30,16 @@ LW_DELETE_NON_RETRYABLE_CLICKHOUSE_ERROR_CODES = {
     ErrorCodes.TOO_SLOW,
 }
 
+# Add ClickHouse server codes here as ErrorCodes members, not raw ints. Add a
+# missing code to ErrorCodes in snuba/clickhouse/error_codes.py first.
+LW_DELETE_RETRYABLE_CLICKHOUSE_ERROR_CODES = {
+    # Client-side transport failure, such as a connection dropped while
+    # reading the response. See _translate_clickhouse_errors in
+    # snuba/clickhouse/connect.py. -1 is Snuba's own code, not a ClickHouse
+    # one, so it has no ErrorCodes member.
+    -1,
+}
+
 
 def get_http_status_for_clickhouse_error(cause: ClickhouseError) -> int:
     """

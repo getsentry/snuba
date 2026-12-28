@@ -34,13 +34,15 @@ from snuba.downsampled_storage_tiers import Tier
 from snuba.query import ProcessableQuery
 from snuba.query.allocation_policies import (
     DEFAULT_PASSTHROUGH_POLICY,
-    MAX_THRESHOLD,
     AllocationPolicy,
     AllocationPolicyViolations,
     QueryResultOrError,
     QuotaAllowance,
 )
-from snuba.query.allocation_policies.resolver import get_active_allocation_policies
+from snuba.query.allocation_policies.resolver import (
+    get_active_allocation_policies,
+    get_max_threads,
+)
 from snuba.query.allocation_policies.utils import get_max_bytes_to_read
 from snuba.query.composite import CompositeQuery
 from snuba.query.data_source.join import IndividualNode, JoinClause, JoinVisitor
@@ -794,54 +796,32 @@ class _QuotaAndPolicy:
     policy: AllocationPolicy
 
 
-def _add_quota_info(
-    summary: dict[str, Any],
-    action: str,
-    quota_and_policy: _QuotaAndPolicy | None = None,
-) -> None:
-    quota_info: dict[str, Any] = {}
-    summary[action] = quota_info
-
-    if quota_and_policy is not None:
-        quota_info["policy"] = quota_and_policy.policy.class_name()
-        quota_allowance = quota_and_policy.quota_allowance
-        quota_info["quota_used"] = quota_allowance.quota_used
-        quota_info["quota_unit"] = quota_allowance.quota_unit
-        quota_info["suggestion"] = quota_allowance.suggestion
-        quota_info["storage_key"] = quota_and_policy.policy.resource_identifier.value
-
-        if action == _REJECTED_BY:
-            quota_info["rejection_threshold"] = quota_allowance.rejection_threshold
-        else:
-            quota_info["throttle_threshold"] = quota_allowance.throttle_threshold
-
-
 def _populate_query_status(
     summary: dict[str, Any],
-    rejection_quota_and_policy: _QuotaAndPolicy | None,
-    throttle_quota_and_policy: _QuotaAndPolicy | None,
+    rejection: _QuotaAndPolicy | None,
 ) -> None:
-    is_successful = "is_successful"
-    is_rejected = "is_rejected"
-    is_throttled = "is_throttled"
-    summary[is_successful] = True
-    summary[is_rejected] = False
-    summary[is_throttled] = False
+    # Key order is part of the rejection error message, which prints this dict.
+    summary["is_successful"] = rejection is None
+    summary["is_rejected"] = rejection is not None
+    # Queries are no longer throttled. Throttle keys kept for querylog readers.
+    summary["is_throttled"] = False
+    summary["rejection_storage_key"] = None
+    summary["throttle_storage_key"] = None
+    summary[_REJECTED_BY] = {}
+    summary[_THROTTLED_BY] = {}
 
-    rejection_storage_key = "rejection_storage_key"
-    throttle_storage_key = "throttle_storage_key"
-    summary[rejection_storage_key] = None
-    summary[throttle_storage_key] = None
-
-    if rejection_quota_and_policy:
-        summary[is_successful] = False
-        summary[is_rejected] = True
-        summary[rejection_storage_key] = rejection_quota_and_policy.policy.resource_identifier.value
-
-    if throttle_quota_and_policy:
-        summary[is_successful] = False
-        summary[is_throttled] = True
-        summary[throttle_storage_key] = throttle_quota_and_policy.policy.resource_identifier.value
+    if rejection is not None:
+        storage_key = rejection.policy.resource_identifier.value
+        quota_allowance = rejection.quota_allowance
+        summary["rejection_storage_key"] = storage_key
+        summary[_REJECTED_BY] = {
+            "policy": rejection.policy.class_name(),
+            "quota_used": quota_allowance.quota_used,
+            "quota_unit": quota_allowance.quota_unit,
+            "suggestion": quota_allowance.suggestion,
+            "storage_key": storage_key,
+            "rejection_threshold": quota_allowance.rejection_threshold,
+        }
 
 
 def _apply_allocation_policies_quota(
@@ -853,8 +833,8 @@ def _apply_allocation_policies_quota(
     query_id: str,
 ) -> None:
     """
-    Sets the resource quota in the query_settings object to the minimum of all available
-    quota allowances from the given allocation policies.
+    Rejects the query if any allocation policy does. Otherwise sets the resource quota
+    in the query_settings object to the max_threads configured for the policies' resources.
     """
     if len(allocation_policies) == 0:
         logger.info("No allocation policies to apply")
@@ -863,8 +843,6 @@ def _apply_allocation_policies_quota(
     quota_allowances: dict[str, Any] = {}
     can_run = True
     rejection_quota_and_policy = None
-    throttle_quota_and_policy = None
-    min_threads_across_policies = MAX_THRESHOLD
     load_info = None
     if get_option("storage_routing.enable_get_cluster_loadinfo", False):
         load_info = get_cluster_loadinfo(
@@ -888,21 +866,21 @@ def _apply_allocation_policies_quota(
                     quota_allowances[allocation_policy.class_name()].to_dict(), default=repr
                 ),
             )
-            if allowance.is_throttled and allowance.max_threads < min_threads_across_policies:
-                throttle_quota_and_policy = _QuotaAndPolicy(
-                    quota_allowance=allowance,
-                    policy=allocation_policy,
-                )
             if decision.is_rejected:
                 can_run = False
-                min_threads_across_policies = 0
                 rejection_quota_and_policy = _QuotaAndPolicy(
                     quota_allowance=allowance,
                     policy=allocation_policy,
                 )
                 break
-            min_threads_across_policies = min(
-                min_threads_across_policies, allowance.threads_for(decision, allocation_policy)
+
+        max_threads = 0
+        if can_run:
+            # A query can span storages (joins): the lowest configured value wins.
+            resources = {p.resource_identifier.value for p in allocation_policies}
+            max_threads = min(
+                get_max_threads(ResourceIdentifier(resource), attribution_info.tenant_ids)
+                for resource in resources
             )
 
         allowance_dicts = {
@@ -913,7 +891,7 @@ def _apply_allocation_policies_quota(
         stats["quota_allowance"]["details"] = allowance_dicts
 
         summary: dict[str, Any] = {}
-        summary["threads_used"] = min_threads_across_policies
+        summary["threads_used"] = max_threads
 
         max_bytes_to_read = get_max_bytes_to_read(list(quota_allowances.values()))
         if max_bytes_to_read != 0:
@@ -922,9 +900,7 @@ def _apply_allocation_policies_quota(
             # Track that max_bytes_to_read was set by allocation policy
             stats["max_bytes_to_read_set_by_policy"] = True
 
-        _populate_query_status(summary, rejection_quota_and_policy, throttle_quota_and_policy)
-        _add_quota_info(summary, _REJECTED_BY, rejection_quota_and_policy)
-        _add_quota_info(summary, _THROTTLED_BY, throttle_quota_and_policy)
+        _populate_query_status(summary, rejection_quota_and_policy)
         stats["quota_allowance"]["summary"] = summary
 
         if not can_run:
@@ -944,22 +920,9 @@ def _apply_allocation_policies_quota(
             )
             raise AllocationPolicyViolations.from_args(stats["quota_allowance"])
 
-        if throttle_quota_and_policy is not None:
-            throttling_policy = throttle_quota_and_policy.policy.class_name()
-            span.set_attribute("policy", throttling_policy)
-            span.set_attribute("action", "throttled")
-            metrics.increment(
-                "throttled_query",
-                tags={
-                    "storage_key": allocation_policies[0].resource_identifier.value,
-                    "policy": throttling_policy,
-                },
-            )
-        else:
-            metrics.increment(
-                "successful_query",
-                tags={"storage_key": allocation_policies[0].resource_identifier.value},
-            )
-        max_threads = min_threads_across_policies
+        metrics.increment(
+            "successful_query",
+            tags={"storage_key": allocation_policies[0].resource_identifier.value},
+        )
         span.set_attribute("max_threads", max_threads)
         query_settings.set_resource_quota(ResourceQuota(max_threads=max_threads))

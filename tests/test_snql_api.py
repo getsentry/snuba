@@ -28,7 +28,6 @@ from snuba.query.validation.validators import ColumnValidationMode
 from snuba.querylog.query_metadata import QueryStatus
 from snuba.utils.metrics.backends.testing import get_recorded_metric_calls
 from tests.base import BaseApiTest
-from tests.configs.component_config import set_component_config
 from tests.fixtures import get_raw_event, get_raw_transaction
 from tests.helpers import override_entity_column_validator, write_unprocessed_events
 
@@ -42,7 +41,6 @@ class MaxBytesPolicy123(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,
-            max_threads=0,
             max_bytes_to_read=1,
             explanation={},
             is_throttled=True,
@@ -71,7 +69,6 @@ class RejectAllocationPolicy123(AllocationPolicy):
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
-            max_threads=0,
             explanation={"reason": "policy rejects all queries"},
             is_throttled=False,
             throttle_threshold=MAX_THRESHOLD,
@@ -278,57 +275,6 @@ class TestSnQLApi(BaseApiTest):
         )
         data = json.loads(response.data)
         assert response.status_code == 400, data
-
-    def test_project_rate_limiting(self) -> None:
-        from snuba.query.allocation_policies.concurrent_rate_limit import (
-            ConcurrentRateLimitAllocationPolicy,
-        )
-
-        policy = ConcurrentRateLimitAllocationPolicy(
-            ResourceIdentifier(StorageKey("errors")),
-        )
-        set_component_config(policy, "project_override", 0, {"project_id": self.project_id})
-
-        with patch(
-            "snuba.web.db_query._get_allocation_policies",
-            return_value=[policy],
-        ):
-            response = self.post(
-                "/events/snql",
-                data=json.dumps(
-                    {
-                        "query": """MATCH (events)
-                        SELECT platform
-                        WHERE project_id = 2
-                        AND timestamp >= toDateTime('2021-01-01')
-                        AND timestamp < toDateTime('2021-01-02')
-                        """,
-                        "tenant_ids": {"referrer": "r", "organization_id": 123},
-                    }
-                ),
-            )
-            assert response.status_code == 200
-            allocation_policies = response.json["quota_allowance"]["details"]
-            assert allocation_policies["ConcurrentRateLimitAllocationPolicy"]["can_run"]
-
-            response = self.post(
-                "/events/snql",
-                data=json.dumps(
-                    {
-                        "query": f"""MATCH (events)
-                        SELECT platform
-                        WHERE project_id = {self.project_id}
-                        AND timestamp >= toDateTime('2021-01-01')
-                        AND timestamp < toDateTime('2021-01-02')
-                        """,
-                        "tenant_ids": {"referrer": "r", "organization_id": 123},
-                    }
-                ),
-            )
-            allocation_policies = response.json["quota_allowance"]["details"]
-            assert allocation_policies["ConcurrentRateLimitAllocationPolicy"]
-            assert not allocation_policies["ConcurrentRateLimitAllocationPolicy"]["can_run"]
-            assert response.status_code == 429
 
     @patch("snuba.settings.RECORD_QUERIES", True)
     @patch("snuba.state.record_query")
@@ -1335,7 +1281,6 @@ class TestSnQLApi(BaseApiTest):
                 "details": {
                     "MaxBytesPolicy123": {
                         "can_run": True,
-                        "max_threads": 0,
                         "max_bytes_to_read": 1,
                         "explanation": {
                             "storage_key": "doesntmatter",
@@ -1349,22 +1294,15 @@ class TestSnQLApi(BaseApiTest):
                     }
                 },
                 "summary": {
-                    "threads_used": 0,
+                    "threads_used": 10,
                     "max_bytes_to_read": 1,
-                    "is_successful": False,
+                    "is_successful": True,
                     "is_rejected": False,
-                    "is_throttled": True,
+                    "is_throttled": False,
                     "rejection_storage_key": None,
-                    "throttle_storage_key": "doesntmatter",
+                    "throttle_storage_key": None,
                     "rejected_by": {},
-                    "throttled_by": {
-                        "policy": "MaxBytesPolicy123",
-                        "quota_used": 0,
-                        "quota_unit": NO_UNITS,
-                        "suggestion": NO_SUGGESTION,
-                        "storage_key": "doesntmatter",
-                        "throttle_threshold": MAX_THRESHOLD,
-                    },
+                    "throttled_by": {},
                 },
             }
 
@@ -1398,7 +1336,6 @@ class TestSnQLApi(BaseApiTest):
                 "details": {
                     "RejectAllocationPolicy123": {
                         "can_run": False,
-                        "max_threads": 0,
                         "explanation": {
                             "reason": "policy rejects all queries",
                             "storage_key": "doesntmatter",

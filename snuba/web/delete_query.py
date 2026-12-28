@@ -433,7 +433,7 @@ def _construct_condition(
 
     if attr_conditions:
         for attr_key, attr_values in attr_conditions.attributes.values():
-            virtual_column = attribute_key_to_expression(attr_key)
+            virtual_column = attribute_key_to_expression(attr_key, attr_conditions.item_type)
 
             if len(attr_values) == 1:
                 exp = equals(virtual_column, literal(attr_values[0]))

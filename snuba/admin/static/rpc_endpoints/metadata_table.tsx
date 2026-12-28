@@ -1,28 +1,19 @@
 import React from 'react';
-import { Table, Code } from '@mantine/core';
+import { CodeBlock } from '@sentry/scraps/codeBlock';
+import { Table } from 'SnubaAdmin/table';
 import { MetadataTableProps } from 'SnubaAdmin/rpc_endpoints/types';
 
-export const MetadataTable = ({ queryInfo, classes }: MetadataTableProps) => (
-  <Table className={classes.table}>
-    <thead>
-      <tr>
-        <th>Attribute</th>
-        <th>Value</th>
-      </tr>
-    </thead>
-    <tbody>
-      {Object.entries({ ...queryInfo.stats, ...queryInfo.metadata }).map(([key, value]) => (
-        <tr key={key}>
-          <td>{key}</td>
-          <td>
-            {typeof value === 'object' ? (
-              <Code block>{JSON.stringify(value, null, 2)}</Code>
-            ) : (
-              String(value)
-            )}
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </Table>
+export const MetadataTable = ({ queryInfo }: MetadataTableProps) => (
+  <Table
+    headerData={['Attribute', 'Value']}
+    columnWidths={[1, 4]}
+    rowData={Object.entries({ ...queryInfo.stats, ...queryInfo.metadata }).map(([key, value]) => [
+      <strong>{key}</strong>,
+      typeof value === 'object' ? (
+        <CodeBlock language="json">{JSON.stringify(value, null, 2)}</CodeBlock>
+      ) : (
+        String(value)
+      ),
+    ])}
+  />
 );

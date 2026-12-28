@@ -1,56 +1,38 @@
 import React, { useState } from "react";
+import { IconChevron } from "@sentry/icons/chevron";
 import { COLORS } from "SnubaAdmin/theme";
 
 function Collapse(props: { text: string; children: React.ReactNode }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [open, setOpen] = useState(false);
   const { text, children } = props;
   return (
     <div>
-      <div style={header}>
-        <span style={collapsed ? downArrowContainer : rightArrowContainer}>
-          <a
-            style={collapsed ? downArrow : rightArrow}
-            onClick={() => setCollapsed((prev) => !prev)}
-          ></a>
-        </span>
-        <span style={indent}>{text}</span>
-      </div>
-      {collapsed && <div style={indent}>{children}</div>}
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        style={headerStyle}
+      >
+        <IconChevron direction={open ? "down" : "right"} size="xs" />
+        <span>{text}</span>
+      </button>
+      {open && <div style={indent}>{children}</div>}
     </div>
   );
 }
 
-const header = {
-  fontSize: 16,
-  lineHeight: 1,
-  height: 20,
+const headerStyle = {
   display: "flex",
-};
-
-const downArrowContainer = {
-  marginTop: -4,
-};
-
-const rightArrowContainer = {
-  marginTop: 0,
-};
-
-const arrow = {
-  border: `solid ${COLORS.TEXT_INACTIVE}`,
-  borderWidth: "0 2px 2px 0",
-  display: "inline-block",
-  padding: 4,
+  alignItems: "center",
+  gap: 8,
+  padding: "2px 0",
+  border: "none",
+  background: "none",
+  font: "inherit",
+  fontSize: 14,
+  color: COLORS.TEXT_DEFAULT,
   cursor: "pointer",
-};
-
-const rightArrow = {
-  ...arrow,
-  transform: "rotate(-45deg)",
-};
-
-const downArrow = {
-  ...arrow,
-  transform: "rotate(45deg)",
+  textAlign: "left" as const,
 };
 
 const indent = {

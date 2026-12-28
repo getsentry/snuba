@@ -2,7 +2,12 @@ import os
 
 TESTING = True
 
-REDIS_DB = 2
+# A pytest-xdist worker gets its own DB, shared by every client
+# (tests/xdist_isolation.py).
+_worker_redis_db = os.environ.get("SNUBA_TEST_REDIS_DB")
+
+REDIS_DB = int(_worker_redis_db or 2)
+
 STATS_IN_RESPONSE = True
 
 RECORD_QUERIES = True
@@ -46,7 +51,7 @@ REDIS_CLUSTERS = {
         "host": os.environ.get("REDIS_HOST", "127.0.0.1"),
         "port": int(os.environ.get("REDIS_PORT", 6379)),
         "password": os.environ.get("REDIS_PASSWORD"),
-        "db": i,
+        "db": int(_worker_redis_db or i),
         "reinitialize_steps": 10,
     }
     for i, key in [

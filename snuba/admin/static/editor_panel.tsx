@@ -1,6 +1,10 @@
 import React, { ReactNode, useEffect, useRef, useState } from "react";
-import { Alert, Button, Text, UnstyledButton } from "@mantine/core";
-import { IconChevronDown, IconX } from "@tabler/icons-react";
+import { useTheme } from "@emotion/react";
+import { Alert } from "@sentry/scraps/alert";
+import { Button } from "@sentry/scraps/button";
+import { Text } from "@sentry/scraps/text";
+import { IconChevron } from "@sentry/icons/chevron";
+import { IconClose } from "@sentry/icons/close";
 import { COLORS, SECTION_HEADING_STYLE } from "SnubaAdmin/theme";
 
 // Set on the page to the editor pane's height; see STICKY_HEADER_TOP.
@@ -30,8 +34,20 @@ function EditorPanelLayout(props: {
 }) {
   // Result tables pin their headers just below the pane, so they need its
   // height, which changes as it opens, closes and the query grows.
+  const theme = useTheme();
   const panelRef = useRef<HTMLDivElement>(null);
   const [panelHeight, setPanelHeight] = useState(0);
+  const openedFromBar = useRef(false);
+
+  // The closed bar sticks while the open pane doesn't, so opening from deep in
+  // the results would leave the pane above the screen. (jsdom has no
+  // scrollIntoView.)
+  useEffect(() => {
+    if (props.open && openedFromBar.current) {
+      openedFromBar.current = false;
+      panelRef.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [props.open]);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -48,31 +64,46 @@ function EditorPanelLayout(props: {
   return (
     <div
       style={
-        { [EDITOR_PANEL_HEIGHT_VAR]: `${panelHeight}px` } as React.CSSProperties
+        {
+          // The open pane scrolls away, so headers stick to the very top.
+          [EDITOR_PANEL_HEIGHT_VAR]: props.open ? "0px" : `${panelHeight}px`,
+        } as React.CSSProperties
       }
     >
-      <div ref={panelRef} style={panelStyle} data-testid="editor-panel">
+      <div
+        ref={panelRef}
+        style={props.open ? panelStyle : { ...panelStyle, ...stuckPanelStyle }}
+        data-testid="editor-panel"
+      >
         {!props.open && (
           // The whole bar opens the editor. The "button" inside is only a
           // span, since a real button can't be nested in another.
-          <UnstyledButton
-            onClick={() => props.onOpenChange(true)}
+          <button
+            type="button"
+            className="editor-closed-bar"
+            onClick={() => {
+              openedFromBar.current = true;
+              props.onOpenChange(true);
+            }}
             aria-label="Open editor"
             style={closedBarStyle}
-            sx={{ "&:hover": { backgroundColor: COLORS.BG_GRAY_LIGHTER } }}
           >
-            <Button
-              component="span"
-              size="xs"
-              rightIcon={<IconChevronDown size={14} />}
-              style={{ flexShrink: 0 }}
+            <span
+              style={{
+                ...openEditorStyle,
+                color: theme.tokens.interactive.chonky.embossed.accent.content,
+                backgroundColor:
+                  theme.tokens.interactive.chonky.embossed.accent.background,
+                borderRadius: theme.radius.md,
+              }}
             >
               Open Editor
-            </Button>
-            <Text size="sm" style={summaryStyle}>
+              <IconChevron direction="down" size="xs" />
+            </span>
+            <Text size="md" style={summaryStyle}>
               {props.summary}
             </Text>
-          </UnstyledButton>
+          </button>
         )}
         {/* Hidden rather than unmounted, so the editor keeps its state. */}
         <form style={props.open ? formStyle : { display: "none" }}>
@@ -85,9 +116,7 @@ function EditorPanelLayout(props: {
               {props.titleActions}
               <Button
                 size="xs"
-                variant="light"
-                color="red"
-                leftIcon={<IconX size={14} />}
+                icon={<IconClose size="xs" />}
                 aria-label="Close editor"
                 onClick={() => props.onOpenChange(false)}
               >
@@ -107,13 +136,20 @@ function EditorPanelLayout(props: {
 function PrefillWarning(props: { onClose: () => void; children?: ReactNode }) {
   return (
     <Alert
-      color="orange"
-      title="This query was filled in from a link"
-      withCloseButton
-      onClose={props.onClose}
+      variant="warning"
       style={prefillAlertStyle}
       data-testid="prefill-warning"
+      trailingItems={
+        <Button
+          size="zero"
+          variant="transparent"
+          aria-label="Close"
+          icon={<IconClose size="sm" />}
+          onClick={props.onClose}
+        />
+      }
     >
+      <Text bold>This query was filled in from a link</Text>
       <p style={prefillAlertTextStyle}>
         Whoever clicks Execute is responsible for the query, no matter who or
         what wrote it. Read the whole query and check where it will run before
@@ -148,21 +184,23 @@ const resultsHeadingStyle = {
   scrollMarginTop: 72,
 };
 
-// Sticks to the top of the page's scroll area, just below the header.
 const panelStyle = {
-  position: "sticky" as const,
-  top: 0,
-  zIndex: 10,
   backgroundColor: COLORS.PANEL_BG,
   border: `1px solid ${COLORS.BORDER_GRAY}`,
   borderRadius: 4,
   boxShadow: "0 2px 6px rgba(0, 0, 0, 0.08)",
 };
 
-// Scrolls on its own when the open editor is taller than the screen.
+// Only the closed bar sticks to the top of the page's scroll area. The open
+// pane can be taller than the screen, and scrolls with the page instead of
+// scrolling on its own.
+const stuckPanelStyle = {
+  position: "sticky" as const,
+  top: 0,
+  zIndex: 10,
+};
+
 const formStyle = {
-  maxHeight: "calc(100vh - 100px)",
-  overflowY: "auto" as const,
   padding: "12px 16px 0",
 };
 
@@ -181,11 +219,27 @@ const titleActionsStyle = {
 
 const closedBarStyle = {
   display: "flex",
+  border: "none",
+  background: "none",
+  font: "inherit",
+  textAlign: "left" as const,
+  cursor: "pointer",
   width: "100%",
   borderRadius: 4,
   alignItems: "center",
   gap: 12,
   padding: "8px 16px",
+};
+
+// Looks like a small primary button. A real button can't be nested in the bar.
+const openEditorStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 4,
+  flexShrink: 0,
+  padding: "4px 10px",
+  fontSize: 12,
+  fontWeight: 600,
 };
 
 // One line, so the closed bar stays short whatever the query.

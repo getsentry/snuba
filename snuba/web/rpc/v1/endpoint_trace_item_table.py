@@ -38,12 +38,16 @@ from snuba.protos.common import (
     NORMALIZED_COLUMNS_EAP_ITEMS,
     TYPED_ARRAY_MAP_COLUMNS,
     NormalizedColumn,
+    coalesced_attribute_names,
+    first_present_value,
+    key_existence_conditions,
     type_array_typed_columns_select_expressions,
 )
 from snuba.query import LimitBy, OrderBy, OrderByDirection, SelectedExpression
+from snuba.query.conditions import combine_or_conditions
 from snuba.query.data_source.simple import Entity
 from snuba.query.dsl import Functions as f
-from snuba.query.dsl import and_cond, if_cond, literal, literals_array, or_cond
+from snuba.query.dsl import and_cond, arrayElement, if_cond, literal, literals_array, or_cond
 from snuba.query.dsl import column as snuba_column
 from snuba.query.expressions import (
     Column as ColumnExpr,
@@ -71,6 +75,7 @@ from snuba.web.rpc.common.aggregation import (
 from snuba.web.rpc.common.common import (
     add_existence_check_to_map_attribute_reads,
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     get_field_existence_expression,
     semver_sort_key,
@@ -94,6 +99,9 @@ from snuba.web.rpc.common.formula_ops import (
     AGGREGATION_COMPARISON_OP_TO_EXPR,
     COLUMN_OP_TO_EXPR,
     FORMULA_CONDITION_OP_TO_EXPR,
+)
+from snuba.web.rpc.common.histogram_aggregation import (
+    apply_value_filter_to_histogram_points,
 )
 from snuba.web.rpc.common.pagination import FlexibleTimeWindowPageWithFilters
 from snuba.web.rpc.common.trace_item_table import convert_results
@@ -123,8 +131,35 @@ from snuba.web.rpc.v1.visitors.trace_item_table_request_visitor import (
 _DEFAULT_ROW_LIMIT = 10_000
 
 
+def _coalesced_reads_of(to_column_name: str) -> dict[Expression, Expression]:
+    """Map the alias-free coalesced reads of ``to_column_name`` to a plain read of it.
+
+    When ``to_column_name`` has aliases in sentry-conventions, attribute reads of it
+    coalesce over all of them (see ``coalesced_attribute_names``): SELECT uses
+    ``attributes_string[...]`` operands, filters use ``arrayElement`` operands, and the
+    existence guard ORs one ``has(mapKeys(...))`` per name.
+    """
+    names = coalesced_attribute_names(to_column_name)
+    if len(names) == 1:
+        return {}
+    col_name = "attributes_string"
+    col = snuba_column(col_name)
+    existences = key_existence_conditions(col_name, names)
+    subscript_reads: list[Expression] = [
+        SubscriptableReference(alias=None, column=col, key=literal(name)) for name in names
+    ]
+    element_reads: list[Expression] = [arrayElement(None, col, literal(name)) for name in names]
+    return {
+        first_present_value(subscript_reads, existences): subscript_reads[0],
+        first_present_value(element_reads, existences): element_reads[0],
+        combine_or_conditions(existences): existences[0],
+    }
+
+
 def _apply_virtual_columns(
-    query: Query, virtual_column_contexts: Sequence[VirtualColumnContext]
+    query: Query,
+    virtual_column_contexts: Sequence[VirtualColumnContext],
+    item_type: TraceItemType.ValueType,
 ) -> None:
     """Injects virtual column mappings into the clickhouse query. Works with NORMALIZED_COLUMNS on the table or
     dynamic columns in attr_str
@@ -159,6 +194,23 @@ def _apply_virtual_columns(
         return
 
     mapped_column_to_context = {c.to_column_name: c for c in virtual_column_contexts}
+
+    # A virtual column replaces every read of its name. If the name has aliases, the
+    # read is coalesced, and transform_expressions below would only rewrite the
+    # to_column_name operands, so the alias operands would leak raw stored values
+    # (or NULL when no key is set). Collapse coalesced reads to a single-key read first.
+    coalesced_reads: dict[Expression, Expression] = {}
+    for context in virtual_column_contexts:
+        coalesced_reads.update(_coalesced_reads_of(context.to_column_name))
+
+    def collapse_coalesced_reads(expression: Expression) -> Expression:
+        plain_read = coalesced_reads.get(replace(expression, alias=None))
+        if plain_read is None:
+            return expression
+        return replace(plain_read, alias=expression.alias)
+
+    if coalesced_reads:
+        query.transform_expressions(collapse_coalesced_reads)
 
     def transform_expressions(expression: Expression) -> Expression:
         # An attribute read appears as attributes_string[key] (SELECT / group by),
@@ -203,9 +255,9 @@ def _apply_virtual_columns(
         from_column_type = NORMALIZED_COLUMNS_EAP_ITEMS.get(
             context.from_column_name,
             NormalizedColumn(context.from_column_name, [AttributeKey.TYPE_STRING]),
-        ).types[0]
+        ).value_types[0]
         from_column = attribute_key_to_expression(
-            AttributeKey(name=context.from_column_name, type=from_column_type)
+            AttributeKey(name=context.from_column_name, type=from_column_type), item_type
         )
         if is_existence:
             return get_field_existence_expression(from_column)
@@ -244,7 +296,7 @@ def aggregation_filter_to_expression(
             return op_expr(
                 aggregation_to_expression(
                     agg_filter.comparison_filter.conditional_aggregation,
-                    attribute_key_to_expression,
+                    attribute_key_to_expression_for(request_meta.trace_item_type),
                     use_sampling_factor(request_meta),
                 ),
                 agg_filter.comparison_filter.val,
@@ -275,7 +327,9 @@ def aggregation_filter_to_expression(
             raise BadSnubaRPCRequestException(f"Unsupported aggregation filter type: {default}")
 
 
-def _groupby_order_by_expression(attr_key: AttributeKey) -> Expression:
+def _groupby_order_by_expression(
+    attr_key: AttributeKey, item_type: TraceItemType.ValueType
+) -> Expression:
     """
     Maps an attribute key used in GROUP BY / ORDER BY to its expression.
 
@@ -291,7 +345,7 @@ def _groupby_order_by_expression(attr_key: AttributeKey) -> Expression:
     """
     if attr_key.name == "sentry.timestamp":
         return snuba_column("timestamp")
-    return attribute_key_to_expression(attr_key)
+    return attribute_key_to_expression(attr_key, item_type)
 
 
 def _convert_order_by(
@@ -343,7 +397,7 @@ def _convert_order_by(
             # covers `sentry.timestamp` ordering anywhere else.) GROUP BY uses the same
             # expression so an aggregation query that orders by `sentry.timestamp` stays
             # valid.
-            expression = _groupby_order_by_expression(x.column.key)
+            expression = _groupby_order_by_expression(x.column.key, request_meta.trace_item_type)
             # SORT_SEMVER: client-driven semver ordering, string columns only
             # (numeric/timestamp columns already sort numerically).
             if (
@@ -363,7 +417,7 @@ def _convert_order_by(
                     direction=direction,
                     expression=aggregation_to_expression(
                         x.column.conditional_aggregation,
-                        attribute_key_to_expression,
+                        attribute_key_to_expression_for(request_meta.trace_item_type),
                         use_sampling_factor(request_meta),
                     ),
                 )
@@ -389,6 +443,7 @@ def _strip_aliases(expression: Expression) -> Expression:
 def _convert_limit_by(
     limit_by: TraceItemTableRequest.LimitBy,
     selected_columns: Sequence[SelectedExpression],
+    item_type: TraceItemType.ValueType,
 ) -> LimitBy | None:
     """Translates the request's ``limit_by`` into a ``LimitBy`` (ClickHouse ``LIMIT n BY``).
 
@@ -408,7 +463,9 @@ def _convert_limit_by(
     for limit_by_column in limit_by.columns:
         which = limit_by_column.WhichOneof("column")
         if which == "key":
-            columns.append(_strip_aliases(attribute_key_to_expression(limit_by_column.key)))
+            columns.append(
+                _strip_aliases(attribute_key_to_expression(limit_by_column.key, item_type))
+            )
         elif which == "label":
             expression = label_to_expression.get(limit_by_column.label)
             if expression is None:
@@ -484,7 +541,7 @@ def _get_reliability_context_columns(
         context_columns = []
         confidence_interval_column = get_confidence_interval_column(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
         )
         if confidence_interval_column is not None:
             context_columns.append(
@@ -496,7 +553,7 @@ def _get_reliability_context_columns(
 
         average_sample_rate_column = get_average_sample_rate_column(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
         )
         context_columns.append(
             SelectedExpression(
@@ -507,7 +564,7 @@ def _get_reliability_context_columns(
 
         count_column = get_count_column(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
         )
         context_columns.append(SelectedExpression(name=count_column.alias, expression=count_column))
         return context_columns
@@ -582,11 +639,11 @@ def _column_to_expression(column: Column, request_meta: RequestMeta) -> Expressi
     Given a column protobuf object, translates it into a Expression object and returns it.
     """
     if column.HasField("key"):
-        return attribute_key_to_expression(column.key)
+        return attribute_key_to_expression(column.key, request_meta.trace_item_type)
     if column.HasField("conditional_aggregation"):
         function_expr = aggregation_to_expression(
             column.conditional_aggregation,
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(request_meta.trace_item_type),
             use_sampling_factor(request_meta),
         )
         match column.conditional_aggregation.WhichOneof("default_value"):
@@ -710,7 +767,10 @@ def build_query(
     if page_token_filter:
         additional_conditions.append(page_token_filter)
 
-    groupby = [_groupby_order_by_expression(attr_key) for attr_key in request.group_by]
+    groupby = [
+        _groupby_order_by_expression(attr_key, request.meta.trace_item_type)
+        for attr_key in request.group_by
+    ]
 
     res = Query(
         from_clause=entity,
@@ -720,7 +780,7 @@ def build_query(
             trace_item_filters_to_expression(
                 request.meta.trace_item_type,
                 request.filter,
-                attribute_key_to_expression,
+                attribute_key_to_expression_for(request.meta.trace_item_type),
                 start_timestamp=request.meta.start_timestamp,
             ),
             valid_sampling_factor_conditions(),
@@ -732,7 +792,7 @@ def build_query(
             request.order_by,
             request.meta,
         ),
-        limitby=_convert_limit_by(request.limit_by, selected_columns),
+        limitby=_convert_limit_by(request.limit_by, selected_columns, request.meta.trace_item_type),
         groupby=groupby,
         # Only support offset page tokens for now
         offset=_get_offset_from_page_token(request.page_token),
@@ -747,7 +807,7 @@ def build_query(
         ),
     )
     treeify_or_and_conditions(res)
-    _apply_virtual_columns(res, request.virtual_column_contexts)
+    _apply_virtual_columns(res, request.virtual_column_contexts, request.meta.trace_item_type)
     add_existence_check_to_map_attribute_reads(res)
     # The transforms above (notably virtual-column rewriting) can re-apply aliases to
     # limit_by expressions; a LIMIT BY must stay alias-free unless the alias is declared
@@ -1090,6 +1150,7 @@ class EndpointTraceItemTable(RPCEndpoint[TraceItemTableRequest, TraceItemTableRe
 
         in_msg = _apply_labels_to_columns(in_msg)
         _validate_select_and_groupby(in_msg)
+        apply_value_filter_to_histogram_points(in_msg)
         _validate_order_by(in_msg)
         _validate_limit_by(in_msg)
         _enforce_flextime_routing_orders_by_timestamp_and_item_id(in_msg)

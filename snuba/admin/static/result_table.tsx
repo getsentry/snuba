@@ -1,6 +1,7 @@
 import React, { useState } from "react";
-import { Button } from "@mantine/core";
-import { IconArrowsMaximize, IconArrowsMinimize } from "@tabler/icons-react";
+import { Button } from "@sentry/scraps/button";
+import { IconContract } from "@sentry/icons/contract";
+import { IconExpand } from "@sentry/icons/expand";
 import { COLORS } from "SnubaAdmin/theme";
 
 // Past this many rows the table scrolls in a box of fixed height, unless the
@@ -134,12 +135,12 @@ function ResultTable(props: { columnNames: string[]; rows: unknown[][] }) {
       {tall && (
         <Button
           size="xs"
-          variant="subtle"
-          leftIcon={
+          variant="transparent"
+          icon={
             expanded ? (
-              <IconArrowsMinimize size={14} />
+              <IconContract size="xs" />
             ) : (
-              <IconArrowsMaximize size={14} />
+              <IconExpand size="xs" />
             )
           }
           onClick={() => setExpanded((prev) => !prev)}

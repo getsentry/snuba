@@ -15,6 +15,7 @@ from arroyo.processing.strategies import (
 )
 from arroyo.processing.strategies.abstract import MessageRejected
 from arroyo.types import BaseValue, Commit, Message, Partition
+from sentry_sdk import logger as sentry_logger
 
 from snuba import settings
 from snuba.attribution import AppID
@@ -38,7 +39,10 @@ from snuba.state.sentry_options import get_mapped_option, get_option
 from snuba.utils.metrics import MetricsBackend
 from snuba.web import QueryException
 from snuba.web.bulk_delete_query import construct_or_conditions, construct_query
-from snuba.web.constants import LW_DELETE_NON_RETRYABLE_CLICKHOUSE_ERROR_CODES
+from snuba.web.constants import (
+    LW_DELETE_NON_RETRYABLE_CLICKHOUSE_ERROR_CODES,
+    LW_DELETE_RETRYABLE_CLICKHOUSE_ERROR_CODES,
+)
 from snuba.web.delete_query import (
     TooManyOngoingMutationsError,
     _execute_query,
@@ -48,6 +52,9 @@ from snuba.web.delete_query import (
 TPayload = TypeVar("TPayload")
 
 logger = logging.getLogger(__name__)
+
+# retries for one batch before the consumer crashes
+MAX_RETRYABLE_CLICKHOUSE_ERRORS = 3
 
 
 class LWDeleteQueryException(Exception):
@@ -73,6 +80,7 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
         self.__metrics = metrics
         self.__last_ongoing_mutations_check: float | None = None
         self.__redis_client = get_redis_client(RedisClientKey.CONFIG)
+        self.__retryable_errors = 0
 
     def poll(self) -> None:
         self.__next_step.poll()
@@ -100,6 +108,16 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
                 allowed.append(cond)
             else:
                 self.__metrics.increment("delete_skipped")
+                sentry_logger.info(
+                    "snuba.delete.eap_skipped",
+                    attributes={
+                        "organization_ids": ",".join(map(str, query_org_ids)),
+                        "project_ids": ",".join(
+                            map(str, cond.column_conditions.get("project_id", []))
+                        ),
+                        "reason": "org_not_in_allowlist",
+                    },
+                )
         return allowed
 
     def submit(self, message: Message[ValuesBatch[KafkaPayload]]) -> None:
@@ -107,10 +125,27 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
         conditions = self.__formatter.format(decode_messages)
 
         allowed_conditions = self._filter_allowed_conditions(conditions)
+        labels = {
+            "storage": self.__storage_name,
+            "organization_ids": ",".join(
+                dict.fromkeys(
+                    str(v)
+                    for c in allowed_conditions
+                    for v in c.column_conditions.get("organization_id", [])
+                )
+            ),
+            "project_ids": ",".join(
+                dict.fromkeys(
+                    str(v)
+                    for c in allowed_conditions
+                    for v in c.column_conditions.get("project_id", [])
+                )
+            ),
+        }
 
         try:
             if allowed_conditions:
-                self._execute_delete(allowed_conditions)
+                self._execute_delete(allowed_conditions, labels)
         except TooManyOngoingMutationsError:
             # backpressure is applied while we wait for the
             # currently ongoing mutations to finish
@@ -121,6 +156,23 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
             if isinstance(cause, AllocationPolicyViolations):
                 self.__metrics.increment("allocation_policy_violation")
                 raise MessageRejected from None
+            if (
+                isinstance(cause, ClickhouseError)
+                and cause.code in LW_DELETE_RETRYABLE_CLICKHOUSE_ERROR_CODES
+            ):
+                # retry the batch later through backpressure. Deletes are
+                # idempotent, so running one again is safe.
+                self.__retryable_errors += 1
+                self.__metrics.increment("retryable_clickhouse_error")
+                if self.__retryable_errors > MAX_RETRYABLE_CLICKHOUSE_ERRORS:
+                    sentry_logger.error(
+                        "snuba.delete.eap_failed",
+                        attributes={**labels, "error": type(cause).__name__},
+                    )
+                    raise LWDeleteQueryException(err.message) from err
+                raise MessageRejected from None
+
+        self.__retryable_errors = 0
 
         self.__next_step.submit(message)
 
@@ -195,7 +247,9 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
             )
         return valid_dates
 
-    def _execute_delete(self, conditions: Sequence[ConditionsBag]) -> None:
+    def _execute_delete(
+        self, conditions: Sequence[ConditionsBag], labels: Mapping[str, str]
+    ) -> None:
         self._check_ongoing_mutations()
         query_settings = HTTPQuerySettings()
         # starting in 24.4 the default is 2; -1 (the schema default) means
@@ -226,10 +280,12 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
         for table in self.__tables:
             where_clause = construct_or_conditions(self.__storage, conditions)
             if split_enabled:
-                self._execute_delete_by_partition(table, where_clause, query_settings, conditions)
+                self._execute_delete_by_partition(
+                    table, where_clause, query_settings, conditions, labels
+                )
             else:
                 query = construct_query(self.__storage, table, where_clause)
-                self._execute_single_delete(table, query, query_settings)
+                self._execute_single_delete(table, query, query_settings, labels)
 
     def _execute_delete_by_partition(
         self,
@@ -237,6 +293,7 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
         where_clause: Expression,
         query_settings: HTTPQuerySettings,
         conditions: Sequence[ConditionsBag],
+        labels: Mapping[str, str],
     ) -> None:
         assert self.__partition_column is not None
         partition_dates = self._get_partition_dates(table)
@@ -246,7 +303,7 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
                 table,
             )
             query = construct_query(self.__storage, table, where_clause)
-            self._execute_single_delete(table, query, query_settings)
+            self._execute_single_delete(table, query, query_settings, labels)
             return
 
         cond_hash = self._conditions_hash(conditions)
@@ -267,6 +324,15 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
                     partition_date,
                     table,
                 )
+                sentry_logger.info(
+                    "snuba.delete.eap_skipped",
+                    attributes={
+                        **labels,
+                        "table": table,
+                        "partition_date": partition_date,
+                        "reason": "partition_already_deleted",
+                    },
+                )
                 continue
 
             self._check_ongoing_mutations(skip_throttle=True)
@@ -276,7 +342,9 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
             )
             partition_where = combine_and_conditions([where_clause, partition_condition])
             query = construct_query(self.__storage, table, partition_where)
-            self._execute_single_delete(table, query, query_settings, partition_week=partition_week)
+            self._execute_single_delete(
+                table, query, query_settings, labels, partition_week=partition_week
+            )
             self.__metrics.increment(
                 "partition_delete_executed",
                 tags={"table": table, "partition_week": partition_week},
@@ -290,11 +358,13 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
         table: str,
         query: Query,
         query_settings: HTTPQuerySettings,
+        labels: Mapping[str, str],
         partition_week: str | None = None,
     ) -> None:
         tags = {"table": table}
         if partition_week:
             tags["partition_week"] = partition_week
+        labels = {**tags, **labels}
         start = time.time()
         try:
             _execute_query(
@@ -310,9 +380,20 @@ class FormatQuery(ProcessingStrategy[ValuesBatch[KafkaPayload]]):
                 (time.time() - start) * 1000,
                 tags=tags,
             )
+            sentry_logger.info("snuba.delete.eap_deleted", attributes=labels)
         except QueryException as exc:
             self.__metrics.increment("execute_delete_query_failed", tags=tags)
             cause = exc.__cause__
+            if (
+                isinstance(cause, ClickhouseError)
+                and cause.code in LW_DELETE_RETRYABLE_CLICKHOUSE_ERROR_CODES
+            ):
+                # submit retries it, and logs eap_failed if the retries run out
+                raise
+            sentry_logger.error(
+                "snuba.delete.eap_failed",
+                attributes={**labels, "error": type(cause or exc).__name__},
+            )
             if isinstance(cause, ClickhouseError):
                 if cause.code in LW_DELETE_NON_RETRYABLE_CLICKHOUSE_ERROR_CODES:
                     logger.exception("Error running delete query %r", exc)

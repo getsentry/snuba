@@ -1,14 +1,13 @@
 import React, { useEffect, useState } from "react";
-import { ActionIcon, Button, Group, Tooltip } from "@mantine/core";
-import {
-  IconBraces,
-  IconCheck,
-  IconCopy,
-  IconFileSpreadsheet,
-  IconFileText,
-  IconLink,
-  IconMarkdown,
-} from "@tabler/icons-react";
+import { Button } from "@sentry/scraps/button";
+import { Flex } from "@sentry/scraps/layout";
+import { IconCheckmark } from "@sentry/icons/checkmark";
+import { IconCopy } from "@sentry/icons/copy";
+import { IconFile } from "@sentry/icons/file";
+import { IconJson } from "@sentry/icons/json";
+import { IconLink } from "@sentry/icons/link";
+import { IconMarkdown } from "@sentry/icons/markdown";
+import { IconTable } from "@sentry/icons/table";
 
 // The Clipboard API only exists on secure pages (https or localhost), so
 // admin served over plain http falls back to the older copy command.
@@ -48,20 +47,18 @@ function CopyIcon(props: {
   }, [copied]);
 
   return (
-    <Tooltip label={copied ? "Copied" : props.label} withArrow>
-      <ActionIcon
-        variant="default"
-        aria-label={props.label}
-        onClick={() =>
-          copyText(props.text).then(
-            () => setCopied(true),
-            (err) => console.error("Copy failed: ", err)
-          )
-        }
-      >
-        {copied ? <IconCheck size={16} /> : props.icon}
-      </ActionIcon>
-    </Tooltip>
+    <Button
+      size="xs"
+      aria-label={props.label}
+      tooltipProps={{ title: copied ? "Copied" : props.label }}
+      icon={copied ? <IconCheckmark size="sm" /> : props.icon}
+      onClick={() =>
+        copyText(props.text).then(
+          () => setCopied(true),
+          (err) => console.error("Copy failed: ", err)
+        )
+      }
+    />
   );
 }
 
@@ -79,54 +76,54 @@ function QueryResultCopier(props: {
 }) {
   if (props.compact) {
     return (
-      <Group spacing="xs">
+      <Flex gap="xs" align="center" wrap="wrap">
         {props.tableInput && (
           <CopyIcon
             label="Copy as table"
-            icon={<IconCopy size={16} />}
+            icon={<IconCopy size="sm" />}
             text={props.tableInput}
           />
         )}
         {props.markdownInput && (
           <CopyIcon
             label="Copy as Markdown"
-            icon={<IconMarkdown size={16} />}
+            icon={<IconMarkdown size="sm" />}
             text={props.markdownInput}
           />
         )}
         {props.rawInput && (
           <CopyIcon
             label="Copy Raw"
-            icon={<IconFileText size={16} />}
+            icon={<IconFile size="sm" />}
             text={props.rawInput}
           />
         )}
         {props.jsonInput && (
           <CopyIcon
             label="Copy JSON"
-            icon={<IconBraces size={16} />}
+            icon={<IconJson size="sm" />}
             text={props.jsonInput}
           />
         )}
         {props.csvInput && (
           <CopyIcon
             label="Copy CSV"
-            icon={<IconFileSpreadsheet size={16} />}
+            icon={<IconTable size="sm" />}
             text={props.csvInput}
           />
         )}
         {props.linkInput && (
           <CopyIcon
             label="Share query"
-            icon={<IconLink size={16} />}
+            icon={<IconLink size="sm" />}
             text={props.linkInput}
           />
         )}
-      </Group>
+      </Flex>
     );
   }
 
-  return <Group>
+  return <Flex gap="md" align="center" wrap="wrap">
     {props.rawInput && (
       <Button onClick={() => copyText(props.rawInput || "")}>
         Copy to clipboard (Raw)
@@ -147,7 +144,7 @@ function QueryResultCopier(props: {
         Share query
       </Button>
     )}
-  </Group>;
+  </Flex>;
 }
 
 export default QueryResultCopier;

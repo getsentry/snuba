@@ -256,17 +256,34 @@ class CreateMaterializedView(SqlOperation):
         columns: Sequence[Column[MigrationModifiers]],
         query: str,
         target: OperationTarget = OperationTarget.UNSET,
+        refresh: str | None = None,
+        append: bool = False,
     ) -> None:
+        """
+        ``refresh`` makes this a refreshable materialized view. It is the
+        schedule that follows the REFRESH keyword, e.g.
+        ``"EVERY 1 HOUR OFFSET 10 MINUTE"``. A refreshable view runs ``query``
+        on that schedule instead of on every insert into the source table.
+        By default each refresh replaces the destination table's contents.
+        With ``append=True`` each refresh inserts its rows into the
+        destination table instead.
+        """
+        if append and refresh is None:
+            raise ValueError("append is only valid for refreshable materialized views")
         self.__view_name = view_name
         self.__destination_table_name = destination_table_name
         self.__columns = columns
         self.__query = query
+        self.__refresh = refresh
+        self.__append = append
         super().__init__(storage_set, target=target)
 
     def format_sql(self) -> str:
         columns = ", ".join([col.for_schema() for col in self.__columns])
         on_cluster = self._get_on_cluster_clause()
-        return f"CREATE MATERIALIZED VIEW IF NOT EXISTS {self.__view_name}{on_cluster} TO {self.__destination_table_name} ({columns}) AS {self.__query};"
+        refresh = f" REFRESH {self.__refresh}" if self.__refresh is not None else ""
+        append = " APPEND" if self.__append else ""
+        return f"CREATE MATERIALIZED VIEW IF NOT EXISTS {self.__view_name}{on_cluster}{refresh}{append} TO {self.__destination_table_name} ({columns}) AS {self.__query};"
 
 
 class RenameTable(SqlOperation):
@@ -409,6 +426,78 @@ class AddColumn(RetryOnSyncError, SqlOperation):
 
     def __repr__(self) -> str:
         return f"AddColumn(storage_set={repr(self.storage_set)}, table_name={repr(self.table_name)}, column={repr(self.column)}, after={repr(self.__after)}, target={repr(self.target)})"
+
+
+class AddSortingKeyColumn(RetryOnSyncError, SqlOperation):
+    """
+    Adds a column to a table and sets the table's sorting key to `order_by`, in
+    one ALTER.
+
+    ClickHouse only lets a sorting key gain a column that the same ALTER adds,
+    and only at the end of the key, so `order_by` must be the current sorting
+    key followed by the new column. The primary key does not change. For a
+    ReplacingMergeTree the sorting key is also the deduplication key, so this is
+    how a new column becomes part of it.
+
+    Running it again once the column exists changes nothing.
+    """
+
+    def __init__(
+        self,
+        storage_set: StorageSetKey,
+        table_name: str,
+        column: Column[MigrationModifiers],
+        order_by: str,
+        after: str | None = None,
+        target: OperationTarget = OperationTarget.UNSET,
+    ):
+        super().__init__(storage_set, target=target)
+        self.table_name = table_name
+        self.column = column
+        self.order_by = order_by
+        self.__after = after
+
+    def format_sql(self) -> str:
+        column = self.column.for_schema()
+        optional_after_clause = f" AFTER {self.__after}" if self.__after else ""
+        on_cluster = self._get_on_cluster_clause()
+        return (
+            f"ALTER TABLE {self.table_name}{on_cluster} "
+            f"ADD COLUMN IF NOT EXISTS {column}{optional_after_clause}, "
+            f"MODIFY ORDER BY {self.order_by};"
+        )
+
+    def __repr__(self) -> str:
+        return f"AddSortingKeyColumn(storage_set={repr(self.storage_set)}, table_name={repr(self.table_name)}, column={repr(self.column)}, order_by={repr(self.order_by)}, after={repr(self.__after)}, target={repr(self.target)})"
+
+
+class ModifyOrderBy(RetryOnSyncError, SqlOperation):
+    """
+    Sets the sorting key of a table.
+
+    ClickHouse only allows dropping columns from the end of the sorting key, or
+    adding columns that the same ALTER adds (see AddSortingKeyColumn). The
+    primary key must stay a prefix of the sorting key. Use this to reverse
+    AddSortingKeyColumn before dropping its column.
+    """
+
+    def __init__(
+        self,
+        storage_set: StorageSetKey,
+        table_name: str,
+        order_by: str,
+        target: OperationTarget = OperationTarget.UNSET,
+    ):
+        super().__init__(storage_set, target=target)
+        self.table_name = table_name
+        self.order_by = order_by
+
+    def format_sql(self) -> str:
+        on_cluster = self._get_on_cluster_clause()
+        return f"ALTER TABLE {self.table_name}{on_cluster} MODIFY ORDER BY {self.order_by};"
+
+    def __repr__(self) -> str:
+        return f"ModifyOrderBy(storage_set={repr(self.storage_set)}, table_name={repr(self.table_name)}, order_by={repr(self.order_by)}, target={repr(self.target)})"
 
 
 class DropColumn(RetryOnSyncError, SqlOperation):

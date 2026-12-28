@@ -26,10 +26,12 @@ from snuba.query.allocation_policies.bytes_scanned_policy import (
     BytesScannedPolicy,
     Enforce,
 )
+from snuba.utils.metrics.backends.testing import get_recorded_metric_calls
 from snuba.web import QueryException, QueryResult
 
 LIMIT = 1000
-MAX_THREADS = 16
+# Leftover per-policy max_threads in config is ignored, not an error.
+STALE_MAX_THREADS = 16
 QUERY_ID = "deadbeef"
 TENANT_IDS: dict[str, str | int] = {"organization_id": 1, "referrer": "some_referrer"}
 IDLE = LoadInfo(cluster_load=10, concurrent_queries=1)
@@ -47,7 +49,7 @@ _BY_KEY: dict[str, type[BytesScannedPolicy]] = {
 def _policy(key_by: str = "org_ref", **kwargs: Any) -> BytesScannedPolicy:
     return _BY_KEY[key_by](
         storage_key=ResourceIdentifier(StorageKey("errors")),
-        **{"limit": LIMIT, "max_threads": MAX_THREADS, **kwargs},
+        **{"limit": LIMIT, "max_threads": STALE_MAX_THREADS, **kwargs},
     )
 
 
@@ -81,7 +83,6 @@ def test_defaults() -> None:
     assert policy._limit == int(4 * TERABYTE)
     # A timed out query counts 32 GB, as in v1.
     assert int(policy._limit * policy._timeout_penalty) == 32 * 10**9
-    assert policy.max_threads == 10
     assert policy.is_enforced is True
     assert policy.is_pardonable is False
     assert policy._time_window_minutes == 10
@@ -108,12 +109,10 @@ def test_rejects_once_limit_is_scanned() -> None:
     policy = _policy()
     allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
     assert allowance.can_run
-    assert allowance.max_threads == MAX_THREADS
 
     assert _scan(policy, TENANT_IDS, LIMIT) == LIMIT
     allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID)
     assert not allowance.can_run
-    assert allowance.max_threads == 0
     assert allowance.quota_used == LIMIT
     assert allowance.rejection_threshold == LIMIT
 
@@ -288,7 +287,10 @@ def test_missing_progress_bytes_counts_nothing(result: dict[str, Any]) -> None:
         pytest.param("pardon", IDLE, False, QuotaAllowanceDecision.PARDONED, id="pardon idle"),
         pytest.param("pardon", BUSY, False, QuotaAllowanceDecision.REJECTED, id="pardon busy"),
         pytest.param("pardon", None, False, QuotaAllowanceDecision.REJECTED, id="pardon no load"),
+        # Never rejects, but an idle cluster still records the rejection as pardoned.
+        pytest.param("never", IDLE, False, QuotaAllowanceDecision.PARDONED, id="never idle"),
         pytest.param("never", BUSY, True, QuotaAllowanceDecision.ALLOWED, id="never busy"),
+        pytest.param("never", None, True, QuotaAllowanceDecision.ALLOWED, id="never no load"),
     ],
 )
 @pytest.mark.redis_db
@@ -305,6 +307,17 @@ def test_enforce_over_limit(
     allowance = policy.get_quota_allowance(TENANT_IDS, QUERY_ID, load_info)
     assert allowance.can_run is can_run
     assert allowance.decision(policy, load_info) is decision
+
+
+@pytest.mark.redis_db
+def test_enforce_never_records_pardons() -> None:
+    policy = _policy(enforce="never", thresholds=THRESHOLDS)
+    _scan(policy, TENANT_IDS, LIMIT)
+    policy.get_quota_allowance(TENANT_IDS, QUERY_ID, IDLE)
+    pardoned = get_recorded_metric_calls("increment", "allocation_policy.db_request_pardoned")
+    assert pardoned is not None
+    assert len(pardoned) == 1
+    assert pardoned[0].tags["is_enforced"] == "False"
 
 
 def test_resolver_import_registers_bytes_scanned_policies() -> None:

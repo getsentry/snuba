@@ -1,8 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { IconChevron } from "@sentry/icons/chevron";
+import { IconMoon } from "@sentry/icons/moon";
+import { IconSun } from "@sentry/icons/sun";
+import { Button } from "@sentry/scraps/button";
 import Client from "SnubaAdmin/api_client";
 import { NAV_ITEMS } from "SnubaAdmin/data";
 import { COLORS } from "SnubaAdmin/theme";
-import ToolGrid from "SnubaAdmin/tool_grid";
 import { AdminRegion } from "SnubaAdmin/types";
 import { regionColor } from "SnubaAdmin/utils/region_color";
 
@@ -119,15 +122,16 @@ function MenuPanel(props: {
   );
 }
 
-function Header(props: { api: Client; active: string | null }) {
-  const [allowedTools, setAllowedTools] = useState<string[] | null>(null);
+function Header(props: {
+  api: Client;
+  active: string | null;
+  sidebarCollapsed?: boolean;
+  themeType?: "light" | "dark";
+  onToggleTheme?: () => void;
+}) {
   const [adminRegions, setAdminRegions] = useState<AdminRegion[]>([]);
 
   useEffect(() => {
-    props.api
-      .getAllowedTools()
-      .then((res) => setAllowedTools(res.tools))
-      .catch(() => {});
     props.api
       .getAdminRegions()
       .then((res) => setAdminRegions(res))
@@ -175,18 +179,25 @@ function Header(props: { api: Client; active: string | null }) {
       }}
     >
       {current_region}
-      {adminRegions.length > 0 && " ▾"}
+      {adminRegions.length > 0 && <IconChevron direction="down" size="xs" />}
     </div>
   );
 
   return (
     <header style={headerStyle}>
-      <a href="#overview" style={logoLinkStyle}>
+      <a
+        href="#overview"
+        style={{
+          ...logoLinkStyle,
+          width: props.sidebarCollapsed ? undefined : logoLinkStyle.width,
+        }}
+      >
         <img
-          style={{ height: "100%" }}
+          style={{ height: 22 }}
           src="./static/snuba.svg"
           alt="Snuba admin"
         />
+        <span style={productNameStyle}>Admin</span>
       </a>
       <div style={breadcrumbStyle}>
         {adminRegions.length > 0 ? (
@@ -238,85 +249,80 @@ function Header(props: { api: Client; active: string | null }) {
         {pageTitle && (
           <>
             <span style={separatorStyle}>/</span>
-            <HoverMenu
-              style={pageMenuStyle}
-              trigger={(open) => (
-                <span
-                  tabIndex={0}
-                  aria-haspopup="true"
-                  aria-expanded={open}
-                  className="page-menu-trigger"
-                  style={pageTitleStyle}
-                >
-                  {pageTitle} ▾
-                </span>
-              )}
-              menu={(close) => (
-                <MenuPanel style={toolPanelStyle}>
-                  <div style={menuCardStyle}>
-                    <ToolGrid
-                      allowedTools={allowedTools}
-                      compact
-                      activeId={props.active}
-                      onSelect={close}
-                    />
-                  </div>
-                </MenuPanel>
-              )}
-            />
+            <span style={pageTitleStyle}>{pageTitle}</span>
           </>
         )}
       </div>
+      {props.onToggleTheme && (
+        <Button
+          size="xs"
+          variant="transparent"
+          style={{ marginLeft: "auto" }}
+          icon={
+            props.themeType === "dark" ? (
+              <IconSun size="sm" />
+            ) : (
+              <IconMoon size="sm" />
+            )
+          }
+          aria-label={
+            props.themeType === "dark"
+              ? "Switch to light theme"
+              : "Switch to dark theme"
+          }
+          tooltipProps={{
+            title:
+              props.themeType === "dark"
+                ? "Switch to light theme"
+                : "Switch to dark theme",
+          }}
+          onClick={props.onToggleTheme}
+        />
+      )}
     </header>
   );
 }
 
-// Including padding, since Mantine's global styles use border-box.
-const HEADER_HEIGHT_PX = 45;
+const HEADER_HEIGHT_PX = 48;
 
-// Equal outer columns keep the breadcrumb centered whatever its width; the
-// right one is empty.
 const headerStyle = {
   backgroundColor: COLORS.HEADER_BG,
   height: `${HEADER_HEIGHT_PX}px`,
-  display: "grid",
-  gridTemplateColumns: "1fr auto 1fr",
-  // A definite row height lets the logo size itself to the header.
-  gridTemplateRows: "100%",
+  // Without this, the column layout squeezes the header on short pages.
+  flexShrink: 0,
+  display: "flex",
   alignItems: "center",
-  gap: 16,
-  padding: "10px 20px",
+  gap: 20,
+  padding: "0 20px",
   borderBottom: `1px solid ${COLORS.NAV_BORDER}`,
 };
 
 const logoLinkStyle = {
-  height: "100%",
-  justifySelf: "start" as const,
+  display: "flex",
+  alignItems: "center",
+  gap: 8,
+  textDecoration: "none",
+  // The sidebar's width, so the breadcrumb starts above the page.
+  width: 212,
+  flexShrink: 0,
+};
+
+const productNameStyle = {
+  fontSize: 15,
+  fontWeight: 600,
+  color: COLORS.HEADER_TEXT,
 };
 
 const breadcrumbStyle = {
   display: "flex",
   alignItems: "center",
-  gap: 12,
+  gap: 10,
   minWidth: 0,
 };
 
-// Menus hang from their trigger.
-const pageMenuStyle = {
-  position: "relative" as const,
-  minWidth: 0,
-};
-
-// Bordered so it reads as a control. The padding (plus the 1px border) makes
-// it as tall as the region pill.
 const pageTitleStyle = {
-  display: "block",
-  cursor: "default",
-  border: `1px solid ${COLORS.NAV_BORDER}`,
-  borderRadius: 4,
-  padding: "3px 12px",
   color: COLORS.HEADER_TEXT,
-  fontSize: 18,
+  fontSize: 14,
   fontWeight: 600,
   whiteSpace: "nowrap" as const,
   overflow: "hidden",
@@ -324,20 +330,25 @@ const pageTitleStyle = {
 };
 
 const separatorStyle = {
-  color: COLORS.TEXT_LIGHTER,
+  color: COLORS.BORDER_GRAY,
   fontWeight: 400,
 };
 
+// Colored by region so the environment is obvious at a glance.
 const regionBarStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 4,
   cursor: "default",
   color: COLORS.REGION_TEXT,
-  fontSize: "18px",
-  fontWeight: 700,
-  letterSpacing: "0.05em",
+  fontSize: 12,
+  fontWeight: 600,
+  letterSpacing: "0.04em",
   textTransform: "uppercase" as const,
   textAlign: "center" as const,
-  padding: "4px 14px",
-  borderRadius: "4px",
+  padding: "4px 10px",
+  borderRadius: 6,
   whiteSpace: "nowrap" as const,
 };
 
@@ -359,12 +370,13 @@ const regionListStyle = {
 
 const regionOptionStyle = {
   ...regionBarStyle,
-  fontSize: 16,
+  fontSize: 13,
+  padding: "6px 12px",
   textDecoration: "none",
 };
 
 const currentRegionOptionStyle = {
-  boxShadow: `inset 0 0 0 2px ${COLORS.HEADER_TEXT}`,
+  boxShadow: `inset 0 0 0 2px ${COLORS.REGION_TEXT}`,
 };
 
 const menuPanelStyle = {
@@ -389,15 +401,11 @@ const caretStyle = {
   transform: "rotate(45deg)",
 };
 
-const toolPanelStyle = {
-  width: `min(960px, calc(100vw - ${2 * MENU_EDGE_MARGIN_PX}px))`,
-};
-
 const menuCardStyle = {
   backgroundColor: COLORS.PANEL_BG,
   border: `1px solid ${COLORS.NAV_BORDER}`,
   borderRadius: 8,
-  boxShadow: "0 12px 32px rgba(0, 0, 0, 0.15)",
+  boxShadow: "0 4px 24px rgba(43, 34, 51, 0.12)",
   padding: 12,
 };
 

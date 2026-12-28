@@ -6,10 +6,13 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from sentry_protos.snuba.v1.endpoint_time_series_pb2 import TimeSeriesRequest
 from sentry_protos.snuba.v1.trace_item_attribute_pb2 import Reliability
 
-from snuba.web.rpc.common.aggregation import ExtrapolationContext
+from snuba.web.rpc.common.aggregation import CUSTOM_COLUMN_PREFIX, ExtrapolationContext
 from snuba.web.rpc.v1.visitors.time_series_request_visitor import (
     GetSubformulaLabelsVisitor,
 )
+
+# Result column of the timeseries time bucket; prefixed like other internal columns so it can't collide with a group by attribute
+TIME_BUCKET_COLUMN = f"{CUSTOM_COLUMN_PREFIX}time_bucket"
 
 
 @dataclass(frozen=True)
@@ -116,7 +119,7 @@ class FormulaReliabilityContext:
         """
         reliability_context = FormulaReliabilityContext()
 
-        reliability_context.bucket = int(_unix_seconds(row["time"]))
+        reliability_context.bucket = int(_unix_seconds(row[TIME_BUCKET_COLUMN]))
 
         for formula, children in formulas_to_children.items():
             for child in children:

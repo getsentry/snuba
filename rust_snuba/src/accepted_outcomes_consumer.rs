@@ -91,7 +91,7 @@ pub fn accepted_outcomes_consumer(
     bucket_interval: u64,
     commit_frequency_sec: u64,
 ) -> usize {
-    py.allow_threads(|| {
+    py.detach(|| {
         accepted_outcomes_consumer_impl(
             consumer_group,
             auto_offset_reset,

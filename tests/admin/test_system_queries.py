@@ -22,7 +22,8 @@ from snuba.admin.clickhouse.system_queries import (
 )
 from snuba.admin.user import AdminUser
 from snuba.clickhouse.errors import ClickhouseError
-from snuba.clusters.cluster import ClickhouseClientSettings
+from snuba.clusters.cluster import ClickhouseClientSettings, get_cluster
+from snuba.clusters.storage_sets import StorageSetKey
 from snuba.state.sentry_options import SNUBA_OPTIONS_NAMESPACE
 
 
@@ -65,6 +66,11 @@ from snuba.state.sentry_options import SNUBA_OPTIONS_NAMESPACE
 )
 @pytest.mark.events_db
 def test_is_valid_system_query(sql_query: str) -> None:
+    # ClickHouse creates system.query_log on its first flush, a few seconds after
+    # it starts, so a test that runs early would find no table to validate against.
+    get_cluster(StorageSetKey.EVENTS).get_query_connection(ClickhouseClientSettings.QUERY).execute(
+        "SYSTEM FLUSH LOGS"
+    )
     assert is_valid_system_query(
         settings.CLUSTERS[0]["host"], int(settings.CLUSTERS[0]["port"]), "errors", sql_query, False
     )
@@ -120,15 +126,106 @@ def test_invalid_system_query(sql_query: str) -> None:
 @pytest.mark.events_db
 def test_merge_table_function_is_rejected() -> None:
     # merge() is valid ClickHouse SQL. EXPLAIN succeeds, then
-    # is_query_using_only_system_tables returns False because the analyzer
+    # is_query_using_only_system_tables rejects it because the analyzer
     # does not resolve merge() to system.* tables.
-    assert not is_valid_system_query(
-        settings.CLUSTERS[0]["host"],
-        int(settings.CLUSTERS[0]["port"]),
-        "errors",
-        "SELECT * FROM merge('default', 'errors.*')",
-        False,
-    )
+    with pytest.raises(InvalidCustomQuery, match="merge"):
+        is_valid_system_query(
+            settings.CLUSTERS[0]["host"],
+            int(settings.CLUSTERS[0]["port"]),
+            "errors",
+            f"SELECT * FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
+            False,
+        )
+
+
+@pytest.mark.parametrize(
+    "sql_query, expected",
+    [
+        pytest.param(
+            "SELECT count() FROM errors_local",
+            ["errors_local", "ClickHouse Tracing"],
+            id="data table",
+        ),
+        pytest.param(
+            "SELECT count() FROM errors_local FINAL",
+            ["errors_local. To query a data table", "ClickHouse Tracing"],
+            id="data table with FINAL",
+        ),
+        pytest.param(
+            f"SELECT count() FROM merge('{settings.CLUSTERS[0]['database']}', 'errors.*')",
+            ["merge"],
+            id="table function",
+        ),
+        pytest.param(
+            "ALTER TABLE errors_local DELETE WHERE 1 = 0",
+            ["ALTER", "need sudo mode"],
+            id="alter without sudo",
+        ),
+        pytest.param(
+            "INSERT INTO errors_local SELECT * FROM errors_local WHERE 0",
+            ["INSERT"],
+            id="insert",
+        ),
+        pytest.param(
+            "OPTIMIZE TABLE errors_local FINAL",
+            ["OPTIMIZE", "sudo mode"],
+            id="optimize without sudo",
+        ),
+        pytest.param(
+            "SYSTEM FLUSH LOGS",
+            ["SYSTEM", "sudo mode"],
+            id="system without sudo",
+        ),
+    ],
+)
+@pytest.mark.events_db
+def test_rejected_system_query_says_why(sql_query: str, expected: list[str]) -> None:
+    with pytest.raises(InvalidCustomQuery) as exc_info:
+        validate_query(
+            settings.CLUSTERS[0]["host"],
+            int(settings.CLUSTERS[0]["port"]),
+            "errors",
+            sql_query,
+            False,
+            False,
+        )
+    message = exc_info.value.message
+    assert message != "Query is invalid"
+    for text in expected:
+        assert text in message
+
+
+@pytest.mark.parametrize("sudo_mode", [False, True])
+@pytest.mark.parametrize(
+    "sql_query, statement",
+    [
+        pytest.param("DROP DATABASE scratch_db", "DROP", id="drop database"),
+        pytest.param(
+            "ALTER TABLE errors_local DELETE WHERE has(tags.key, ['a'])",
+            "ALTER",
+            id="alter the sudo pattern doesn't match",
+        ),
+    ],
+)
+@pytest.mark.events_db
+def test_statement_sudo_cannot_run_says_why(
+    sql_query: str, statement: str, sudo_mode: bool
+) -> None:
+    # These writes aren't among the commands sudo mode runs, so the message
+    # must not tell people without sudo to turn it on.
+    with pytest.raises(InvalidCustomQuery) as exc_info:
+        validate_query(
+            settings.CLUSTERS[0]["host"],
+            int(settings.CLUSTERS[0]["port"]),
+            "errors",
+            sql_query,
+            sudo_mode,
+            False,
+        )
+    message = exc_info.value.message
+    assert statement in message
+    assert "even with sudo" in message
+    assert "need sudo mode" not in message
 
 
 @pytest.mark.parametrize(
@@ -255,6 +352,37 @@ def test_run_sudo_queries(
             run_query()
     else:
         run_query()
+
+
+@pytest.mark.parametrize(
+    "revert_after",
+    [
+        pytest.param("1day", id="temporary change"),
+        pytest.param(None, id="permanent change"),
+    ],
+)
+def test_sudo_audit_log_records_revert_after(revert_after: str | None) -> None:
+    from snuba.admin.clickhouse import system_queries
+
+    with (
+        patch.object(system_queries, "validate_query"),
+        patch.object(system_queries, "_run_sql_query_on_host"),
+        patch.object(system_queries.audit_log, "record") as mock_record,
+    ):
+        run_system_query_on_host_with_sql(
+            "host",
+            9000,
+            "errors",
+            "SYSTEM STOP MERGES",
+            True,
+            False,
+            AdminUser("me@myself.org", "me@myself.org", [ROLES["ClickhouseAdmin"]]),
+            revert_after=revert_after,
+        )
+
+    data = mock_record.call_args.args[2]
+    assert data["revert_after"] == (revert_after or "never")
+    assert mock_record.call_args.kwargs["notify"] is True
 
 
 @pytest.mark.parametrize(

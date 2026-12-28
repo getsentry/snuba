@@ -27,7 +27,7 @@ from snuba.utils.metrics.timer import Timer
 from snuba.web import QueryResult
 from snuba.web.query import run_query
 from snuba.web.rpc.common.common import (
-    attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     trace_item_filters_to_expression,
     treeify_or_and_conditions,
@@ -152,7 +152,7 @@ def get_trace_ids_sql_for_cross_item_query(
                     trace_item_filters_to_expression(
                         trace_filter.item_type,
                         trace_filter.filter,
-                        attribute_key_to_expression,
+                        attribute_key_to_expression_for(trace_filter.item_type),
                         start_timestamp=request_meta.start_timestamp,
                     ),
                 )
@@ -163,7 +163,7 @@ def get_trace_ids_sql_for_cross_item_query(
                     trace_item_filters_to_expression(
                         trace_filter.item_type,
                         trace_filter.filter,
-                        attribute_key_to_expression,
+                        attribute_key_to_expression_for(trace_filter.item_type),
                         membership_as_has=True,
                         start_timestamp=request_meta.start_timestamp,
                     ),

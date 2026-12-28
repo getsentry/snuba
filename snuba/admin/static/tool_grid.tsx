@@ -1,46 +1,39 @@
 import React from "react";
+import { useTheme } from "@emotion/react";
 import { NAV_ITEMS, isToolAllowed } from "SnubaAdmin/data";
-import { COLORS } from "SnubaAdmin/theme";
 
 type ToolGridProps = {
   allowedTools: string[] | null;
-  // Compact tiles drop the description so more fit in a small space.
-  compact?: boolean;
-  // Highlights the current page's tile.
-  activeId?: string | null;
-  onSelect?: () => void;
 };
 
+/** The overview's tool cards, styled like Sentry's. */
 function ToolGrid(props: ToolGridProps) {
-  const { allowedTools, compact = false, activeId, onSelect } = props;
-
+  const theme = useTheme();
   const tools = NAV_ITEMS.filter(
-    (item) => item.id !== "overview" && isToolAllowed(item.id, allowedTools)
+    (item) => item.id !== "overview" && isToolAllowed(item.id, props.allowedTools)
   );
 
   return (
-    <div style={compact ? compactGridStyle : gridStyle}>
+    <div style={gridStyle}>
       {tools.map((item) => {
-        const [icon, ...title] = item.display.split(" ");
+        const Icon = item.icon;
         return (
-          <a
-            key={item.id}
-            href={`#${item.id}`}
-            className="tool-tile"
-            aria-current={item.id === activeId ? "page" : undefined}
-            style={{
-              ...(compact ? compactTileStyle : tileStyle),
-              ...(item.id === activeId ? activeTileStyle : {}),
-            }}
-            onClick={onSelect}
-          >
-            <span style={compact ? compactIconStyle : iconStyle}>{icon}</span>
-            <span style={compact ? compactTitleStyle : titleStyle}>
-              {title.join(" ")}
+          <a key={item.id} href={`#${item.id}`} className="tool-tile" style={tileStyle}>
+            <span
+              style={{
+                ...iconStyle,
+                color: theme.tokens.content.accent,
+                backgroundColor: theme.tokens.background.transparent.accent.muted,
+              }}
+            >
+              <Icon size="md" />
             </span>
-            {!compact && (
-              <span style={descriptionStyle}>{item.description}</span>
-            )}
+            <span style={{ ...titleStyle, color: theme.tokens.content.headings }}>
+              {item.display}
+            </span>
+            <span style={{ ...descriptionStyle, color: theme.tokens.content.secondary }}>
+              {item.description}
+            </span>
           </a>
         );
       })}
@@ -54,61 +47,33 @@ const gridStyle = {
   gap: 16,
 };
 
-const compactGridStyle = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
-  gap: 8,
-};
-
 const tileStyle = {
   display: "flex",
   flexDirection: "column" as const,
-  gap: 6,
-  padding: 18,
+  gap: 8,
+  padding: 20,
   borderRadius: 8,
   textDecoration: "none",
-  color: COLORS.TEXT_DEFAULT,
-};
-
-const compactTileStyle = {
-  display: "flex",
-  alignItems: "center",
-  gap: 10,
-  padding: "10px 12px",
-  borderRadius: 6,
-  textDecoration: "none",
-  color: COLORS.TEXT_DEFAULT,
-};
-
-const activeTileStyle = {
-  borderColor: COLORS.SNUBA_BLUE,
-  backgroundColor: "rgba(31, 111, 235, 0.08)",
 };
 
 const iconStyle = {
-  fontSize: 28,
-  lineHeight: 1,
-};
-
-const compactIconStyle = {
-  fontSize: 20,
-  lineHeight: 1,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: 36,
+  height: 36,
+  borderRadius: 8,
+  marginBottom: 4,
 };
 
 const titleStyle = {
-  fontSize: 18,
-  fontWeight: 700,
-};
-
-const compactTitleStyle = {
   fontSize: 15,
   fontWeight: 600,
 };
 
 const descriptionStyle = {
-  fontSize: 14,
-  lineHeight: 1.4,
-  color: COLORS.TEXT_LIGHTER,
+  fontSize: 13,
+  lineHeight: 1.45,
 };
 
 export default ToolGrid;

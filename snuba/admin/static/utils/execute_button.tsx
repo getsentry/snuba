@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Button } from "@mantine/core";
+import { Button } from "@sentry/scraps/button";
 
 // Fast queries finish before this, so they don't flash a spinner.
 const SPINNER_DELAY_MS = 150;
@@ -9,8 +9,8 @@ function ExecuteButton(props: {
   onClick: () => Promise<any>;
   onError?: (error: Error) => any;
   label?: string;
-  // Mantine color, e.g. "red" for actions that need extra care.
-  color?: string;
+  // "danger" for actions that need extra care.
+  variant?: "primary" | "danger";
 }) {
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
   const [showSpinner, setShowSpinner] = useState<boolean>(false);
@@ -71,9 +71,8 @@ function ExecuteButton(props: {
           evt.preventDefault();
           executeQuery();
         }}
-        color={props.color}
-        loading={showSpinner}
-        loaderPosition="center"
+        variant={props.variant ?? "primary"}
+        busy={showSpinner}
         disabled={props.disabled}
         aria-busy={isExecuting}
       >

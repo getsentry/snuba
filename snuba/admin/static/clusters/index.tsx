@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Code, Loader, Space, Text } from "@mantine/core";
+import { InlineCode } from "@sentry/scraps/code";
+import { Spinner } from "@sentry/scraps/spinner";
+import { Text } from "@sentry/scraps/text";
 
 import Client from "SnubaAdmin/api_client";
 import { Table } from "SnubaAdmin/table";
@@ -8,18 +10,18 @@ import { ClusterData } from "SnubaAdmin/clusters/types";
 
 function versionsCell(cluster: ClusterData) {
   if (cluster.versions.length === 0 && !cluster.versions_error) {
-    return <Text color="dimmed">not reported</Text>;
+    return <Text variant="muted">not reported</Text>;
   }
 
   return (
     <div>
       {cluster.versions.map((version) => (
         <div key={version}>
-          <Code>{version}</Code>
+          <InlineCode variant="neutral">{version}</InlineCode>
         </div>
       ))}
       {cluster.versions_error && (
-        <Text color="red" size="sm">
+        <Text variant="danger" size="md">
           {cluster.versions_error}
         </Text>
       )}
@@ -29,7 +31,7 @@ function versionsCell(cluster: ClusterData) {
 
 function listCell(values: string[]) {
   if (values.length === 0) {
-    return <Text color="dimmed">—</Text>;
+    return <Text variant="muted">—</Text>;
   }
   return (
     <div>
@@ -42,7 +44,7 @@ function listCell(values: string[]) {
 
 function tablesCell(cluster: ClusterData) {
   if (cluster.tables.length === 0 && !cluster.tables_error) {
-    return <Text color="dimmed">—</Text>;
+    return <Text variant="muted">—</Text>;
   }
   return (
     <div>
@@ -59,7 +61,7 @@ function tablesCell(cluster: ClusterData) {
           </div>
         </Collapse>
       )}
-      {cluster.tables_error && <Text color="red">{cluster.tables_error}</Text>}
+      {cluster.tables_error && <Text as="div" variant="danger">{cluster.tables_error}</Text>}
     </div>
   );
 }
@@ -98,10 +100,10 @@ function Clusters(props: { api: Client }) {
 
   return (
     <div>
-      {fetchError !== null && <Text color="red">{fetchError}</Text>}
-      <Space h="md" />
+      {fetchError !== null && <Text as="div" variant="danger">{fetchError}</Text>}
+      <div style={{ height: 16 }} />
       {clusters === null ? (
-        isLoading && <Loader />
+        isLoading && <Spinner />
       ) : (
         <Table
           headerData={[
@@ -110,13 +112,12 @@ function Clusters(props: { api: Client }) {
             "Storage Sets",
             "Tables",
           ]}
-          columnWidths={[4, 3, 4, 3]}
           rowData={rowData}
         />
       )}
-      <Text size="sm" color="dimmed">
+      <Text as="p" size="md" variant="muted">
         Every ClickHouse cluster this Snuba deployment uses. Versions and tables
-        in the <Code>default</Code> database are read across all replicas.
+        in the <InlineCode variant="neutral">default</InlineCode> database are read across all replicas.
       </Text>
     </div>
   );

@@ -74,13 +74,14 @@ Start your local Snuba API::
     git checkout your-snuba-branch
     snuba api
 
-In another terminal, update Sentry and start Snuba's dependencies::
+In another terminal, from the Snuba repository, switch Snuba to local mode.
+Then update Sentry and start Snuba's dependencies::
 
+    devservices toggle snuba local
     cd ../sentry
     git checkout master
     git pull
     devservices up
-    devservices toggle snuba local
 
 Then run the Sentry tests that cover your change. For example, the Sentry tests
 under ``tests/snuba/`` query Snuba::

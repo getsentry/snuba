@@ -21,7 +21,8 @@ from snuba.web import QueryException, QueryResult
 from tests.query.allocation_policies.attachment import match_block, override_allocation_policy
 
 LIMIT = 3
-MAX_THREADS = 16
+# Leftover per-policy max_threads in config is ignored, not an error.
+STALE_MAX_THREADS = 16
 TENANT_IDS: dict[str, str | int] = {"organization_id": 1, "referrer": "some_referrer"}
 
 _FINISHED = QueryResultOrError(
@@ -38,7 +39,7 @@ def _policy(
 ) -> ConcurrentQueriesPolicy:
     return cls(
         storage_key=ResourceIdentifier(StorageKey("errors")),
-        **{"limit": LIMIT, "max_threads": MAX_THREADS, **kwargs},
+        **{"limit": LIMIT, "max_threads": STALE_MAX_THREADS, **kwargs},
     )
 
 
@@ -57,7 +58,6 @@ def _fill(policy: ConcurrentQueriesPolicy, tenant_ids: dict[str, str | int] = TE
 def test_under_limit_runs() -> None:
     allowance = _policy().get_quota_allowance(TENANT_IDS, "q")
     assert allowance.can_run
-    assert allowance.max_threads == MAX_THREADS
     assert allowance.quota_used == 1
 
 
@@ -67,7 +67,6 @@ def test_at_limit_rejects() -> None:
     _fill(policy)
     allowance = policy.get_quota_allowance(TENANT_IDS, "extra")
     assert not allowance.can_run
-    assert allowance.max_threads == 0
 
 
 @pytest.mark.redis_db
@@ -127,7 +126,6 @@ def test_enforce_never_runs() -> None:
     _fill(policy)
     allowance = policy.get_quota_allowance(TENANT_IDS, "extra")
     assert allowance.can_run
-    assert allowance.max_threads == MAX_THREADS
 
 
 def test_resolver_attaches_from_match_block() -> None:

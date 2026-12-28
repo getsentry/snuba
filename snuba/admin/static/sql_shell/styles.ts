@@ -1,13 +1,14 @@
-import { createStyles } from "@mantine/core";
+import { css } from "@emotion/css";
+import type { CSSInterpolation } from "@emotion/css/create-instance";
 
-export const useShellStyles = createStyles((theme) => ({
+const styles: Record<string, CSSInterpolation> = {
   shellContainer: {
     height: "100%",
     minHeight: 0,
     display: "flex",
     flexDirection: "column",
     background: "linear-gradient(180deg, #0d1117 0%, #161b22 100%)",
-    borderRadius: theme.radius.md,
+    borderRadius: "8px",
     fontFamily:
       '"JetBrains Mono", "Fira Code", "Source Code Pro", Consolas, monospace',
     overflow: "hidden",
@@ -20,7 +21,7 @@ export const useShellStyles = createStyles((theme) => ({
     display: "flex",
     flexDirection: "column",
     background: "linear-gradient(180deg, #1a0a0a 0%, #2d1515 100%)",
-    borderRadius: theme.radius.md,
+    borderRadius: "8px",
     fontFamily:
       '"JetBrains Mono", "Fira Code", "Source Code Pro", Consolas, monospace',
     overflow: "hidden",
@@ -473,4 +474,11 @@ export const useShellStyles = createStyles((theme) => ({
     color: "#e6edf3",
     wordBreak: "break-word",
   },
-}));
+};
+
+// Class names are generated once; the styles don't depend on props.
+const classes = Object.fromEntries(
+  Object.entries(styles).map(([name, style]) => [name, css(style)])
+);
+
+export const useShellStyles = () => ({ classes });

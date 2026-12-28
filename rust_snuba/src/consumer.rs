@@ -47,7 +47,7 @@ pub fn consumer(
     use_row_binary: bool,
     skip_write: bool,
 ) -> usize {
-    py.allow_threads(|| {
+    py.detach(|| {
         consumer_impl(
             consumer_group,
             auto_offset_reset,
@@ -353,10 +353,10 @@ mod exceptions {
 use exceptions::*;
 
 /// insert: encoded rows
-type PyInsert = PyObject;
+type PyInsert = Py<PyAny>;
 
 /// replacement: (key/project_id, value)
-type PyReplacement = (PyObject, PyObject);
+type PyReplacement = (Py<PyAny>, Py<PyAny>);
 
 #[pyfunction(signature = (name, value, partition, offset, millis_since_epoch, eap_items_emit_received_at=false))]
 pub fn process_message(

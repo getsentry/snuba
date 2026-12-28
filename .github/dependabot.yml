@@ -1,4 +1,9 @@
 version: 2
+
+# Application dependencies get security updates only (open-pull-requests-limit: 0).
+# Tooling (GitHub Actions, pre-commit hooks) gets regular, grouped version updates.
+# cooldown delays version updates for new releases, to limit supply-chain risk.
+# Security updates ignore it.
 updates:
   - package-ecosystem: "npm"
     directory: "/snuba/admin"
@@ -6,15 +11,8 @@ updates:
       interval: "weekly"
       day: "sunday"
     open-pull-requests-limit: 0  # security updates only
-    groups:
-      maintine-dependencies:
-        patterns:
-          - "@mantine/*"
-      tiptap-dependencies:
-        patterns:
-          - "@tiptap/*"
 
-  - package-ecosystem: "pip"
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -25,17 +23,49 @@ updates:
       # up-to-date -- we should rely on them
       - dependency-name: "sentry-kafka-schemas"
 
+  - package-ecosystem: "cargo"
+    directory: "/rust_snuba"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+    open-pull-requests-limit: 0  # security updates only
+
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "sunday"
-    open-pull-requests-limit: 0 # security updates only
+    open-pull-requests-limit: 0  # security updates only
+
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+    open-pull-requests-limit: 0  # security updates only
 
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      # Check for updates to GitHub Actions every week
       interval: "weekly"
       day: "sunday"
     open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "pre-commit"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 7
+    groups:
+      pre-commit:
+        patterns:
+          - "*"

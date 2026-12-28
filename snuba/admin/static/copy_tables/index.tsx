@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from "react";
+import { Checkbox } from "@sentry/scraps/checkbox";
+import { Input } from "@sentry/scraps/input";
 import Client from "SnubaAdmin/api_client";
 import ExecuteButton from "SnubaAdmin/utils/execute_button";
 import { CustomSelect } from "SnubaAdmin/select";
@@ -124,9 +126,9 @@ function CopyTables(props: {
               Defaults to port 8123; you can pass host:port.
             </p>
             <div style={{ marginTop: 10 }}>
-              <input
+              <Input
                 type="text"
-                style={textInputStyle}
+                aria-label="Target host"
                 placeholder="e.g. snuba-outcomes-query-arm-1-1"
                 value={targetHostInput}
                 onChange={(e) => setTargetHostInput(e.target.value)}
@@ -134,8 +136,7 @@ function CopyTables(props: {
             </div>
             <div style={{ marginTop: 16 }}>
               <label style={checkboxLabelStyle}>
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={skipOnCluster}
                   onChange={(e) => setSkipOnCluster(e.target.checked)}
                   style={{ marginRight: 8 }}
@@ -146,9 +147,9 @@ function CopyTables(props: {
             </div>
             <div style={{ marginTop: 12 }}>
               <label style={inputLabelStyle}>Override cluster name (optional)</label>
-              <input
+              <Input
                 type="text"
-                style={{ ...textInputStyle, ...(skipOnCluster ? disabledInputStyle : {}) }}
+                aria-label="Override cluster name"
                 placeholder="e.g. my_cluster"
                 value={clusterNameInput}
                 disabled={skipOnCluster}
@@ -160,13 +161,14 @@ function CopyTables(props: {
         </div>
         <div style={buttonRowStyle}>
           <ExecuteButton
-            label=" DRY RUN"
+            label="Dry run"
             onError={handleQueryError}
             onClick={() => executeCopyTableQuery(false)}
             disabled={copyTableHosts.sourceHost.host ? false : true}
           />
           <ExecuteButton
-            label=" ‼️ COPY TABLES FOR CLUSTER ‼️ "
+            label="Copy tables for cluster"
+            variant="danger"
             onError={handleQueryError}
             onClick={() => executeCopyTableQuery(true)}
             disabled={copyTableHosts.sourceHost.host ? false : true}
@@ -270,15 +272,6 @@ const targetHelpTextStyle = {
   marginBottom: 0,
 }
 
-const textInputStyle = {
-  width: '100%',
-  padding: '6px 10px',
-  border: `1px solid ${COLORS.BORDER_GRAY}`,
-  borderRadius: 4,
-  fontSize: '14px',
-  boxSizing: 'border-box' as const,
-}
-
 const tableListStyle = {
   marginTop: 10,
   marginLeft: 5,
@@ -343,12 +336,6 @@ const inputLabelStyle = {
   display: 'block',
   fontSize: '13px',
   marginBottom: 4,
-}
-
-const disabledInputStyle = {
-  opacity: 0.5,
-  cursor: 'not-allowed',
-  backgroundColor: COLORS.BG_GRAY_LIGHTER,
 }
 
 export default CopyTables;

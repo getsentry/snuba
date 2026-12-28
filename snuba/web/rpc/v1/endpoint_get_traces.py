@@ -44,6 +44,7 @@ from snuba.web.query import run_query
 from snuba.web.rpc import RPCEndpoint
 from snuba.web.rpc.common.common import (
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     trace_item_filters_to_expression,
     treeify_or_and_conditions,
@@ -156,7 +157,9 @@ def _get_attribute_expression(
     attribute_type: AttributeKey.Type.ValueType,
     request_meta: RequestMeta,
 ) -> Expression:
-    return attribute_key_to_expression(AttributeKey(name=attribute_name, type=attribute_type))
+    return attribute_key_to_expression(
+        AttributeKey(name=attribute_name, type=attribute_type), request_meta.trace_item_type
+    )
 
 
 def _attribute_to_expression(
@@ -588,7 +591,7 @@ class EndpointGetTraces(RPCEndpoint[GetTracesRequest, GetTracesResponse]):
                             filters=filters_by_item_type[item_type],
                         ),
                     ),
-                    attribute_key_to_expression,
+                    attribute_key_to_expression_for(item_type),
                     membership_as_has=True,
                     start_timestamp=request_meta.start_timestamp,
                 ),
@@ -614,7 +617,7 @@ class EndpointGetTraces(RPCEndpoint[GetTracesRequest, GetTracesResponse]):
                     filters=[f.filter for f in request.filters],
                 ),
             ),
-            attribute_key_to_expression,
+            attribute_key_to_expression_for(item_type),
             start_timestamp=request.meta.start_timestamp,
         )
         selected_columns: list[SelectedExpression] = [

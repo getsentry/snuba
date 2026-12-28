@@ -1,5 +1,6 @@
 import React, { ReactNode, CSSProperties } from "react";
 
+import { lightTheme } from "@sentry/scraps/theme";
 import { COLORS } from "SnubaAdmin/theme";
 
 type CustomTableStyles = {
@@ -32,9 +33,7 @@ type TableProps = {
 function Table(props: TableProps) {
   const { headerData, rowData, columnWidths } = props;
 
-  const autoColumnWidths = Array(headerData.length).fill(1);
-  const notEmptyColumnWidths = columnWidths ?? autoColumnWidths;
-  const sumColumnWidths = notEmptyColumnWidths.reduce((acc, i) => acc + i, 0);
+  const sumColumnWidths = columnWidths?.reduce((acc, i) => acc + i, 0) ?? 0;
   const customStyles = props.customStyles
     ? props.customStyles
     : EMPTY_CUSTOM_STYLES;
@@ -64,9 +63,10 @@ function Table(props: TableProps) {
               key={idx}
               style={{
                 ...thisThStyle,
-                width: `${
-                  (notEmptyColumnWidths[idx] * 100) / sumColumnWidths
-                }%`,
+                // Without set widths, columns size to their content.
+                width: columnWidths
+                  ? `${(columnWidths[idx] * 100) / sumColumnWidths}%`
+                  : undefined,
               }}
             >
               {col}
@@ -75,6 +75,13 @@ function Table(props: TableProps) {
         </tr>
       </thead>
       <tbody>
+        {rowData.length === 0 && (
+          <tr>
+            <td colSpan={headerData.length} style={emptyStyle}>
+              No results
+            </td>
+          </tr>
+        )}
         {rowData.map((row, rowIdx) => (
           <tr key={rowIdx}>
             {row.map((col, colIdx) => (
@@ -89,16 +96,19 @@ function Table(props: TableProps) {
   );
 }
 
-const border = {
-  border: `1px solid ${COLORS.TABLE_BORDER}`,
-};
-
+// Laid out like Sentry's panel tables: a rounded outline, a quiet header row
+// and dividers between rows only.
 const tableStyle = {
-  ...border,
-  borderCollapse: "collapse" as const,
+  borderCollapse: "separate" as const,
+  borderSpacing: 0,
   width: "100%",
   backgroundColor: COLORS.TABLE_BG,
-  fontSize: 16,
+  border: `1px solid ${COLORS.BORDER_GRAY}`,
+  borderRadius: 8,
+  // Clips to the rounded corners. "hidden" would make the table a scroll
+  // box of its own, which breaks the sticky header.
+  overflow: "clip",
+  fontSize: 14,
   marginBottom: 20,
 };
 
@@ -108,18 +118,30 @@ const headerStyle = {
 };
 
 const thStyle = {
-  ...border,
+  fontSize: 12,
   fontWeight: 600,
-  padding: 10,
+  textTransform: "uppercase" as const,
+  letterSpacing: "0.02em",
+  padding: "10px 16px",
   textAlign: "left" as const,
 };
 
 const tdStyle = {
-  ...border,
-  padding: 10,
+  padding: "10px 16px",
   position: "relative" as const,
-  wordBreak: "break-all" as const,
-  "font-family": "monospace" as const,
+  // Breaks long values only where they don't fit.
+  overflowWrap: "anywhere" as const,
+  fontFamily: lightTheme.font.family.mono,
+  fontSize: 13,
+  borderTop: `1px solid ${COLORS.TABLE_BORDER}`,
+};
+
+// An empty table says so, like Sentry's empty panels.
+const emptyStyle = {
+  padding: "24px 16px",
+  textAlign: "center" as const,
+  color: COLORS.TEXT_LIGHTER,
+  borderTop: `1px solid ${COLORS.TABLE_BORDER}`,
 };
 
 function EditableTableCell(props: {

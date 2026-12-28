@@ -188,6 +188,13 @@ def get_row_count(storage: Storage) -> int:
 @pytest.mark.clickhouse_db
 def test_metrics_writing_e2e() -> None:
     distributions_storage = get_storage(StorageKey.METRICS_DISTRIBUTIONS)
+    # The clickhouse_db fixture only truncates writable storages, so this
+    # materialized view target keeps the rows of earlier tests.
+    schema = distributions_storage.get_schema()
+    assert isinstance(schema, TableSchema)
+    distributions_storage.get_cluster().get_query_connection(
+        ClickhouseClientSettings.MIGRATE
+    ).execute(f"TRUNCATE TABLE {schema.get_local_table_name()}")
     polymorphic_bucket = get_writable_storage(StorageKey.METRICS_RAW)
     dist_message = json.dumps(
         {

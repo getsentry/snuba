@@ -32,6 +32,7 @@ from snuba.web import QueryResult
 from snuba.web.query import run_query
 from snuba.web.rpc.common.common import (
     attribute_key_to_expression,
+    attribute_key_to_expression_for,
     base_conditions_and,
     trace_item_filters_to_expression,
     treeify_or_and_conditions,
@@ -111,7 +112,7 @@ class HeatmapBuilder:
         timer = self.timer
         x_attribute = heatmap.x_attribute
         y_attribute = heatmap.y_attribute
-        y_attribute_val = attribute_key_to_expression(y_attribute)
+        y_attribute_val = attribute_key_to_expression(y_attribute, in_msg.meta.trace_item_type)
         filter = TraceItemFilter(
             and_filter=AndFilter(
                 filters=[
@@ -124,7 +125,7 @@ class HeatmapBuilder:
         filter_expression = trace_item_filters_to_expression(
             in_msg.meta.trace_item_type,
             filter,
-            (attribute_key_to_expression),
+            attribute_key_to_expression_for(in_msg.meta.trace_item_type),
             start_timestamp=in_msg.meta.start_timestamp,
         )
         condition = base_conditions_and(in_msg.meta, filter_expression)
@@ -202,8 +203,8 @@ class HeatmapBuilder:
         """
         x_attribute = self.heatmap.x_attribute
         y_attribute = self.heatmap.y_attribute
-        x_attribute_val = attribute_key_to_expression(x_attribute)
-        y_attribute_val = attribute_key_to_expression(y_attribute)
+        x_attribute_val = attribute_key_to_expression(x_attribute, self.in_msg.meta.trace_item_type)
+        y_attribute_val = attribute_key_to_expression(y_attribute, self.in_msg.meta.trace_item_type)
         filter = TraceItemFilter(
             and_filter=AndFilter(
                 filters=[
@@ -216,7 +217,7 @@ class HeatmapBuilder:
         filter_expression = trace_item_filters_to_expression(
             self.in_msg.meta.trace_item_type,
             filter,
-            (attribute_key_to_expression),
+            attribute_key_to_expression_for(self.in_msg.meta.trace_item_type),
             start_timestamp=self.in_msg.meta.start_timestamp,
         )
         condition = base_conditions_and(self.in_msg.meta, filter_expression)

@@ -1,14 +1,15 @@
 import Client from "SnubaAdmin/api_client";
 import { Table } from "SnubaAdmin/table";
 import React, { useEffect, useState } from "react";
-import { useDisclosure } from '@mantine/hooks';
-import { Modal, Button, Select, Textarea, Group, Stack, Text } from "@mantine/core";
+import { Button } from "@sentry/scraps/button";
+import { Flex, Stack } from "@sentry/scraps/layout";
+import { closeModal, openModal } from "@sentry/scraps/modal";
+import { Select } from "@sentry/scraps/select";
+import { Text } from "@sentry/scraps/text";
+import { TextArea } from "@sentry/scraps/textarea";
 
 function ViewCustomJobs(props: { api: Client }) {
   const [jobSpecs, setJobSpecs] = useState<JobSpecMap>({});
-  const [modalVisible, { open, close }] = useDisclosure(false);
-  const [modalLogs, setModalLogs] = useState<string[]>([]);
-  const [modalJobId, setModalJobId] = useState<string>("");
 
   const [jobTypes, setJobTypes] = useState<string[]>([]);
   const [selectedJobType, setSelectedJobType] = useState<string | null>(null);
@@ -23,6 +24,8 @@ function ViewCustomJobs(props: { api: Client }) {
     props.api.listJobTypes().then((res) => {
       setJobTypes(res);
     });
+    // The logs modal lives at the app root, so close it when leaving the page.
+    return () => closeModal();
   }, []);
 
   function updateJobStatus(jobId: string, new_status: string): any {
@@ -40,19 +43,29 @@ function ViewCustomJobs(props: { api: Client }) {
 
   function openLogsModal(jobId: string) {
     props.api.getJobLogs(jobId).then((logs) => {
-      setModalLogs(logs);
-      setModalJobId(jobId);
-      open();
+      openModal(
+        ({ Header, Body }) => (
+          <>
+            <Header closeButton>
+              <strong>Job Logs for {jobId}</strong>
+            </Header>
+            <Body>
+              {logs.map((log, i) => <pre key={i} style={{ margin: 0 }}>{log}</pre>)}
+            </Body>
+          </>
+        ),
+        { modalCss: { width: "95vw", maxWidth: "none" } }
+      );
     });
   }
 
   function runButtonForJobId(status: string, jobId: string) {
     if (status === "not_started") {
-      return <Button onClick={() => props.api.runJob(jobId).then((newStatus: String) => updateJobStatus(jobId, newStatus.toString()))}>Run</Button>;
+      return <Button size="sm" onClick={() => props.api.runJob(jobId).then((newStatus: String) => updateJobStatus(jobId, newStatus.toString()))}>Run</Button>;
     }
     return <>
       <Button disabled>Not Available</Button>
-      <Button onClick={() => openLogsModal(jobId)}>View Logs</Button>
+      <Button size="sm" onClick={() => openLogsModal(jobId)}>View Logs</Button>
     </>;
   }
 
@@ -98,47 +111,43 @@ function ViewCustomJobs(props: { api: Client }) {
     });
   }
 
-  function modalTitle() {
-    return "Job Logs for " + modalJobId;
-  }
-
   return (
     <>
-      <Modal opened={modalVisible}
-        onClose={close}
-        title={modalTitle()}
-        size="100%"
-        styles={{ title: { fontWeight: "bold" } }}
-      >
-        {modalLogs.map((log, i) => <><pre key={i} style={{ margin: 0 }}>{log}</pre></>)}
-      </Modal >
-      <Stack style={{ marginBottom: 24 }}>
-        <Text fw={700}>Run a job (no manifest entry needed)</Text>
-        <Select
-          label="Job type"
-          placeholder="Select a job to run"
-          data={jobTypes}
-          value={selectedJobType}
-          onChange={setSelectedJobType}
-          searchable
-          style={{ maxWidth: 480 }}
-        />
-        <Textarea
-          label="Params (JSON, optional)"
-          placeholder='{"key": "value"}'
-          value={paramsText}
-          onChange={(e) => setParamsText(e.currentTarget.value)}
-          autosize
-          minRows={2}
-          style={{ maxWidth: 480 }}
-        />
-        <Group>
-          <Button onClick={runSelectedJobType} disabled={!selectedJobType}>Run job</Button>
+      <Stack gap="xl" style={{ marginBottom: 24 }}>
+        <Text bold>Run a job (no manifest entry needed)</Text>
+        <div style={{ maxWidth: 480 }}>
+          <Text as="label" htmlFor="manual-job-type" size="md" bold>
+            Job type
+          </Text>
+          <Select
+            id="manual-job-type"
+            placeholder="Select a job to run"
+            options={jobTypes.map((jobType) => ({ value: jobType, label: jobType }))}
+            value={selectedJobType}
+            onChange={(option) => setSelectedJobType(option.value)}
+            searchable
+          />
+        </div>
+        <div style={{ maxWidth: 480 }}>
+          <Text as="label" htmlFor="manual-job-params" size="md" bold>
+            Params (JSON, optional)
+          </Text>
+          <TextArea
+            id="manual-job-params"
+            placeholder='{"key": "value"}'
+            value={paramsText}
+            onChange={(e) => setParamsText(e.currentTarget.value)}
+            autosize
+            rows={2}
+          />
+        </div>
+        <Flex gap="xl" align="center" wrap="wrap">
+          <Button variant="primary" onClick={runSelectedJobType} disabled={!selectedJobType}>Run job</Button>
           {lastRunJobId !== "" && (
-            <Button variant="outline" onClick={() => openLogsModal(lastRunJobId)}>View Logs</Button>
+            <Button onClick={() => openLogsModal(lastRunJobId)}>View Logs</Button>
           )}
-        </Group>
-        {runResult !== "" && <Text>{runResult}</Text>}
+        </Flex>
+        {runResult !== "" && <Text as="p">{runResult}</Text>}
       </Stack>
       <div>
         <Table

@@ -5,6 +5,7 @@ use crate::config::ProcessorConfig;
 use anyhow::Context;
 use schemars::JsonSchema;
 use sentry_arroyo::backends::kafka::types::KafkaPayload;
+use sentry_protos::snuba::v1::TraceItemType;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::value::RawValue;
 use serde_json::Value;
@@ -20,9 +21,12 @@ pub fn process_message(
     let payload_bytes = payload.payload().context("Expected payload")?;
     let from: FromQuerylogMessage = serde_json::from_slice(payload_bytes)?;
 
+    let item_type = item_type(&from.dataset, &from.request.body);
+
     let querylog_msg = QuerylogMessage {
         request: from.request,
         dataset: from.dataset,
+        item_type,
         projects: from.projects,
         organization: from.organization,
         status: from.status,
@@ -33,6 +37,39 @@ pub fn process_message(
     };
 
     InsertBatch::from_rows([querylog_msg], None)
+}
+
+/// The datasets whose request body is an EAP RPC request, serialized with
+/// `MessageToDict`.
+const EAP_RPC_DATASETS: [&str; 2] = ["eap", "storage_routing"];
+
+#[derive(Deserialize)]
+struct RpcRequestBody {
+    #[serde(default)]
+    meta: Option<RpcRequestMeta>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RpcRequestMeta {
+    #[serde(default)]
+    trace_item_type: Option<String>,
+}
+
+/// Returns the `TraceItemType` of an EAP RPC request, read from
+/// `meta.traceItemType` in its request body. Returns 0 (unspecified) for any
+/// other request, and for an RPC request that names no item type or one this
+/// consumer does not know.
+fn item_type(dataset: &str, body: &RawValue) -> u8 {
+    if !EAP_RPC_DATASETS.contains(&dataset) {
+        return 0;
+    }
+    serde_json::from_str::<RpcRequestBody>(body.get())
+        .ok()
+        .and_then(|body| body.meta?.trace_item_type)
+        .and_then(|name| TraceItemType::from_str_name(&name))
+        .and_then(|item_type| u8::try_from(item_type as i32).ok())
+        .unwrap_or(0)
 }
 
 fn serialize_raw_as_str<S>(input: &RawValue, s: S) -> Result<S::Ok, S::Error>
@@ -295,6 +332,7 @@ struct QuerylogMessage {
     #[serde(flatten)]
     request: Request,
     dataset: String,
+    item_type: u8,
     projects: Vec<u64>,
     organization: Option<u64>,
     status: String,
@@ -642,6 +680,29 @@ mod tests {
         };
         process_message(payload, meta, &ProcessorConfig::default())
             .expect("The message should be processed");
+    }
+
+    #[test]
+    fn test_item_type() {
+        let body = |s: &str| RawValue::from_string(s.to_string()).unwrap();
+        let span = body(r#"{"meta": {"traceItemType": "TRACE_ITEM_TYPE_SPAN"}}"#);
+        let log = body(r#"{"meta": {"traceItemType": "TRACE_ITEM_TYPE_LOG"}}"#);
+
+        assert_eq!(item_type("eap", &span), TraceItemType::Span as u8);
+        assert_eq!(item_type("storage_routing", &log), TraceItemType::Log as u8);
+        // Only EAP RPC requests have an item type.
+        assert_eq!(item_type("events", &span), 0);
+        // No item type, or one this consumer does not know.
+        assert_eq!(item_type("eap", &body(r#"{"meta": {}}"#)), 0);
+        assert_eq!(item_type("eap", &body(r#"{"traceId": "abc"}"#)), 0);
+        assert_eq!(
+            item_type(
+                "eap",
+                &body(r#"{"meta": {"traceItemType": "TRACE_ITEM_TYPE_NEW"}}"#)
+            ),
+            0
+        );
+        assert_eq!(item_type("eap", &body("[]")), 0);
     }
 
     #[test]

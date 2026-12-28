@@ -49,7 +49,7 @@ impl PythonTransformStep {
             processor_config.python_class_name.clone(),
         );
 
-        let instance = Python::with_gil(|py| -> PyResult<Py<PyAny>> {
+        let instance = Python::attach(|py| -> PyResult<Py<PyAny>> {
             let module = PyModule::import(py, "snuba.consumers.rust_processor")?;
             let cls: Py<PyAny> = module.getattr("RunPythonMultiprocessing")?.into();
             cls.call1(py, (concurrency, max_queue_depth.unwrap_or(concurrency)))
@@ -113,7 +113,7 @@ impl PythonTransformStep {
 
 impl ProcessingStrategy<KafkaPayload> for PythonTransformStep {
     fn poll(&mut self) -> Result<Option<CommitRequest>, StrategyError> {
-        let messages = Python::with_gil(|py| -> PyResult<Vec<PyReturnValue>> {
+        let messages = Python::attach(|py| -> PyResult<Vec<PyReturnValue>> {
             let python_strategy = self.python_strategy.lock();
             let result = python_strategy.call_method0(py, "poll")?;
             Ok(result.extract(py).unwrap())
@@ -158,7 +158,7 @@ impl ProcessingStrategy<KafkaPayload> for PythonTransformStep {
         let mut apply_backpressure = false;
         let mut invalid_message: Option<InvalidMessage> = None;
 
-        Python::with_gil(|py| -> PyResult<()> {
+        Python::attach(|py| -> PyResult<()> {
             let python_strategy = self.python_strategy.lock();
             match message.clone().inner_message {
                 InnerMessage::AnyMessage(..) => {
@@ -231,7 +231,7 @@ impl ProcessingStrategy<KafkaPayload> for PythonTransformStep {
         let deadline = timeout.map(Deadline::new);
         let timeout_secs = timeout.map(|d| d.as_secs());
 
-        let messages = Python::with_gil(|py| -> PyResult<Vec<PyReturnValue>> {
+        let messages = Python::attach(|py| -> PyResult<Vec<PyReturnValue>> {
             let python_strategy = self.python_strategy.lock();
             let result = python_strategy
                 .call_method1(py, "join", (timeout_secs,))
@@ -282,8 +282,10 @@ struct InvalidMessageMetadata {
     pub offset: u64,
 }
 
-impl FromPyObject<'_> for InvalidMessageMetadata {
-    fn extract_bound(dict: &Bound<'_, PyAny>) -> PyResult<Self> {
+impl<'py> FromPyObject<'_, 'py> for InvalidMessageMetadata {
+    type Error = PyErr;
+
+    fn extract(dict: Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
         Ok(InvalidMessageMetadata {
             topic: dict.get_item("topic")?.extract()?,
             partition: dict.get_item("partition")?.extract()?,

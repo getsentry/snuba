@@ -363,10 +363,11 @@ def test_local_executor(
         distributed_cluster_name="my_distributed_cluster",
         nodes=all_nodes,
     )
+    thread_pool = ThreadPoolExecutor()
     insert_executor = ShardedExecutor(
         cluster=cluster,
         runner=run_query,
-        thread_pool=ThreadPoolExecutor(),
+        thread_pool=thread_pool,
         main_connection_pool=InOrderConnectionPool(cluster),
         local_table_name="errors_local",
         backup_executor=QueryNodeExecutor(
@@ -381,5 +382,8 @@ def test_local_executor(
     insert_executor.execute(
         replacement=DummyReplacement(),
     )
+    # execute() falls back to the backup as soon as one shard fails, without
+    # waiting for the other shards' queries.
+    thread_pool.shutdown(wait=True)
 
     assert queries == expected_queries

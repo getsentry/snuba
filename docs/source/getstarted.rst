@@ -26,11 +26,11 @@ Sentry repository::
     devservices up
 
 This runs Snuba in a container. To run Snuba from your Snuba checkout instead,
-switch it to local mode::
+switch it to local mode from the Snuba repository::
 
     devservices toggle snuba local
 
-To switch back to the container, run::
+To switch back to the container, run this from the Snuba repository::
 
     devservices toggle snuba containerized
 

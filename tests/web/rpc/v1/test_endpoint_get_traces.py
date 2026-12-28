@@ -38,7 +38,7 @@ from snuba.datasets.storages.factory import get_writable_storage
 from snuba.datasets.storages.storage_key import StorageKey
 from snuba.query.expressions import FunctionCall, Literal
 from snuba.web.rpc.common.common import (
-    attribute_key_to_expression,
+    attribute_key_to_expression_for,
     trace_item_filters_to_expression,
 )
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
@@ -957,7 +957,9 @@ def test_filter_membership_as_has_for_select_clause() -> None:
 
     # Default (WHERE) form keeps the prepared IN-set over the constant array.
     where_expr = trace_item_filters_to_expression(
-        TraceItemType.TRACE_ITEM_TYPE_SPAN, proto_filter, attribute_key_to_expression
+        TraceItemType.TRACE_ITEM_TYPE_SPAN,
+        proto_filter,
+        attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN),
     )
     assert _in_calls_over_arrays(where_expr), (
         "WHERE-form filters must keep in() over the constant array (needed for pruning)"
@@ -967,7 +969,7 @@ def test_filter_membership_as_has_for_select_clause() -> None:
     select_expr = trace_item_filters_to_expression(
         TraceItemType.TRACE_ITEM_TYPE_SPAN,
         proto_filter,
-        attribute_key_to_expression,
+        attribute_key_to_expression_for(TraceItemType.TRACE_ITEM_TYPE_SPAN),
         membership_as_has=True,
     )
     assert not _in_calls_over_arrays(select_expr), (

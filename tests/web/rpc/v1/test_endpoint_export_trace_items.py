@@ -12,6 +12,7 @@ from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta, TraceItemType
 from sentry_protos.snuba.v1.trace_item_attribute_pb2 import (
     AttributeKey,
     AttributeValue,
+    StrArray,
 )
 from sentry_protos.snuba.v1.trace_item_filter_pb2 import (
     ComparisonFilter,
@@ -60,6 +61,9 @@ _SPANS = [
     )
     for i in range(_SPAN_COUNT)  # 2 minutes
 ]
+# Sorted ascending as UUIDs (second half first) but descending as hex strings.
+_SAME_SECOND_TRACE_IDS = [f"{10 - i:016x}{i:016x}" for i in range(10)]
+
 _LOGS = [
     gen_item_message(
         start_timestamp=BASE_TIME + timedelta(seconds=i),
@@ -402,6 +406,68 @@ class TestExportTraceItems(BaseApiTest):
             message.page_token.CopyFrom(response.page_token)
 
         assert len(items) == num_items
+
+    @pytest.mark.parametrize(
+        "trace_filter",
+        [
+            None,
+            TraceItemFilter(
+                comparison_filter=ComparisonFilter(
+                    key=AttributeKey(type=AttributeKey.TYPE_STRING, name="sentry.trace_id"),
+                    op=ComparisonFilter.OP_IN,
+                    value=AttributeValue(val_str_array=StrArray(values=_SAME_SECOND_TRACE_IDS)),
+                ),
+            ),
+        ],
+        ids=["no_filter", "trace_id_filter"],
+    )
+    def test_pagination_within_one_second_across_traces(
+        self, eap: Any, redis_db: Any, trace_filter: TraceItemFilter | None
+    ) -> None:
+        # Every item shares one second, so pages are split by trace_id and item_id.
+        # ClickHouse sorts UUIDs by their second half first, and these trace ids sort
+        # in opposite orders as UUIDs and as hex strings. The trace_id filter makes
+        # the storage processors keep trace_id and item_id as raw columns in the
+        # cursor condition instead of hex strings, so both renderings are covered.
+        written_item_ids: list[bytes] = []
+        messages: list[bytes] = []
+        for trace_id in _SAME_SECOND_TRACE_IDS:
+            item_id = uuid.uuid4().int.to_bytes(16, byteorder="little")
+            written_item_ids.append(item_id[::-1])
+            messages.append(
+                gen_item_message(
+                    start_timestamp=BASE_TIME,
+                    trace_id=trace_id,
+                    item_id=item_id,
+                    project_id=1,
+                )
+            )
+        write_raw_unprocessed_events(get_writable_storage(StorageKey("eap_items")), messages)
+
+        message = ExportTraceItemsRequest(
+            meta=RequestMeta(
+                project_ids=[1],
+                organization_id=1,
+                cogs_category="something",
+                referrer="something",
+                start_timestamp=Timestamp(seconds=int(BASE_TIME.timestamp())),
+                end_timestamp=Timestamp(
+                    seconds=int((BASE_TIME + timedelta(seconds=1)).timestamp())
+                ),
+                trace_item_type=TraceItemType.TRACE_ITEM_TYPE_SPAN,
+            ),
+            filter=trace_filter,
+            limit=3,
+        )
+        seen: list[bytes] = []
+        for _ in range(len(written_item_ids) + 1):
+            response = EndpointExportTraceItems().execute(message)
+            seen += [i.item_id for i in response.trace_items]
+            if response.page_token.end_pagination:
+                break
+            message.page_token.CopyFrom(response.page_token)
+
+        assert sorted(seen) == sorted(written_item_ids)
 
     def test_no_transformation_on_order_by(self, setup_teardown: Any, monkeypatch: Any) -> None:
         # Wrap the real run_query to capture the actual QueryResult while still hitting ClickHouse.
