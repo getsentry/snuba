@@ -12,6 +12,7 @@ from sentry_protos.snuba.v1.endpoint_get_traces_pb2 import GetTracesRequest
 from sentry_protos.snuba.v1.endpoint_time_series_pb2 import TimeSeriesRequest
 from sentry_protos.snuba.v1.endpoint_trace_item_table_pb2 import TraceItemTableRequest
 from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta, TraceItemType
+from sentry_relay.consts import DataCategory
 
 from snuba.attribution.appid import AppID
 from snuba.attribution.attribution_info import AttributionInfo
@@ -36,6 +37,7 @@ from snuba.query.dsl import Functions as f
 from snuba.query.dsl import and_cond, column, in_cond, literal, literals_array
 from snuba.query.logical import Query
 from snuba.query.query_settings import OutcomesQuerySettings
+from snuba.reader import Result
 from snuba.request import Request as SnubaRequest
 from snuba.state.retention import get_retention_days_config
 from snuba.state.sentry_options import get_option
@@ -43,39 +45,47 @@ from snuba.utils.metrics.util import set_current_span_attributes
 
 DEFAULT_LIMIT = 1_000_000_000
 DEFAULT_SKIP_BELOW_SECONDS = 3600 * 4
+_HOURLY_OUTCOMES_RETENTION_DAYS = 90
+_ACCEPTED_OUTCOME = 0
+_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 _TIER_BY_CONFIG_VALUE = {tier.value: tier for tier in Tier.valid_tiers()}
 
+_ITEM_TYPE_TO_OUTCOME_CATEGORY = {
+    TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED: DataCategory.DEFAULT,
+    TraceItemType.TRACE_ITEM_TYPE_SPAN: DataCategory.SPAN_INDEXED,
+    TraceItemType.TRACE_ITEM_TYPE_LOG: DataCategory.LOG_ITEM,
+    TraceItemType.TRACE_ITEM_TYPE_METRIC: DataCategory.TRACE_METRIC,
+}
 
-def _select_downgrade_level(
-    ingested_items: int,
-    max_items_before_downsampling: int,
-    max_level: int = 4,
-) -> int:
+_ITEM_TYPE_FULL_RETENTION = {
+    TraceItemType.TRACE_ITEM_TYPE_UPTIME_RESULT,
+    TraceItemType.TRACE_ITEM_TYPE_PREPROD,
+    TraceItemType.TRACE_ITEM_TYPE_OCCURRENCE,
+}
+
+
+def _select_downgrade_level(ingested_items: int, limit: int, max_level: int = 4) -> int:
     level = 0
-    while ingested_items > max_items_before_downsampling * 10**level:
+    while ingested_items > limit * 10**level:
         level += 1
         if level >= max_level:
             break
     return level
 
 
-def _get_tier_from_downgrade_level(initial_tier: Tier, level: int) -> Tier:
+def _step_tier(initial_tier: Tier, levels: int) -> Tier:
     ladder = Tier.valid_tiers()
     idx = ladder.index(initial_tier)
-    return ladder[min(idx + level, len(ladder) - 1)]
+    return ladder[min(idx + levels, len(ladder) - 1)]
 
 
-def project_id_and_org_conditions(meta: RequestMeta) -> Expression:
-    return and_cond(
-        in_cond(
-            column("project_id"),
-            literals_array(
-                alias=None,
-                literals=[literal(pid) for pid in meta.project_ids],
-            ),
-        ),
-        f.equals(column("org_id"), meta.organization_id),
-    )
+def _timestamp_literal(ts_seconds: int) -> Expression:
+    return f.toDateTime(datetime.fromtimestamp(ts_seconds, tz=UTC).strftime(_DATETIME_FORMAT))
+
+
+def _num_items_from_result(result: Result) -> int:
+    data = result.get("data") or []
+    return int(data[0].get("num_items") or 0) if data else 0
 
 
 def _get_initial_tier(meta: RequestMeta) -> Tier:
@@ -88,32 +98,49 @@ def _get_initial_tier(meta: RequestMeta) -> Tier:
     return tier
 
 
-def _is_highest_accuracy_mode(meta: RequestMeta) -> bool:
-    return (
-        meta.HasField("downsampled_storage_config")
-        and meta.downsampled_storage_config.mode == DownsampledStorageConfig.MODE_HIGHEST_ACCURACY
+def _retention_floor_tier(meta: RequestMeta) -> Tier:
+    if meta.trace_item_type in _ITEM_TYPE_FULL_RETENTION:
+        return Tier.TIER_1
+    standard_retention = get_retention_days_config()["standard"]
+    retention_days = (
+        min(meta.standard_retention_days, standard_retention["max"])
+        if meta.standard_retention_days > 0
+        else standard_retention["default"]
     )
+    cutoff = datetime.now(tz=UTC) - timedelta(days=retention_days + 1)
+    return Tier.TIER_8 if cutoff.timestamp() > meta.start_timestamp.seconds else Tier.TIER_1
 
 
-def _is_flex_time_mode(meta: RequestMeta) -> bool:
-    return (
-        meta.HasField("downsampled_storage_config")
-        and meta.downsampled_storage_config.mode
-        == DownsampledStorageConfig.Mode.MODE_HIGHEST_ACCURACY_FLEXTIME
-    )
+def _request_mode(meta: RequestMeta) -> DownsampledStorageConfig.Mode.ValueType | None:
+    if not meta.HasField("downsampled_storage_config"):
+        return None
+    return meta.downsampled_storage_config.mode
 
 
-def _use_daily(meta: RequestMeta) -> bool:
-    from snuba.datasets.entities.storage_selectors.outcomes import (
-        HOURLY_RETENTION_DAYS,
-        hourly_retention_cutoff,
-    )
-
+def _use_daily_outcomes(meta: RequestMeta) -> bool:
     start = datetime.fromtimestamp(meta.start_timestamp.seconds, tz=UTC)
     end = datetime.fromtimestamp(meta.end_timestamp.seconds, tz=UTC)
     if end < start:
         return False
-    return (end - start).days > HOURLY_RETENTION_DAYS or start < hourly_retention_cutoff()
+    cutoff = datetime.now(tz=UTC) - timedelta(days=_HOURLY_OUTCOMES_RETENTION_DAYS)
+    return (end - start).days > _HOURLY_OUTCOMES_RETENTION_DAYS or start < cutoff
+
+
+def _item_types_in_query(
+    routing_context: RoutingContext, meta: RequestMeta
+) -> set[TraceItemType.ValueType]:
+    in_msg = routing_context.in_msg
+    item_types: set[TraceItemType.ValueType] = set()
+
+    if isinstance(in_msg, (TraceItemTableRequest, TimeSeriesRequest)):
+        item_types |= {t.item_type for t in getattr(in_msg, "trace_filters", [])}
+    elif isinstance(in_msg, GetTracesRequest):
+        item_types |= {flt.item_type for flt in getattr(in_msg, "filters", [])}
+
+    if not item_types and meta.trace_item_type != TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED:
+        item_types.add(meta.trace_item_type)
+
+    return item_types
 
 
 class OutcomesTierPolicy(AllocationPolicy):
@@ -153,7 +180,9 @@ class OutcomesTierPolicy(AllocationPolicy):
     def is_pardonable(self) -> bool:
         return self._enforce is Enforce.PARDON
 
-    def _no_opinion(self, explanation: dict[str, Any] | None = None) -> QuotaAllowance:
+    def _allowance(
+        self, tier: Tier | None, explanation: dict[str, Any] | None = None
+    ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=True,
             explanation=explanation or {},
@@ -163,55 +192,28 @@ class OutcomesTierPolicy(AllocationPolicy):
             quota_used=0,
             quota_unit=NO_UNITS,
             suggestion=NO_SUGGESTION,
-            tier=None,
+            tier=tier,
         )
 
-    def _get_item_types_in_query(
+    def _query_ingested_items(
         self, routing_context: RoutingContext, meta: RequestMeta
-    ) -> list[TraceItemType.ValueType]:
-        in_msg = routing_context.in_msg
-        item_types: set[TraceItemType.ValueType] = set()
-
-        if isinstance(in_msg, (TraceItemTableRequest, TimeSeriesRequest)):
-            if hasattr(in_msg, "trace_filters") and in_msg.trace_filters:
-                for trace_filter in in_msg.trace_filters:
-                    item_types.add(trace_filter.item_type)
-        elif isinstance(in_msg, GetTracesRequest) and hasattr(in_msg, "filters") and in_msg.filters:
-            for filter_item in in_msg.filters:
-                item_types.add(filter_item.item_type)
-
-        if not item_types and meta.trace_item_type != TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED:
-            item_types.add(meta.trace_item_type)
-
-        return list(item_types)
-
-    def _get_ingested_items_for_timerange(
-        self,
-        routing_context: RoutingContext,
-        meta: RequestMeta,
-        explanation: dict[str, Any],
-    ) -> int:
-        # Function-local imports break circular imports with datasets, web.query, and web.rpc.__init__.
+    ) -> tuple[int, str]:
+        # Deferred because datasets.storage imports allocation_policies during startup.
         from snuba.datasets.entities.factory import get_entity
         from snuba.datasets.pluggable_dataset import PluggableDataset
         from snuba.web.query import run_query
-        from snuba.web.rpc.common.common import (
-            timestamp_in_range_condition,
-            treeify_or_and_conditions,
-        )
-        from snuba.web.rpc.storage_routing.routing_strategies.common import (
-            ITEM_TYPE_TO_OUTCOME_CATEGORY,
-            Outcome,
-            num_items_from_outcomes_result,
-        )
 
+        categories = [
+            _ITEM_TYPE_TO_OUTCOME_CATEGORY.get(
+                item_type,
+                _ITEM_TYPE_TO_OUTCOME_CATEGORY[TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED],
+            )
+            for item_type in _item_types_in_query(routing_context, meta)
+        ]
         entity = Entity(
             key=EntityKey("outcomes"),
             schema=get_entity(EntityKey("outcomes")).get_data_model(),
             sample=None,
-        )
-        query_settings = (
-            OutcomesQuerySettings(use_daily=True) if _use_daily(meta) else OutcomesQuerySettings()
         )
         query = Query(
             from_clause=entity,
@@ -222,35 +224,27 @@ class OutcomesTierPolicy(AllocationPolicy):
                 )
             ],
             condition=and_cond(
-                project_id_and_org_conditions(meta),
-                timestamp_in_range_condition(
-                    meta.start_timestamp.seconds,
-                    meta.end_timestamp.seconds,
-                ),
-                f.equals(column("outcome"), Outcome.ACCEPTED),
                 in_cond(
-                    column("category"),
-                    f.array(
-                        *[
-                            ITEM_TYPE_TO_OUTCOME_CATEGORY.get(
-                                trace_item_type,
-                                ITEM_TYPE_TO_OUTCOME_CATEGORY[
-                                    TraceItemType.TRACE_ITEM_TYPE_UNSPECIFIED
-                                ],
-                            )
-                            for trace_item_type in self._get_item_types_in_query(
-                                routing_context, meta
-                            )
-                        ]
+                    column("project_id"),
+                    literals_array(
+                        alias=None,
+                        literals=[literal(pid) for pid in meta.project_ids],
                     ),
                 ),
+                f.equals(column("org_id"), meta.organization_id),
+                f.less(column("timestamp"), _timestamp_literal(meta.end_timestamp.seconds)),
+                f.greaterOrEquals(
+                    column("timestamp"), _timestamp_literal(meta.start_timestamp.seconds)
+                ),
+                f.equals(column("outcome"), _ACCEPTED_OUTCOME),
+                in_cond(column("category"), f.array(*categories)),
             ),
         )
         snuba_request = SnubaRequest(
             id=uuid.uuid4(),
             original_body=MessageToDict(routing_context.in_msg),
             query=query,
-            query_settings=query_settings,
+            query_settings=OutcomesQuerySettings(use_daily=_use_daily_outcomes(meta)),
             attribution_info=AttributionInfo(
                 referrer=meta.referrer,
                 team="eap",
@@ -266,14 +260,12 @@ class OutcomesTierPolicy(AllocationPolicy):
                 parent_api="eap.route_outcomes",
             ),
         )
-        treeify_or_and_conditions(query)
         res = run_query(
             dataset=PluggableDataset(name="eap", all_entities=[]),
             request=snuba_request,
             timer=routing_context.timer,
         )
-        explanation["estimation_sql"] = res.extra.get("sql", "")
-        return num_items_from_outcomes_result(res.result)
+        return _num_items_from_result(res.result), res.extra.get("sql", "")
 
     def _get_quota_allowance(
         self,
@@ -286,72 +278,37 @@ class OutcomesTierPolicy(AllocationPolicy):
             sentry_sdk.capture_message(
                 "OutcomesTierPolicy called without routing_context", level="error"
             )
-            return self._no_opinion({"reason": "missing_routing_context"})
-
-        # Function-local import breaks circular import with web.rpc.__init__.
-        from snuba.web.rpc.storage_routing.routing_strategies.common import (
-            ITEM_TYPE_FULL_RETENTION,
-            ITEM_TYPE_TO_OUTCOME_CATEGORY,
-        )
+            return self._allowance(None, {"reason": "missing_routing_context"})
 
         meta = extract_message_meta(routing_context.in_msg)
-        if _is_flex_time_mode(meta):
-            return self._no_opinion()
+        mode = _request_mode(meta)
+        if mode == DownsampledStorageConfig.Mode.MODE_HIGHEST_ACCURACY_FLEXTIME:
+            return self._allowance(None)
 
         initial_tier = _get_initial_tier(meta)
-        tier = initial_tier
-        explanation: dict[str, Any] = {}
+        tier = max(initial_tier, _retention_floor_tier(meta))
 
-        standard_retention = get_retention_days_config()["standard"]
-        requested_retention_days = meta.standard_retention_days
-        if requested_retention_days > 0:
-            standard_retention_days = min(requested_retention_days, standard_retention["max"])
-        else:
-            standard_retention_days = standard_retention["default"]
-        standard_retention_cutoff = datetime.now(tz=UTC) - timedelta(
-            days=standard_retention_days + 1
-        )
-
-        if (
-            standard_retention_cutoff.timestamp() > meta.start_timestamp.seconds
-            and meta.trace_item_type not in ITEM_TYPE_FULL_RETENTION
-        ):
-            tier = Tier.TIER_8
-
-        is_highest_accuracy = _is_highest_accuracy_mode(meta)
+        is_highest_accuracy = mode == DownsampledStorageConfig.MODE_HIGHEST_ACCURACY
         set_current_span_attributes(
-            {
-                "downsampling_mode": "highest_accuracy" if is_highest_accuracy else "normal",
-            }
+            {"downsampling_mode": "highest_accuracy" if is_highest_accuracy else "normal"}
         )
-        if is_highest_accuracy or meta.trace_item_type not in ITEM_TYPE_TO_OUTCOME_CATEGORY:
-            tier = max(tier, initial_tier)
-            explanation["tier"] = tier.name
-            return self._tier_allowance(tier, explanation)
+        if is_highest_accuracy or meta.trace_item_type not in _ITEM_TYPE_TO_OUTCOME_CATEGORY:
+            return self._allowance(tier, {"tier": tier.name})
 
-        start_ts = meta.start_timestamp.seconds
-        end_ts = meta.end_timestamp.seconds
-        time_range_secs = end_ts - start_ts
+        time_range_secs = meta.end_timestamp.seconds - meta.start_timestamp.seconds
         if time_range_secs < self._skip_below_seconds:
-            explanation["skip_below_seconds"] = self._skip_below_seconds
-            explanation["time_range_secs"] = time_range_secs
-            tier = max(tier, initial_tier)
-            explanation["tier"] = tier.name
-            return self._tier_allowance(tier, explanation)
+            return self._allowance(
+                tier,
+                {
+                    "skip_below_seconds": self._skip_below_seconds,
+                    "time_range_secs": time_range_secs,
+                    "tier": tier.name,
+                },
+            )
 
-        ingested_items = self._get_ingested_items_for_timerange(routing_context, meta, explanation)
-        explanation["ingested_items"] = ingested_items
-        explanation["limit"] = self._limit
-
-        tier = max(
-            tier,
-            _get_tier_from_downgrade_level(
-                initial_tier,
-                _select_downgrade_level(ingested_items, self._limit),
-            ),
-            initial_tier,
-        )
-        explanation["tier"] = tier.name
+        ingested_items, estimation_sql = self._query_ingested_items(routing_context, meta)
+        downgrade_levels = _select_downgrade_level(ingested_items, self._limit)
+        tier = max(tier, _step_tier(initial_tier, downgrade_levels))
 
         set_current_span_attributes(
             {
@@ -360,19 +317,14 @@ class OutcomesTierPolicy(AllocationPolicy):
                 "tier": tier.name,
             }
         )
-        return self._tier_allowance(tier, explanation)
-
-    def _tier_allowance(self, tier: Tier, explanation: dict[str, Any]) -> QuotaAllowance:
-        return QuotaAllowance(
-            can_run=True,
-            explanation=explanation,
-            is_throttled=False,
-            throttle_threshold=MAX_THRESHOLD,
-            rejection_threshold=MAX_THRESHOLD,
-            quota_used=0,
-            quota_unit=NO_UNITS,
-            suggestion=NO_SUGGESTION,
-            tier=tier,
+        return self._allowance(
+            tier,
+            {
+                "estimation_sql": estimation_sql,
+                "ingested_items": ingested_items,
+                "limit": self._limit,
+                "tier": tier.name,
+            },
         )
 
     def _update_quota_balance(

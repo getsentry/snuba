@@ -21,6 +21,7 @@ from snuba.query.allocation_policies import (
     AllocationPolicy,
     QueryResultOrError,
     QuotaAllowance,
+    RoutingContext,
 )
 from snuba.query.allocation_policies.outcomes_tier_policy import OutcomesTierPolicy
 from snuba.utils.metrics.timer import Timer
@@ -30,7 +31,6 @@ from snuba.web.rpc.storage_routing.routing_strategies.outcomes_based import (
 )
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
     BaseRoutingStrategy,
-    RoutingContext,
 )
 
 EAP = ResourceIdentifier("EAP")

@@ -10,6 +10,7 @@ from sentry_protos.snuba.v1.endpoint_trace_item_table_pb2 import TraceItemTableR
 from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta, TraceItemType
 from sentry_relay.consts import DataCategory
 
+from snuba.query.allocation_policies import RoutingContext
 from snuba.utils.metrics.timer import Timer
 from snuba.web import QueryResult
 from snuba.web.rpc.common.pagination import FlexibleTimeWindowPageWithFilters
@@ -17,7 +18,6 @@ from snuba.web.rpc.storage_routing.routing_strategies.outcomes_flex_time import 
     OutcomesFlexTimeRoutingStrategy,
 )
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
-    RoutingContext,
     TimeWindow,
 )
 from tests.web.rpc.v1.routing_strategies.common import (

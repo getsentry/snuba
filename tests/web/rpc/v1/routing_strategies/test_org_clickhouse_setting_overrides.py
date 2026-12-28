@@ -7,12 +7,10 @@ from sentry_protos.snuba.v1.downsampled_storage_pb2 import DownsampledStorageCon
 from sentry_protos.snuba.v1.endpoint_trace_item_table_pb2 import TraceItemTableRequest
 from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta, TraceItemType
 
+from snuba.query.allocation_policies import RoutingContext
 from snuba.utils.metrics.timer import Timer
 from snuba.web.rpc.storage_routing.routing_strategies.outcomes_based import (
     OutcomesBasedRoutingStrategy,
-)
-from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
-    RoutingContext,
 )
 from tests.web.rpc.v1.routing_strategies.common import override_component_config
 

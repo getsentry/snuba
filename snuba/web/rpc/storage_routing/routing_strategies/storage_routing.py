@@ -39,9 +39,8 @@ from snuba.query.allocation_policies import (
     PolicyData,
     QueryResultOrError,
     QuotaAllowance,
-)
-from snuba.query.allocation_policies import (
-    RoutingContext as RoutingContext,
+    RoutingContext,
+    extract_message_meta,
 )
 from snuba.query.allocation_policies.resolver import (
     get_active_allocation_policies,
@@ -58,7 +57,6 @@ from snuba.utils.sentry import SENTRY_OP
 from snuba.web import QueryException, QueryResult
 from snuba.web.rpc.common.exceptions import RPCAllocationPolicyException
 from snuba.web.rpc.common.query_info import extract_query_info, extract_query_info_tags
-from snuba.web.rpc.storage_routing.common import extract_message_meta
 
 _SAMPLING_IN_STORAGE_PREFIX = "sampling_in_storage_"
 _START_ESTIMATION_MARK = "start_sampling_in_storage_estimation"

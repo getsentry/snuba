@@ -3,7 +3,6 @@ import json
 import time
 
 from snuba.downsampled_storage_tiers import Tier
-from snuba.query.allocation_policies import extract_message_meta as extract_message_meta
 from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 
 _ROUTING_HINT_VERSION = 1

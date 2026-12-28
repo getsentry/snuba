@@ -26,6 +26,8 @@ from snuba.query.allocation_policies import (
     PassthroughPolicy,
     QueryResultOrError,
     QuotaAllowance,
+    RoutingContext,
+    extract_message_meta,
 )
 from snuba.utils.metrics.timer import Timer
 from snuba.web import QueryResult
@@ -36,14 +38,12 @@ from snuba.web.rpc.common.exceptions import (
 from snuba.web.rpc.storage_routing.common import (
     decode_routing_hint,
     encode_routing_hint,
-    extract_message_meta,
 )
 from snuba.web.rpc.storage_routing.routing_strategies.outcomes_based import (
     OutcomesBasedRoutingStrategy,
 )
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
     BaseRoutingStrategy,
-    RoutingContext,
     RoutingDecision,
     load_exceeds_any_downsample_threshold,
 )
