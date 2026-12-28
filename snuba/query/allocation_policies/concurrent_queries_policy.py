@@ -13,6 +13,7 @@ from snuba.query.allocation_policies import (
     InvalidTenantsForAllocationPolicy,
     QueryResultOrError,
     QuotaAllowance,
+    RoutingContext,
 )
 from snuba.query.allocation_policies.bytes_scanned_policy import Enforce
 from snuba.state.rate_limit import (
@@ -86,7 +87,10 @@ class ConcurrentQueriesPolicy(AllocationPolicy):
     # Abstract hook of the old AllocationPolicy base. Refactor once the old dynamic
     # policy config is removed.
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self,
+        tenant_ids: dict[str, str | int],
+        query_id: str,
+        routing_context: RoutingContext | None,
     ) -> QuotaAllowance:
         if self.is_cross_org_query(tenant_ids):
             # Cross-org queries have no single org to count against.

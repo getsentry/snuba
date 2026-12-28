@@ -46,7 +46,7 @@ def _policy(
 def _start(
     policy: ConcurrentQueriesPolicy, query_id: str, tenant_ids: dict[str, str | int] = TENANT_IDS
 ) -> bool:
-    return policy.get_quota_allowance(tenant_ids, query_id).can_run
+    return policy.get_quota_allowance(tenant_ids, query_id, routing_context=None).can_run
 
 
 def _fill(policy: ConcurrentQueriesPolicy, tenant_ids: dict[str, str | int] = TENANT_IDS) -> None:
@@ -56,7 +56,7 @@ def _fill(policy: ConcurrentQueriesPolicy, tenant_ids: dict[str, str | int] = TE
 
 @pytest.mark.redis_db
 def test_under_limit_runs() -> None:
-    allowance = _policy().get_quota_allowance(TENANT_IDS, "q")
+    allowance = _policy().get_quota_allowance(TENANT_IDS, "q", routing_context=None)
     assert allowance.can_run
     assert allowance.quota_used == 1
 
@@ -65,7 +65,7 @@ def test_under_limit_runs() -> None:
 def test_at_limit_rejects() -> None:
     policy = _policy()
     _fill(policy)
-    allowance = policy.get_quota_allowance(TENANT_IDS, "extra")
+    allowance = policy.get_quota_allowance(TENANT_IDS, "extra", routing_context=None)
     assert not allowance.can_run
 
 
@@ -124,7 +124,7 @@ def test_key_variants(
 def test_enforce_never_runs() -> None:
     policy = _policy(enforce="never")
     _fill(policy)
-    allowance = policy.get_quota_allowance(TENANT_IDS, "extra")
+    allowance = policy.get_quota_allowance(TENANT_IDS, "extra", routing_context=None)
     assert allowance.can_run
 
 

@@ -56,7 +56,7 @@ def _run_query(
 
 
 def _used(policy: AllocationPolicy, tenant_ids: dict[str, str | int]) -> int:
-    return policy.get_quota_allowance(tenant_ids, QUERY_ID).quota_used
+    return policy.get_quota_allowance(tenant_ids, QUERY_ID, routing_context=None).quota_used
 
 
 def test_one_block_attaches_all_three() -> None:
@@ -107,7 +107,7 @@ def test_limit_rejects_only_through_the_policy_that_reached_it() -> None:
 
     def can_run(tenant_ids: dict[str, str | int]) -> dict[str, bool]:
         return {
-            name: policy.get_quota_allowance(tenant_ids, QUERY_ID).can_run
+            name: policy.get_quota_allowance(tenant_ids, QUERY_ID, routing_context=None).can_run
             for name, policy in policies.items()
         }
 

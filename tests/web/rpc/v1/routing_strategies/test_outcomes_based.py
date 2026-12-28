@@ -18,16 +18,15 @@ from sentry_protos.snuba.v1.request_common_pb2 import (
 from sentry_protos.snuba.v1.trace_item_filter_pb2 import TraceItemFilter
 
 from snuba.downsampled_storage_tiers import Tier
+from snuba.query.allocation_policies import RoutingContext, extract_message_meta
 from snuba.utils.metrics.timer import Timer
 from snuba.web import QueryResult
-from snuba.web.rpc.storage_routing.common import extract_message_meta
 from snuba.web.rpc.storage_routing.routing_strategies.outcomes_based import (
     OutcomesBasedRoutingStrategy,
     get_tier_from_downgrade_level,
     select_downgrade_level,
 )
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
-    RoutingContext,
     RoutingDecision,
 )
 from tests.web.rpc.v1.routing_strategies.common import (

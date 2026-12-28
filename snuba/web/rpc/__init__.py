@@ -15,7 +15,7 @@ from sentry_sdk import traces
 
 from snuba import environment
 from snuba.clickhouse.error_codes import ErrorCodes as clickhouse_errors
-from snuba.query.allocation_policies import AllocationPolicyViolations
+from snuba.query.allocation_policies import AllocationPolicyViolations, RoutingContext
 from snuba.state.sentry_options import get_option
 from snuba.utils.metrics.backends.abstract import MetricsBackend
 from snuba.utils.metrics.timer import Timer
@@ -36,9 +36,6 @@ from snuba.web.rpc.common.exceptions import (
     convert_rpc_exception_to_proto,
 )
 from snuba.web.rpc.common.query_info import extract_query_info_tags
-from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
-    RoutingContext,
-)
 from snuba.web.rpc.storage_routing.routing_strategy_selector import (
     RoutingStrategySelector,
 )

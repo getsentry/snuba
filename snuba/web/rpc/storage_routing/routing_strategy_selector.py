@@ -9,8 +9,8 @@ from google.protobuf.message import Message as ProtobufMessage
 from sentry_protos.snuba.v1.downsampled_storage_pb2 import DownsampledStorageConfig
 
 from snuba import settings
+from snuba.query.allocation_policies import RoutingContext, extract_message_meta
 from snuba.state.sentry_options import get_option
-from snuba.web.rpc.storage_routing.common import extract_message_meta
 from snuba.web.rpc.storage_routing.routing_strategies.outcomes_based import (
     OutcomesBasedRoutingStrategy,
 )
@@ -19,7 +19,6 @@ from snuba.web.rpc.storage_routing.routing_strategies.outcomes_flex_time import 
 )
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
     BaseRoutingStrategy,
-    RoutingContext,
 )
 
 _FLOATING_POINT_TOLERANCE = 1e-6

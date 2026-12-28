@@ -15,6 +15,7 @@ from sentry_protos.snuba.v1.trace_item_pb2 import AnyValue, ArrayValue, TraceIte
 
 from snuba.datasets.storages.factory import get_writable_storage
 from snuba.datasets.storages.storage_key import StorageKey
+from snuba.query.allocation_policies import RoutingContext
 from tests.helpers import write_raw_unprocessed_events
 
 RELEASE_TAG = "backend@24.7.0.dev0+c45b49caed1e5fcbf70097ab3f434b487c359b6b"
@@ -381,7 +382,6 @@ def create_mock_routing_decision(tier: Any, in_msg: Any) -> Any:
 
     from snuba.utils.metrics.timer import Timer
     from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
-        RoutingContext,
         RoutingDecision,
     )
 

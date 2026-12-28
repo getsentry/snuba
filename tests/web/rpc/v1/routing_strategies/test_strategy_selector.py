@@ -8,13 +8,13 @@ from sentry_protos.snuba.v1.endpoint_time_series_pb2 import TimeSeriesRequest
 from sentry_protos.snuba.v1.request_common_pb2 import RequestMeta
 
 from snuba.configs.configuration import Configuration
+from snuba.query.allocation_policies import RoutingContext
 from snuba.utils.metrics.timer import Timer
 from snuba.web.rpc.storage_routing.routing_strategies.outcomes_based import (
     OutcomesBasedRoutingStrategy,
 )
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
     BaseRoutingStrategy,
-    RoutingContext,
 )
 from snuba.web.rpc.storage_routing.routing_strategy_selector import (
     _DEFAULT_STORAGE_ROUTING_CONFIG,

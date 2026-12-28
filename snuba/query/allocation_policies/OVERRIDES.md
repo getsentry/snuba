@@ -76,3 +76,12 @@ allocation_policies:
 - **config** — the `Configuration` entries in the component's
   `_additional_config_definitions` (plus the base `is_active` / `is_enforced`),
   with their `param_types` giving the params.
+
+## EAP routing policies
+
+`OutcomesTierPolicy` is attached under the `EAP` resource in
+`allocation_policies` match blocks and accepts block kwargs:
+
+- `enforce` (`always` | `never`)
+- `limit` (max ingested items before downsampling; default `1_000_000_000`)
+- `skip_below_seconds` (skip outcomes query for shorter windows; default `14400`)

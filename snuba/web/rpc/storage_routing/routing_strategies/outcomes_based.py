@@ -21,6 +21,7 @@ from snuba.datasets.entities.storage_selectors.outcomes import (
 from snuba.datasets.pluggable_dataset import PluggableDataset
 from snuba.downsampled_storage_tiers import Tier
 from snuba.query import SelectedExpression
+from snuba.query.allocation_policies import RoutingContext, extract_message_meta
 from snuba.query.data_source.simple import Entity
 from snuba.query.dsl import Functions as f
 from snuba.query.dsl import and_cond, column, in_cond, literal, literals_array
@@ -35,7 +36,6 @@ from snuba.web.rpc.common.common import (
     timestamp_in_range_condition,
     treeify_or_and_conditions,
 )
-from snuba.web.rpc.storage_routing.common import extract_message_meta
 from snuba.web.rpc.storage_routing.routing_strategies.common import (
     ITEM_TYPE_FULL_RETENTION,
     ITEM_TYPE_TO_OUTCOME_CATEGORY,
@@ -44,7 +44,6 @@ from snuba.web.rpc.storage_routing.routing_strategies.common import (
 )
 from snuba.web.rpc.storage_routing.routing_strategies.storage_routing import (
     BaseRoutingStrategy,
-    RoutingContext,
     RoutingDecision,
 )
 

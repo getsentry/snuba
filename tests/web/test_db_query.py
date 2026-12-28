@@ -548,6 +548,7 @@ def test_db_query_success() -> None:
             "PassthroughPolicy": {
                 "can_run": True,
                 "max_bytes_to_read": 0,
+                "tier": None,
                 "explanation": {
                     "storage_key": "errors_ro",
                 },
@@ -669,7 +670,7 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=False,
@@ -737,6 +738,7 @@ def test_db_query_with_rejecting_allocation_policy() -> None:
                 "RejectAllocationPolicy": {
                     "can_run": False,
                     "max_bytes_to_read": 0,
+                    "tier": None,
                     "explanation": {
                         "reason": "policy rejects all queries",
                         "storage_key": "doesntmatter",
@@ -873,7 +875,7 @@ def test_allocation_policy_updates_quota() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             can_run = True
             suggestion = NO_SUGGESTION
@@ -907,7 +909,7 @@ def test_allocation_policy_updates_quota() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             can_run = True
             suggestion = NO_SUGGESTION
@@ -997,6 +999,7 @@ def test_allocation_policy_updates_quota() -> None:
                 },
                 "is_throttled": False,
                 "max_bytes_to_read": 0,
+                "tier": None,
                 "throttle_threshold": MAX_QUERIES_TO_RUN,
                 "rejection_threshold": MAX_QUERIES_TO_RUN,
                 "quota_used": queries_run,
@@ -1144,7 +1147,7 @@ def test_policy_sets_max_bytes_to_read() -> None:
             return []
 
         def _get_quota_allowance(
-            self, tenant_ids: dict[str, str | int], query_id: str
+            self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
         ) -> QuotaAllowance:
             return QuotaAllowance(
                 can_run=True,
@@ -1196,6 +1199,7 @@ def test_policy_sets_max_bytes_to_read() -> None:
                 "explanation": {"storage_key": "doesntmatter"},
                 "is_throttled": True,
                 "max_bytes_to_read": 1,
+                "tier": None,
                 "quota_unit": "concurrent_queries",
                 "quota_used": 123,
                 "rejection_threshold": 42069,
@@ -1222,7 +1226,7 @@ class _RejectAllPolicy(AllocationPolicy):
         return []
 
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         return QuotaAllowance(
             can_run=False,
@@ -1253,7 +1257,7 @@ class _RecordCallPolicy(AllocationPolicy):
         return []
 
     def _get_quota_allowance(
-        self, tenant_ids: dict[str, str | int], query_id: str
+        self, tenant_ids: dict[str, str | int], query_id: str, routing_context: Any = None
     ) -> QuotaAllowance:
         self.called = True
         return QuotaAllowance(

@@ -856,7 +856,7 @@ def _apply_allocation_policies_quota(
     ) as span:
         for allocation_policy in allocation_policies:
             allowance = allocation_policy.get_quota_allowance(
-                attribution_info.tenant_ids, query_id, load_info
+                attribution_info.tenant_ids, query_id, load_info, routing_context=None
             )
             decision = allowance.decision(allocation_policy, load_info)
             quota_allowances[allocation_policy.class_name()] = allowance
