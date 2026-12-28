@@ -4,6 +4,7 @@ from typing import cast
 import sentry_sdk
 
 from snuba.datasets.entities.storage_selectors import QueryStorageSelector
+from snuba.datasets.session_last_state import query_reads_session_last_state
 from snuba.datasets.storage import EntityStorageConnection
 from snuba.datasets.storages.factory import get_storage
 from snuba.datasets.storages.storage_key import StorageKey
@@ -53,6 +54,12 @@ class EAPItemsStorageSelector(QueryStorageSelector):
         storage_connections: Sequence[EntityStorageConnection],
     ) -> EntityStorageConnection:
         assert isinstance(query_settings, HTTPQuerySettings)
+
+        if query_reads_session_last_state(query):
+            return EntityStorageConnection(
+                storage=get_storage(StorageKey.EAP_SESSION_LAST_STATE),
+                translation_mappers=storage_connections[0].translation_mappers,
+            )
 
         tier = query_settings.get_sampling_tier()
 

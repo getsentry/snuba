@@ -59,8 +59,7 @@ from snuba.web.rpc.common.common import (
 )
 from snuba.web.rpc.common.cross_item_queries import (
     apply_cross_item_outer_query_settings,
-    get_trace_ids_sql_for_cross_item_query,
-    trace_id_in_subquery_condition,
+    cross_item_condition,
 )
 from snuba.web.rpc.common.debug_info import (
     extract_response_meta,
@@ -380,10 +379,11 @@ def build_query(
     # Handle cross item queries by first getting trace IDs
     additional_conditions = []
     if request.trace_filters and timer is not None and sampling_tier is not None:
-        trace_ids_sql, _ = get_trace_ids_sql_for_cross_item_query(
-            request, request.meta, list(request.trace_filters), sampling_tier, timer
+        additional_conditions.append(
+            cross_item_condition(
+                request, request.meta, list(request.trace_filters), sampling_tier, timer
+            )
         )
-        additional_conditions.append(trace_id_in_subquery_condition(trace_ids_sql))
 
     res = Query(
         from_clause=entity,

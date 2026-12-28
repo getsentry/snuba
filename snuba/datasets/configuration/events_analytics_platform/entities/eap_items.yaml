@@ -186,6 +186,9 @@ storages:
   - storage: eap_items_2_downsample_512_ro
     is_writable: false
 
+  - storage: eap_session_last_state
+    is_writable: false
+
 storage_selector:
   selector: EAPItemsStorageSelector
 

@@ -2,36 +2,48 @@ import uuid
 
 from google.protobuf.json_format import MessageToDict
 from proto import Message  # type: ignore[import-untyped]
+from sentry_protos.snuba.v1.attribute_conditional_aggregation_pb2 import (
+    AttributeConditionalAggregation,
+)
 from sentry_protos.snuba.v1.endpoint_get_traces_pb2 import GetTracesRequest
 from sentry_protos.snuba.v1.request_common_pb2 import (
+    JoinAggregationComparisonFilter,
+    JoinAggregationFilter,
     RequestMeta,
     TraceItemFilterWithType,
+    TraceItemType,
 )
+from sentry_protos.snuba.v1.trace_item_attribute_pb2 import AttributeKey
 
 from snuba.attribution.appid import AppID
 from snuba.attribution.attribution_info import AttributionInfo
 from snuba.datasets.entities.entity_key import EntityKey
 from snuba.datasets.entities.factory import get_entity
 from snuba.datasets.pluggable_dataset import PluggableDataset
+from snuba.datasets.session_last_state import TRACE_ITEM_TYPE_USER_SESSION_STATE
 from snuba.downsampled_storage_tiers import Tier
 from snuba.query import OrderBy, OrderByDirection, SelectedExpression
 from snuba.query.data_source.simple import Entity
 from snuba.query.dsl import Functions as f
-from snuba.query.dsl import and_cond, column, or_cond
-from snuba.query.expressions import DangerousRawSQL
+from snuba.query.dsl import and_cond, column, literal, or_cond
+from snuba.query.expressions import DangerousRawSQL, Expression
 from snuba.query.logical import Query
 from snuba.query.query_settings import HTTPQuerySettings
 from snuba.request import Request as SnubaRequest
 from snuba.state.sentry_options import get_option
+from snuba.utils.hashes import fnv_1a
 from snuba.utils.metrics.timer import Timer
 from snuba.web import QueryResult
 from snuba.web.query import run_query
+from snuba.web.rpc.common.aggregation import aggregation_to_expression
 from snuba.web.rpc.common.common import (
     attribute_key_to_expression,
     base_conditions_and,
     trace_item_filters_to_expression,
     treeify_or_and_conditions,
+    use_sampling_factor,
 )
+from snuba.web.rpc.common.exceptions import BadSnubaRPCRequestException
 
 # 50 million trace ids * 16 bytes per id = a limit of 1gigabyte memory usage per cross item query
 # most queries do not hit this number this is just an upper bound
@@ -99,6 +111,177 @@ def trace_id_in_subquery_condition(trace_ids_sql: str) -> DangerousRawSQL:
     return DangerousRawSQL(None, f"trace_id IN ({trace_ids_sql})")
 
 
+# A filter with JOIN_KEY_UNSPECIFIED joins on the trace, except when sessions are requested:
+# a session's trace_id is its session id, so there it joins on the session for session
+# filters and on the user for any other.
+SESSION_ITEM_TYPES = frozenset(
+    {TraceItemType.TRACE_ITEM_TYPE_USER_SESSION, TRACE_ITEM_TYPE_USER_SESSION_STATE}
+)
+JoinKey = TraceItemFilterWithType.JoinKey
+_JOIN_KEYS = frozenset({JoinKey.JOIN_KEY_TRACE, JoinKey.JOIN_KEY_SESSION, JoinKey.JOIN_KEY_USER})
+_USER_ATTRIBUTE_BY_ITEM_TYPE: dict[int, str] = {TraceItemType.TRACE_ITEM_TYPE_OCCURRENCE: "user_id"}
+_USER_ATTRIBUTE = "user.id"
+_NUM_ATTRIBUTE_BUCKETS = 40
+_NIL_UUID = "toUUID('00000000-0000-0000-0000-000000000000')"
+
+_JOIN_AGGREGATION_OP_TO_EXPR = {
+    JoinAggregationComparisonFilter.OP_LESS_THAN: f.less,
+    JoinAggregationComparisonFilter.OP_GREATER_THAN: f.greater,
+    JoinAggregationComparisonFilter.OP_LESS_THAN_OR_EQUALS: f.lessOrEquals,
+    JoinAggregationComparisonFilter.OP_GREATER_THAN_OR_EQUALS: f.greaterOrEquals,
+    JoinAggregationComparisonFilter.OP_EQUALS: f.equals,
+    JoinAggregationComparisonFilter.OP_NOT_EQUALS: f.notEquals,
+}
+
+
+def default_join_key(
+    requested_item_type: TraceItemType.ValueType, filter_item_type: TraceItemType.ValueType
+) -> JoinKey.ValueType:
+    if requested_item_type not in SESSION_ITEM_TYPES:
+        return JoinKey.JOIN_KEY_TRACE
+    if filter_item_type in SESSION_ITEM_TYPES:
+        return JoinKey.JOIN_KEY_SESSION
+    return JoinKey.JOIN_KEY_USER
+
+
+def effective_join_key(
+    requested_item_type: TraceItemType.ValueType, trace_filter: TraceItemFilterWithType
+) -> JoinKey.ValueType:
+    if trace_filter.join_key == JoinKey.JOIN_KEY_UNSPECIFIED:
+        return default_join_key(requested_item_type, trace_filter.item_type)
+    if trace_filter.join_key not in _JOIN_KEYS:
+        raise BadSnubaRPCRequestException(f"Unknown join_key: {trace_filter.join_key}")
+    return trace_filter.join_key
+
+
+def _user_attribute_name(item_type: int) -> str:
+    return _USER_ATTRIBUTE_BY_ITEM_TYPE.get(item_type, _USER_ATTRIBUTE)
+
+
+def _user_expression() -> Expression:
+    default = attribute_key_to_expression(
+        AttributeKey(name=_USER_ATTRIBUTE, type=AttributeKey.Type.TYPE_STRING)
+    )
+    branches: list[Expression] = []
+    for item_type, name in _USER_ATTRIBUTE_BY_ITEM_TYPE.items():
+        branches.append(f.equals(column("item_type"), item_type))
+        branches.append(
+            attribute_key_to_expression(AttributeKey(name=name, type=AttributeKey.Type.TYPE_STRING))
+        )
+    return f.ifNull(f.multiIf(*branches, default), literal(""))
+
+
+def user_id_in_subquery_condition(user_ids_sql: str, requested_item_type: int) -> DangerousRawSQL:
+    name = _user_attribute_name(requested_item_type)
+    bucket = fnv_1a(name.encode("utf-8")) % _NUM_ATTRIBUTE_BUCKETS
+    return DangerousRawSQL(None, f"attributes_string_{bucket}['{name}'] IN ({user_ids_sql})")
+
+
+def session_id_in_subquery_condition(session_ids_sql: str) -> DangerousRawSQL:
+    return DangerousRawSQL(None, f"session_id IN ({session_ids_sql})")
+
+
+def join_aggregation_filter_to_expression(
+    agg_filter: JoinAggregationFilter, request_meta: RequestMeta
+) -> Expression:
+    match agg_filter.WhichOneof("value"):
+        case "comparison_filter":
+            comparison = agg_filter.comparison_filter
+            op_expr = _JOIN_AGGREGATION_OP_TO_EXPR.get(comparison.op)
+            if op_expr is None:
+                raise BadSnubaRPCRequestException(
+                    "Unsupported join aggregation filter op: "
+                    f"{JoinAggregationComparisonFilter.Op.Name(comparison.op)}"
+                )
+            if not comparison.HasField("aggregation"):
+                raise BadSnubaRPCRequestException("Join aggregation filter needs an aggregation")
+            aggregation = comparison.aggregation
+            conditional = AttributeConditionalAggregation(
+                aggregate=aggregation.aggregate,
+                key=aggregation.key,
+                extrapolation_mode=aggregation.extrapolation_mode,
+            )
+            return op_expr(
+                aggregation_to_expression(
+                    conditional, attribute_key_to_expression, use_sampling_factor(request_meta)
+                ),
+                literal(comparison.val),
+            )
+        case "and_filter" | "or_filter" as which:
+            filters = getattr(agg_filter, which).filters
+            if not filters:
+                raise BadSnubaRPCRequestException(
+                    f"Join aggregation {which} needs at least one filter"
+                )
+            expressions = [join_aggregation_filter_to_expression(x, request_meta) for x in filters]
+            if len(expressions) == 1:
+                return expressions[0]
+            return (and_cond if which == "and_filter" else or_cond)(*expressions)
+        case _:
+            raise BadSnubaRPCRequestException("Join aggregation filter has no condition set")
+
+
+def cross_item_condition(
+    original_request: Message,
+    request_meta: RequestMeta,
+    trace_filters: list[TraceItemFilterWithType],
+    sampling_tier: Tier,
+    timer: Timer,
+) -> Expression:
+    """One subquery per join key. A filter with an `aggregation_filter` gets its own, so its
+    aggregates are over its own matching items."""
+    if not trace_filters:
+        raise BadSnubaRPCRequestException("A cross-item condition needs at least one filter")
+    requested = request_meta.trace_item_type
+    shared: dict[int, list[TraceItemFilterWithType]] = {}
+    aggregated: list[tuple[int, TraceItemFilterWithType]] = []
+    for trace_filter in trace_filters:
+        key = effective_join_key(requested, trace_filter)
+        if trace_filter.HasField("aggregation_filter"):
+            aggregated.append((key, trace_filter))
+        else:
+            shared.setdefault(key, []).append(trace_filter)
+
+    def subquery_condition(
+        key: int, filters: list[TraceItemFilterWithType], having: Expression | None
+    ) -> Expression:
+        join_on: dict[int, str | None] = {
+            JoinKey.JOIN_KEY_TRACE: None,
+            JoinKey.JOIN_KEY_SESSION: "session",
+            JoinKey.JOIN_KEY_USER: "user",
+        }
+        sql, _ = get_trace_ids_sql_for_cross_item_query(
+            original_request,
+            request_meta,
+            filters,
+            sampling_tier,
+            timer,
+            join_on=join_on[key],
+            having=having,
+        )
+        if key == JoinKey.JOIN_KEY_SESSION:
+            return session_id_in_subquery_condition(sql)
+        if key == JoinKey.JOIN_KEY_USER:
+            return user_id_in_subquery_condition(sql, requested)
+        return trace_id_in_subquery_condition(sql)
+
+    conditions: list[Expression] = []
+    for shared_key in (JoinKey.JOIN_KEY_TRACE, JoinKey.JOIN_KEY_SESSION, JoinKey.JOIN_KEY_USER):
+        if shared_key in shared:
+            conditions.append(subquery_condition(shared_key, shared[shared_key], None))
+    for aggregated_key, trace_filter in aggregated:
+        conditions.append(
+            subquery_condition(
+                aggregated_key,
+                [trace_filter],
+                join_aggregation_filter_to_expression(
+                    trace_filter.aggregation_filter, request_meta
+                ),
+            )
+        )
+    return conditions[0] if len(conditions) == 1 else and_cond(*conditions)
+
+
 def convert_trace_filters_to_trace_item_filter_with_type(
     trace_filters: list[GetTracesRequest.TraceFilter],
 ) -> list[TraceItemFilterWithType]:
@@ -115,6 +298,8 @@ def get_trace_ids_sql_for_cross_item_query(
     sampling_tier: Tier,
     timer: Timer,
     limit: int | None = None,
+    join_on: str | None = None,
+    having: Expression | None = None,
 ) -> tuple[str, QueryResult]:
     """
     Returns the SQL query string and query result for getting trace IDs matching the given filters.
@@ -123,6 +308,9 @@ def get_trace_ids_sql_for_cross_item_query(
     This function builds the same query as get_trace_ids_for_cross_item_query() but
     returns the SQL string instead of executing it. Uses dry_run mode to get the SQL
     without actually querying ClickHouse.
+
+    With `join_on` ("user" or "session") it selects user or session ids instead. `having` is
+    an extra HAVING condition.
 
     Returns:
         tuple: (sql_string, query_result) where query_result contains metadata like sampling_tier
@@ -181,12 +369,39 @@ def get_trace_ids_sql_for_cross_item_query(
     else:
         trace_item_filters_and_expression = None
         trace_item_filters_or_expression = None
+    having_expression: Expression | None = trace_item_filters_and_expression
+    if having is not None:
+        having_expression = (
+            having if having_expression is None else and_cond(having_expression, having)
+        )
 
     entity = Entity(
         key=EntityKey("eap_items"),
         schema=get_entity(EntityKey("eap_items")).get_data_model(),
         sample=None,
     )
+    if join_on is not None:
+        key: Expression = (
+            _user_expression() if join_on == "user" else DangerousRawSQL(None, "session_id")
+        )
+        # Rows without a session carry the nil UUID and must not join each other.
+        conditions: list[Expression] = (
+            [f.notEquals(key, literal(""))]
+            if join_on == "user"
+            else [DangerousRawSQL(None, f"session_id != {_NIL_UUID}")]
+        )
+        if trace_item_filters_or_expression is not None:
+            conditions.append(trace_item_filters_or_expression)
+        join_query = Query(
+            from_clause=entity,
+            selected_columns=[SelectedExpression(name="join_key", expression=key)],
+            condition=base_conditions_and(request_meta, *conditions),
+            groupby=[key],
+            having=having_expression,
+            limit=limit or get_option("trace_ids_cross_item_query_limit", _TRACE_LIMIT),
+        )
+        return _dry_run_sql(original_request, request_meta, join_query, sampling_tier, timer)
+
     query = Query(
         from_clause=entity,
         selected_columns=[
@@ -209,7 +424,7 @@ def get_trace_ids_sql_for_cross_item_query(
             column("project_id"),
             DangerousRawSQL(None, "trace_id"),
         ],
-        having=trace_item_filters_and_expression,
+        having=having_expression,
         order_by=[
             OrderBy(
                 direction=OrderByDirection.DESC,
@@ -226,7 +441,16 @@ def get_trace_ids_sql_for_cross_item_query(
         ],
         limit=limit or get_option("trace_ids_cross_item_query_limit", _TRACE_LIMIT),
     )
+    return _dry_run_sql(original_request, request_meta, query, sampling_tier, timer)
 
+
+def _dry_run_sql(
+    original_request: Message,
+    request_meta: RequestMeta,
+    query: Query,
+    sampling_tier: Tier,
+    timer: Timer,
+) -> tuple[str, QueryResult]:
     treeify_or_and_conditions(query)
 
     # Use dry_run to get SQL without executing

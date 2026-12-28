@@ -1,0 +1,35 @@
+version: v1
+kind: entity
+name: eap_session_user_days
+
+schema:
+  [
+    { name: organization_id, type: UInt, args: { size: 64 } },
+    { name: project_id, type: UInt, args: { size: 64 } },
+    { name: day, type: DateTime },
+    { name: environment, type: String },
+    { name: release, type: String },
+    { name: user_id, type: String },
+    { name: retention_days, type: UInt, args: { size: 16 } },
+    { name: sessions, type: AggregateFunction, args: { func: uniqExact, arg_types: [{ type: UUID }] } },
+    { name: first_seen, type: SimpleAggregateFunction, args: { func: min, arg_types: [{ type: DateTime }] } },
+  ]
+
+required_time_column: day
+
+storages:
+  - storage: eap_session_user_days
+    is_writable: false
+
+storage_selector:
+  selector: DefaultQueryStorageSelector
+
+query_processors:
+  - processor: BasicFunctionsProcessor
+
+validate_data_model: error
+validators:
+  - validator: EntityRequiredColumnValidator
+    args:
+      required_filter_columns:
+        - organization_id
