@@ -42,7 +42,7 @@ local migrate_stage(stage_name, region) = [
 
 // Turn on ArgoCD auto-sync for a region's snuba app before enabling it here.
 local argocd_env(region, deploy_cronjobs, wait_timeout_mins) =
-  if region == 's4s2' then
+  if std.member(['s4s2', 'de', 'us'], region) then
     {
       ARGOCD_ONLY: 'true',
       ARGOCD_SERVICE: 'snuba',
