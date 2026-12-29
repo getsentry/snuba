@@ -1,5 +1,12 @@
 <yandex>
     <max_server_memory_usage_to_ram_ratio>0.5</max_server_memory_usage_to_ram_ratio>
+    <!--
+    Apply the ratio to total RAM only. By default ClickHouse 26.8 also shrinks
+    the limit to that share of (its own memory + free memory), so on a busy
+    host it falls to about what ClickHouse already uses, and queries fail with
+    MEMORY_LIMIT_EXCEEDED while memory is still free.
+    -->
+    <memory_worker_dynamic_hard_limit>0</memory_worker_dynamic_hard_limit>
     <merge_tree>
         <old_parts_lifetime>1</old_parts_lifetime>
     </merge_tree>
