@@ -47,9 +47,10 @@ RUN set -ex; \
 FROM build_base AS base
 
 COPY pyproject.toml uv.lock ./
+COPY rust_snuba/pyproject.toml ./rust_snuba/
 RUN set -ex; \
     \
-    uv sync --no-dev --frozen --no-install-project --no-install-workspace
+    uv sync --no-dev --locked --no-install-project --no-install-workspace
 
 # We assume that compared to snuba codebase, the Rust consumer is the least likely to get
 # changed. We do need requirements.txt installed though, so we cannot use the
@@ -93,7 +94,8 @@ COPY --from=build_rust_snuba_deps /usr/src/snuba/rust_snuba/target/ ./rust_snuba
 COPY --from=build_rust_snuba_deps /root/.cargo/ /root/.cargo/
 RUN set -ex; \
     cd ./rust_snuba/; \
-    uvx maturin build --release --compatibility linux --locked; \
+    # Same version as rust_snuba/pyproject.toml build-system.requires
+    uvx maturin==1.12.4 build --release --compatibility linux --locked; \
     rm -rf /root/.rustup/toolchains/*/share/doc
 
 # Install nodejs and yarn and build the admin UI
@@ -120,7 +122,7 @@ RUN set -ex; \
     groupadd -r snuba --gid 1000; \
     useradd -r -g snuba --uid 1000 snuba; \
     chown -R snuba:snuba ./; \
-    uv sync --no-dev --frozen --no-install-package rust_snuba; \
+    uv sync --no-dev --locked --no-install-package rust_snuba; \
     # Ensure that we are always importing the installed rust_snuba wheel, and not the
     # (basically empty) rust_snuba folder
     rm -rf ./rust_snuba/; \
@@ -215,7 +217,7 @@ COPY --from=build_rust_snuba /root/.rustup/ /root/.rustup/
 COPY --from=build_rust_snuba /usr/src/snuba/rust_snuba/target/wheels/ /tmp/rust_wheels/
 RUN set -ex; \
     # we need to resync, this time with dev dependencies
-    uv sync --frozen --no-install-package rust_snuba; \
+    uv sync --locked --no-install-package rust_snuba; \
     # this will uninstall the rust wheel so we need to reinstall again
     uv pip install /tmp/rust_wheels/*; \
     rm -rf /tmp/rust_wheels/; \
