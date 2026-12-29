@@ -11,7 +11,7 @@ Prerequisites
 Set up the `Sentry development environment <https://develop.sentry.dev/environment/>`_
 first.
 
-Install ``uv``. ``devenv sync`` no longer installs it::
+Install ``uv``::
 
     brew install uv
 
@@ -30,14 +30,15 @@ Clone the repository::
     cd snuba
 
 Set up the environment. ``direnv allow`` puts ``.venv`` and ``rustup`` on your
-``PATH``. ``devenv sync`` installs ``rustup``, ``cmake``, and ``protobuf`` from
-``Brewfile``, syncs the Python virtual environment, and installs the
-prek hooks::
+``PATH``. ``brew bundle`` installs ``rustup``, ``cmake``, and ``protobuf``.
+``make setup`` syncs the Python virtual environment and installs the prek
+hooks::
 
+    brew bundle
     direnv allow
-    devenv sync
+    make setup
 
-Build ``rust_snuba``. ``devenv sync`` skips it because the build is slow::
+Build ``rust_snuba``. ``make setup`` skips it because the build is slow::
 
     make install-rs-dev
 

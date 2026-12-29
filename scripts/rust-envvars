@@ -1,7 +1,7 @@
 export REPOROOT="$(git rev-parse --show-toplevel)"
 
 if [ -z "${CI:-}" ] && [ ! -f "${REPOROOT}/.venv/bin/python" ]; then
-  echo "cannot source this file unless ${REPOROOT}/.venv/bin/python exists, please run devenv sync"
+  echo "cannot source this file unless ${REPOROOT}/.venv/bin/python exists, please run make setup"
   exit 1
 fi
 

@@ -17,7 +17,7 @@ if grep -E --quiet 'migrations/groups.py' "$files_changed_upstream"; then
 fi
 
 if grep -E --quiet 'uv.lock' "$files_changed_upstream"; then
-  command="devenv sync"
+  command="make setup"
 fi
 
 if grep -E --quiet 'rust_snuba/' "$files_changed_upstream"; then
