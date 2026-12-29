@@ -58,6 +58,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.14.0"
           enable-cache: false
 
       - name: Test bump_version.py runs without errors
@@ -89,12 +90,13 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.14.0"
           activate-environment: true
           cache-dependency-glob: uv.lock
 
       # NOTE: can't pass --only-dev yet since we're missing some mypy stub packages
       # rust_snuba is skipped: none of the hooks import the compiled extension.
-      - run: uv sync --frozen --active --no-install-package rust-snuba
+      - run: uv sync --locked --active --no-install-package rust-snuba
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
         with:
@@ -178,12 +180,13 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.14.0"
           activate-environment: true
           cache-dependency-glob: uv.lock
           cache-suffix: no-dev
 
       # The validator only needs snuba's Python deps, not the rust_snuba extension.
-      - run: uv sync --frozen --active --no-default-groups --no-install-package rust-snuba
+      - run: uv sync --locked --active --no-default-groups --no-install-package rust-snuba
 
       - name: Validate configs
         env:

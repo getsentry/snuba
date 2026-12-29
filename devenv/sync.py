@@ -34,7 +34,7 @@ def main(context: dict[str, str]) -> int:
         (
             "uv",
             "sync",
-            "--frozen",
+            "--locked",
             "--active",
             # devenv sync should just quickly update dependencies, not actually
             # build rust_snuba. However it needs to be declared as a workspace

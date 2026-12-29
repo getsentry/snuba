@@ -38,8 +38,8 @@ test-distributed:
 tests: test
 
 lint:
-	uv run ruff check --fix .
-	uv run ruff format .
+	uv run --locked ruff check --fix .
+	uv run --locked ruff format .
 .PHONY: lint
 
 lint-check:
@@ -76,7 +76,7 @@ test-frontend-admin:
 	cd snuba/admin && yarn install && yarn run test
 
 validate-configs:
-	uv run python snuba/validate_configs.py
+	uv run --locked python snuba/validate_configs.py
 
 generate-config-docs:
 	uv run --locked --no-default-groups --group docs python -m snuba.datasets.configuration.generate_config_docs

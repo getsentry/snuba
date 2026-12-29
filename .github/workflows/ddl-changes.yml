@@ -30,10 +30,11 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.14.0"
           activate-environment: true
           cache-dependency-glob: uv.lock
 
-      - run: uv sync --frozen --active --no-install-package rust-snuba
+      - run: uv sync --locked --active --no-install-package rust-snuba
 
       - name: Run the migration script
         run: |

@@ -36,6 +36,8 @@ jobs:
       with:
         token: ${{ secrets.GETSENTRY_BOT_REVERT_TOKEN }}
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.14.0"
     - run: uv python install
     - run: |
         set -euxo pipefail
