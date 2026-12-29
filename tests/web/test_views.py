@@ -1,5 +1,6 @@
 import copy
 import logging
+import os
 from typing import Any
 
 import pytest
@@ -137,6 +138,28 @@ def test_health_always_ok(snuba_api: FlaskClient) -> None:
 
     # thorough no longer changes the outcome — ClickHouse is not checked
     response = snuba_api.get("/health?thorough=true")
+    assert response.status_code == 200
+    assert json.loads(response.data) == {"status": "ok"}
+
+
+def test_health_draining(
+    snuba_api: FlaskClient, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from snuba.utils import health_info
+
+    drain_file = tmp_path / "snuba.down"
+    monkeypatch.setattr(health_info, "DRAIN_FILE", str(drain_file))
+    monkeypatch.setattr(health_info, "_PROCESS_STARTED_AT", 1000.0)
+
+    drain_file.touch()
+    os.utime(drain_file, (2000.0, 2000.0))
+    response = snuba_api.get("/health")
+    assert response.status_code == 503
+    assert json.loads(response.data) == {"status": "draining"}
+
+    # A file from before a container restart must not keep the pod unhealthy.
+    os.utime(drain_file, (500.0, 500.0))
+    response = snuba_api.get("/health")
     assert response.status_code == 200
     assert json.loads(response.data) == {"status": "ok"}
 
