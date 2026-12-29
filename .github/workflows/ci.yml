@@ -58,6 +58,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.14.0"
           enable-cache: false
 
       - name: Test bump_version.py runs without errors
@@ -83,18 +84,19 @@ jobs:
           client-id: ${{ vars.SENTRY_INTERNAL_APP_ID }}
           private-key: ${{ secrets.SENTRY_INTERNAL_APP_PRIVATE_KEY }}
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: '.python-version'
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # we just cache the venv-dir directly in action-setup-venv
-          enable-cache: false
+          version: "0.14.0"
+          activate-environment: true
+          cache-dependency-glob: uv.lock
 
-      - uses: getsentry/action-setup-venv@5a80476d175edf56cb205b08bc58986fa99d1725 # v3.2.0
-        with:
-
-          cache-dependency-path: uv.lock
-          # NOTE: can't pass --only-dev yet since we're missing some mypy stub packages
-          # rust_snuba is skipped: none of the hooks import the compiled extension.
-          install-cmd: uv sync --frozen --active --no-install-package rust-snuba
+      # NOTE: can't pass --only-dev yet since we're missing some mypy stub packages
+      # rust_snuba is skipped: none of the hooks import the compiled extension.
+      - run: uv sync --locked --active --no-install-package rust-snuba
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v5
         with:
@@ -172,17 +174,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         name: Checkout code
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: '.python-version'
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          # we just cache the venv-dir directly in action-setup-venv
-          enable-cache: false
+          version: "0.14.0"
+          activate-environment: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: no-dev
 
-      - uses: getsentry/action-setup-venv@5a80476d175edf56cb205b08bc58986fa99d1725 # v3.2.0
-        with:
-
-          cache-dependency-path: uv.lock
-          # The validator only needs snuba's Python deps, not the rust_snuba extension.
-          install-cmd: uv sync --frozen --active --no-default-groups --no-install-package rust-snuba
+      # The validator only needs snuba's Python deps, not the rust_snuba extension.
+      - run: uv sync --locked --active --no-default-groups --no-install-package rust-snuba
 
       - name: Validate configs
         env:
@@ -665,7 +669,7 @@ jobs:
           /version/ { if (pkg == "devservices") print "version="$2 }
         ' uv.lock >> $GITHUB_OUTPUT
 
-    - uses: getsentry/action-validate-devservices-config@711ae7221998ddf81211f25f5e3873ecffd22387
+    - uses: getsentry/action-validate-devservices-config@07ad0b95dde5107e73fabc11730bed86312de826
       name: Validate devservices config
       with:
         devservices-version: ${{ steps.get-devservices-version.outputs.version }}
