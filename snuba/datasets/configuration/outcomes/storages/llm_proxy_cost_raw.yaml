@@ -29,6 +29,9 @@ schema:
       { name: is_regional, type: UInt, args: { size: 8 } },
       { name: response_time_ms, type: Float, args: { size: 64 } },
       { name: litellm_call_id, type: String },
+      { name: attribution_id, type: UUID },
+      { name: run_group_id, type: UUID },
+      { name: run_id, type: UUID },
     ]
   local_table_name: llm_proxy_cost_raw_local
   dist_table_name: llm_proxy_cost_raw_dist
