@@ -1216,19 +1216,6 @@ wheels = [
 ]
 
 [[package]]
-name = "sentry-devenv"
-version = "1.28.0"
-source = { registry = "https://sfw.security.sentry.io/pypi/simple" }
-dependencies = [
-    { name = "sentry-sdk" },
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://sfw.security.sentry.io/pypi/packages/f9/8d/04c8feef94887db606f6ea4e7cc13e632f5148ddeded83ab05d7b353d6d8/sentry_devenv-1.28.0.tar.gz", hash = "sha256:c8543b6d427423618e3a599047ad6c19dce43a4f451cbbe4a97829dab76a995a", size = 48574, upload-time = "2026-02-13T01:34:57.196Z" }
-wheels = [
-    { url = "https://sfw.security.sentry.io/pypi/packages/cf/dd/efcbce305916a9e36f0dd4610007affb4f269b3fd994ae59e97d557eec25/sentry_devenv-1.28.0-py3-none-any.whl", hash = "sha256:304b603c561c4a0a206c7d1346aebf8ec44e6175f44ecce0b9c1a5848fb3f7ca", size = 68491, upload-time = "2026-02-13T01:34:55.714Z" },
-]
-
-[[package]]
 name = "sentry-kafka-schemas"
 version = "3.0.3"
 source = { registry = "https://sfw.security.sentry.io/pypi/simple" }
@@ -1437,7 +1424,6 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-xdist" },
     { name = "ruff" },
-    { name = "sentry-devenv" },
     { name = "time-machine" },
     { name = "types-google-cloud-ndb" },
     { name = "types-protobuf" },
@@ -1513,7 +1499,6 @@ dev = [
     { name = "pytest-cov", specifier = ">=4.1.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.14.0" },
-    { name = "sentry-devenv", specifier = ">=1.28.0" },
     { name = "time-machine", specifier = ">=2.13.0" },
     { name = "types-google-cloud-ndb", specifier = ">=2.2.0" },
     { name = "types-protobuf", specifier = ">=5.27.0.20240626" },

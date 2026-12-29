@@ -6,7 +6,7 @@ For the processing pipeline and batching, see [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Build
 
-Run these from the repository root after `devenv sync`:
+Run these from the repository root after `make setup`:
 
 - `make install-rs-dev` builds `rust_snuba` into `.venv` once.
 - `make watch-rust-snuba` rebuilds it on every change.

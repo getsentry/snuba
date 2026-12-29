@@ -9,10 +9,13 @@ reset-python:
 	rm -rf .venv
 .PHONY: reset-python
 
-develop:
-	devenv sync
-	@# devenv sync is meant to quickly install deps
-	@# building rust_snuba is left to maturin develop
+# This is meant to quickly install deps. Building rust_snuba is left to maturin develop.
+setup:
+	uv sync --locked --no-install-package rust_snuba --inexact
+	.venv/bin/prek install --prepare-hooks -f
+.PHONY: setup
+
+develop: setup
 	make install-rs-dev
 
 test:
@@ -121,8 +124,7 @@ gocd:
 	cd ./gocd/generated-pipelines && find . -type f \( -name '*.yaml' \) -print0 | xargs -n 1 -0 yq -p json -o yaml -i
 .PHONY: gocd
 
-install-proto-dev:
-	devenv sync && \
+install-proto-dev: setup
 	uv pip install -e ../sentry-protos/py --config-settings editable_mode=compat && \
 	echo "Installed local sentry-protos, please restart the vscode language server. Run 'uv pip uninstall sentry-protos && uv sync' to go back to the original version."
 .PHONY: install-proto-dev
