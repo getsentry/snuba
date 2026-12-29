@@ -2,7 +2,7 @@ use crate::config::ProcessorConfig;
 use anyhow::{anyhow, Context};
 use chrono::DateTime;
 use sentry_arroyo::backends::kafka::types::KafkaPayload;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use uuid::Uuid;
 
@@ -396,8 +396,18 @@ struct Contexts {
     os: Version,
     #[serde(default)]
     replay: ReplayContext,
-    #[serde(default)]
+    // Relay replaces this context with null when a project's data scrubbing removes it.
+    #[serde(default, deserialize_with = "null_as_default")]
     ota_updates: OTAUpdates,
+}
+
+/// Deserializes an explicit `null` the same as a missing field.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Default + Deserialize<'de>,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -1541,6 +1551,35 @@ mod tests {
         let replay_row = rows.first().unwrap();
         assert_eq!(replay_row.tags_key, [] as [String; 0]);
         assert_eq!(replay_row.tags_value, [] as [String; 0]);
+    }
+
+    #[test]
+    fn test_parse_replay_null_ota_updates() {
+        let payload = r#"{
+            "timestamp": 1702659277,
+            "contexts": {"ota_updates": null},
+            "type": "replay_event",
+            "replay_id": "048aa04be40243948eb3b57089c519ee"
+        }"#;
+        let payload_value = payload.as_bytes();
+
+        let data = format!(
+            r#"{{
+                "payload": {payload_value:?},
+                "project_id": 1,
+                "replay_id": "048aa04be40243948eb3b57089c519ee",
+                "retention_days": 30,
+                "segment_id": null,
+                "start_time": 100,
+                "type": "replay_event"
+            }}"#
+        );
+
+        let (rows, _) = deserialize_message(data.as_bytes(), 0, 0).unwrap();
+        let replay_row = rows.first().unwrap();
+        assert_eq!(&replay_row.ota_updates_channel, "");
+        assert_eq!(&replay_row.ota_updates_runtime_version, "");
+        assert_eq!(&replay_row.ota_updates_update_id, "");
     }
 
     #[test]
