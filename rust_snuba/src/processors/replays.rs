@@ -3,6 +3,7 @@ use anyhow::{anyhow, Context};
 use chrono::DateTime;
 use sentry_arroyo::backends::kafka::types::KafkaPayload;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use uuid::Uuid;
 
@@ -26,10 +27,7 @@ pub fn deserialize_message(
     offset: u64,
 ) -> anyhow::Result<(Vec<ReplayRow>, f64)> {
     let replay_message: ReplayMessage = serde_json::from_slice(payload)?;
-    let replay_payload = match replay_message.payload {
-        RawReplayPayload::Sliced(s) => serde_json::from_slice(&s)?,
-        RawReplayPayload::Serialized(p) => p,
-    };
+    let replay_payload = parse_replay_payload(&replay_message.payload)?;
 
     let rows = match replay_payload {
         ReplayPayload::ClickEvent(event) => event
@@ -259,16 +257,26 @@ pub fn deserialize_message(
     Ok((rows, replay_message.start_time))
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum RawReplayPayload {
-    Sliced(Vec<u8>),
-    Serialized(ReplayPayload),
+// The payload is either a JSON object or a byte array holding a serialized JSON object. It is
+// parsed explicitly rather than through an untagged enum so the underlying serde error is kept.
+fn parse_replay_payload(raw: &RawValue) -> anyhow::Result<ReplayPayload> {
+    let raw = raw.get();
+    if raw.trim_start().starts_with('[') {
+        let bytes: Vec<u8> =
+            serde_json::from_str(raw).context("Failed to parse replay payload byte array")?;
+        let deserializer = &mut serde_json::Deserializer::from_slice(&bytes);
+        serde_path_to_error::deserialize(deserializer)
+            .context("Failed to parse sliced replay payload")
+    } else {
+        let deserializer = &mut serde_json::Deserializer::from_str(raw);
+        serde_path_to_error::deserialize(deserializer)
+            .context("Failed to parse serialized replay payload")
+    }
 }
 
 #[derive(Debug, Deserialize)]
 struct ReplayMessage {
-    payload: RawReplayPayload,
+    payload: Box<RawValue>,
     start_time: f64,
     project_id: u64,
     replay_id: Uuid,
@@ -1512,6 +1520,25 @@ mod tests {
         };
         process_message(payload, meta, &ProcessorConfig::default())
             .expect("The message should be processed");
+    }
+
+    #[test]
+    fn test_parse_replay_payload_error_reports_field() {
+        let data = r#"{
+            "payload": {
+                "type": "replay_viewed",
+                "viewed_by_id": "not-a-number",
+                "timestamp": 1702659277
+            },
+            "project_id": 1,
+            "replay_id": "048aa04be40243948eb3b57089c519ee",
+            "retention_days": 30,
+            "start_time": 100
+        }"#;
+        let err = deserialize_message(data.as_bytes(), 0, 0).unwrap_err();
+        let chain = format!("{err:#}");
+        assert!(chain.contains("Failed to parse serialized replay payload"));
+        assert!(chain.contains("invalid type: string \"not-a-number\""));
     }
 
     #[test]
