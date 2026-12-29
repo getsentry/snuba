@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 
 from google.protobuf.json_format import MessageToDict
 from proto import Message  # type: ignore[import-untyped]
@@ -106,6 +107,18 @@ def convert_trace_filters_to_trace_item_filter_with_type(
         TraceItemFilterWithType(item_type=trace_filter.item_type, filter=trace_filter.filter)
         for trace_filter in trace_filters
     ]
+
+
+def has_cross_item_trace_filter(
+    meta: RequestMeta, trace_filters: Sequence[TraceItemFilterWithType]
+) -> bool:
+    """Whether a TraceItemTable or TimeSeries request filters on an item type other
+    than the one it queries: some entry in ``trace_filters`` has an ``item_type``
+    that differs from ``meta.trace_item_type``.
+
+    GetTraces has no item type in its meta, and uses ``_is_cross_event_query`` instead.
+    """
+    return any(f.item_type != meta.trace_item_type for f in trace_filters)
 
 
 def get_trace_ids_sql_for_cross_item_query(
