@@ -7,7 +7,7 @@ WORKDIR /usr/src/snuba
 ENV PATH="/.venv/bin:$PATH" UV_PROJECT_ENVIRONMENT=/.venv \
     UV_COMPILE_BYTECODE=1 UV_NO_CACHE=1
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff \
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f \
     /uv /uvx /usr/local/bin/
 
 # We don't want uv-managed python, we want to use python from the image.
