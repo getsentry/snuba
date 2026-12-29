@@ -665,7 +665,7 @@ jobs:
           /version/ { if (pkg == "devservices") print "version="$2 }
         ' uv.lock >> $GITHUB_OUTPUT
 
-    - uses: getsentry/action-validate-devservices-config@711ae7221998ddf81211f25f5e3873ecffd22387
+    - uses: getsentry/action-validate-devservices-config@07ad0b95dde5107e73fabc11730bed86312de826
       name: Validate devservices config
       with:
         devservices-version: ${{ steps.get-devservices-version.outputs.version }}
