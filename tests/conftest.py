@@ -198,14 +198,18 @@ class BlockedObject:
 
 @pytest.fixture
 def block_redis_db(monkeypatch: pytest.MonkeyPatch) -> Generator[None]:
-    from snuba.redis import _redis_clients
+    from snuba.redis import LazyRedisClient, _redis_clients
 
     blocked = BlockedObject(
         "attempted to access redis in test that does not use @pytest.mark.redis_db"
     )
 
     for key in _redis_clients:
-        monkeypatch.setattr(_redis_clients[key], "execute_command", blocked)
+        client = _redis_clients[key]
+        # A LazyRedisClient forwards calls, so block the client it connects.
+        if isinstance(client, LazyRedisClient):
+            client = client.get_connected_client()
+        monkeypatch.setattr(client, "execute_command", blocked)
 
     yield
 

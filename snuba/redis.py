@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from enum import Enum
@@ -7,6 +8,7 @@ from functools import wraps
 from typing import Any, TypeAlias, TypeVar, cast
 
 from redis.cluster import ClusterNode, RedisCluster
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisClusterException
 from sentry_redis_tools.failover_redis import FailoverRedis
 from sentry_redis_tools.retrying_cluster import RetryingRedisCluster
@@ -109,6 +111,52 @@ def _initialize_specialized_redis_cluster(
     return _initialize_redis_cluster(config)
 
 
+class LazyRedisClient:
+    """
+    Connects to Redis on first use instead of at import.
+
+    A Redis client connects when it is created. snuba creates its clients
+    when snuba.redis is imported, so a Redis that cannot be reached at
+    startup kills every granian worker. Use this class for a Redis that
+    snuba can run without, such as the query cache.
+
+    If a connection attempt fails, the next attempt waits for
+    retry_interval seconds. Until then, and while another thread is
+    connecting, each call raises RedisConnectionError at once. Callers
+    already handle that error, and requests do not wait for a connect
+    timeout each time.
+    """
+
+    def __init__(self, connect: Callable[[], RedisClientType], retry_interval: float) -> None:
+        self._connect = connect
+        self._retry_interval = retry_interval
+        self._client: RedisClientType | None = None
+        self._next_attempt_at = 0.0
+        self._lock = threading.Lock()
+
+    def get_connected_client(self) -> RedisClientType:
+        client = self._client
+        if client is not None:
+            return client
+        if time.monotonic() < self._next_attempt_at:
+            raise RedisConnectionError("Redis is not connected, waiting to retry")
+        if not self._lock.acquire(blocking=False):
+            raise RedisConnectionError("Redis is not connected, another thread is connecting")
+        try:
+            if self._client is None:
+                try:
+                    self._client = self._connect()
+                except Exception:
+                    self._next_attempt_at = time.monotonic() + self._retry_interval
+                    raise
+            return self._client
+        finally:
+            self._lock.release()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.get_connected_client(), name)
+
+
 class RedisClientKey(Enum):
     CACHE = "cache"
     RATE_LIMITER = "rate_limiter"
@@ -120,11 +168,14 @@ class RedisClientKey(Enum):
     MANUAL_JOBS = "manual_jobs"
 
 
-_redis_clients: Mapping[RedisClientKey, RedisClientType] = {
-    RedisClientKey.CACHE: _initialize_specialized_redis_cluster(
-        settings.REDIS_CLUSTERS["cache"],
-        # cache lookups above 1 second are not worth it to wait any longer
-        socket_timeout=1,
+_redis_clients: Mapping[RedisClientKey, RedisClientType | LazyRedisClient] = {
+    RedisClientKey.CACHE: LazyRedisClient(
+        lambda: _initialize_specialized_redis_cluster(
+            settings.REDIS_CLUSTERS["cache"],
+            # cache lookups above 1 second are not worth it to wait any longer
+            socket_timeout=1,
+        ),
+        retry_interval=settings.REDIS_LAZY_CONNECT_RETRY_INTERVAL,
     ),
     RedisClientKey.RATE_LIMITER: _initialize_specialized_redis_cluster(
         settings.REDIS_CLUSTERS["rate_limiter"], socket_timeout=0.1
@@ -153,7 +204,8 @@ _redis_clients: Mapping[RedisClientKey, RedisClientType] = {
 
 
 def get_redis_client(name: RedisClientKey) -> RedisClientType:
-    return _redis_clients[name]
+    # A LazyRedisClient forwards every attribute to the client it connects.
+    return cast(RedisClientType, _redis_clients[name])
 
 
 def all_redis_clients() -> Iterable[RedisClientType]:
