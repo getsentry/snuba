@@ -5,6 +5,7 @@ expression: snapshot_payload
 ---
 [
   {
+    "attribution_id": "00000000-0000-0000-0000-000000000000",
     "cache_read_cost_usd": 0.004,
     "cache_read_tokens": 8000,
     "cache_write_cost_usd": 0.003,
@@ -24,6 +25,8 @@ expression: snapshot_payload
     "prompt_tokens": 15000,
     "region": "us-east5",
     "response_time_ms": 4523.7,
+    "run_group_id": "00000000-0000-0000-0000-000000000000",
+    "run_id": "00000000-0000-0000-0000-000000000000",
     "timestamp": 1782857730,
     "total_cost_usd": 0.0385
   }
